@@ -34,6 +34,7 @@ object SettingsPreferencesCodec {
     val KEY_ALWAYS_SHOW_REVIEW = booleanPreferencesKey("always_show_review")
     val KEY_AI_MODEL = stringPreferencesKey("ai_model")
     val KEY_RECOGNITION_LANGUAGE = stringPreferencesKey("recognition_language")
+    val KEY_AI_ONBOARDING_DISMISSED = booleanPreferencesKey("ai_onboarding_dismissed")
 
     fun decode(prefs: Preferences): AppSettings {
         val defaults = AppSettings()
@@ -66,6 +67,7 @@ object SettingsPreferencesCodec {
             recognitionLanguage = prefs[KEY_RECOGNITION_LANGUAGE]
                 ?.let { runCatching { AppLocale.valueOf(it) }.getOrNull() }
                 ?: defaults.recognitionLanguage,
+            aiOnboardingDismissed = prefs[KEY_AI_ONBOARDING_DISMISSED] ?: defaults.aiOnboardingDismissed,
         )
     }
 
@@ -80,6 +82,7 @@ object SettingsPreferencesCodec {
         target[KEY_ALWAYS_SHOW_REVIEW] = settings.alwaysShowReview
         target[KEY_AI_MODEL] = AiModelConfig.sanitizeModelName(settings.aiModelName)
         target[KEY_RECOGNITION_LANGUAGE] = settings.recognitionLanguage.name
+        target[KEY_AI_ONBOARDING_DISMISSED] = settings.aiOnboardingDismissed
     }
 }
 

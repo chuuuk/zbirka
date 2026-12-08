@@ -70,6 +70,7 @@ import ua.zbirka.app.data.remote.LinkImportDiagnostics
 import ua.zbirka.app.ui.components.MissingApiKeyCard
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.Composable
@@ -347,6 +348,7 @@ private fun ZbirkaAppRoot(
     }
     var splashState by remember { mutableStateOf(SplashLaunchState()) }
     var availableUpdateRelease by remember { mutableStateOf<AppReleaseInfo?>(null) }
+    var showHomeApiKeyDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(persistedSettings) {
         if (persistedSettings != null) {
@@ -981,23 +983,11 @@ private fun ZbirkaAppRoot(
                                 initialPage = if (activeSegment == HomeSegment.MENUS) 1 else 0,
                                 pageCount = { 2 },
                             )
-                            LaunchedEffect(homePagerState.currentPage) {
-                                activeSegment = if (homePagerState.currentPage == 1) {
+                            LaunchedEffect(homePagerState.settledPage) {
+                                activeSegment = if (homePagerState.settledPage == 1) {
                                     HomeSegment.MENUS
                                 } else {
                                     HomeSegment.RECIPES
-                                }
-                            }
-                            LaunchedEffect(activeSegment) {
-                                val targetPage = if (activeSegment == HomeSegment.MENUS) 1 else 0
-                                if (homePagerState.currentPage != targetPage && !homePagerState.isScrollInProgress) {
-                                    homePagerState.animateScrollToPage(
-                                        page = targetPage,
-                                        animationSpec = tween(
-                                            durationMillis = ZbirkaMotion.TAB_TRANSITION_MS,
-                                            easing = FastOutSlowInEasing,
-                                        ),
-                                    )
                                 }
                             }
                             val pagerOffsetFraction = (
@@ -1049,7 +1039,7 @@ private fun ZbirkaAppRoot(
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
                                                 AnimatedVisibility(
-                                                    visible = activeSegment == HomeSegment.RECIPES,
+                                                    visible = pagerOffsetFraction < 0.5f,
                                                     enter = fadeIn(
                                                         tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
                                                     ) + scaleIn(
@@ -1105,10 +1095,9 @@ private fun ZbirkaAppRoot(
                                         Spacer(modifier = Modifier.height(homeSpacing.md))
 
                                         HomeSegmentSwitcher(
-                                            activeSegment = activeSegment,
+                                            activeSegment = if (pagerOffsetFraction >= 0.5f) HomeSegment.MENUS else HomeSegment.RECIPES,
                                             pageOffsetFraction = pagerOffsetFraction,
                                             onSelectSegment = { segment ->
-                                                activeSegment = segment
                                                 val targetPage = if (segment == HomeSegment.MENUS) 1 else 0
                                                 scope.launch {
                                                     homePagerState.animateScrollToPage(
@@ -1127,9 +1116,15 @@ private fun ZbirkaAppRoot(
                                         state = homePagerState,
                                         modifier = Modifier
                                             .weight(1f)
-                                            .fillMaxWidth(),
+                                            .fillMaxWidth()
+                                            .clipToBounds(),
                                         userScrollEnabled = quickPreviewRecipe == null,
                                     ) { page ->
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .clipToBounds(),
+                                        ) {
                                         if (page == 1) {
                                             MenusListScreen(
                                                 menus = allMenus,
@@ -1198,6 +1193,7 @@ private fun ZbirkaAppRoot(
                                                     quickPreviewRecipe = quickPreviewRecipe,
                                                     deletedRecipeForUndo = deletedRecipeForUndo,
                                                     deletedDraftForUndo = deletedDraftForUndo,
+                                                    showGeminiOnboarding = !hasApiKey && !settings.aiOnboardingDismissed,
                                                 ),
                                                 onSelectSegment = { segment ->
                                                     activeSegment = segment
@@ -1356,8 +1352,17 @@ private fun ZbirkaAppRoot(
                                                     backStack = backStack.push(ZbirkaRoute.MenuEditor(menuId = null))
                                                 },
                                                 onSettingsClick = { backStack = backStack.push(ZbirkaRoute.Settings) },
+                                                onConnectGeminiClick = { showHomeApiKeyDialog = true },
+                                                onDismissGeminiOnboarding = {
+                                                    scope.launch {
+                                                        container.settingsRepository.updateSettings {
+                                                            it.copy(aiOnboardingDismissed = true)
+                                                        }
+                                                    }
+                                                },
                                                 showHeader = false,
                                             )
+                                        }
                                         }
                                     }
                                 }
@@ -2315,6 +2320,86 @@ private fun ZbirkaAppRoot(
                                         color = colors.inkMuted,
                                     )
                                 }
+                            }
+                        },
+                    )
+                }
+
+                if (showHomeApiKeyDialog) {
+                    val colors = ZbirkaTheme.colors
+                    val typography = ZbirkaTheme.typography
+                    val spacing = ZbirkaTheme.spacing
+                    val sizes = ZbirkaTheme.sizes
+                    val shapes = ZbirkaTheme.shapes
+                    var keyInput by remember { mutableStateOf("") }
+                    AlertDialog(
+                        onDismissRequest = { showHomeApiKeyDialog = false },
+                        containerColor = colors.surface,
+                        title = {
+                            Text(
+                                text = stringResource(R.string.settings_ai_key_label),
+                                style = typography.sectionHeading,
+                                color = colors.ink,
+                            )
+                        },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                                Text(
+                                    text = stringResource(R.string.home_gemini_onboarding_body),
+                                    style = typography.caption,
+                                    color = colors.inkMuted,
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(sizes.searchBarHeight)
+                                        .clip(shapes.button)
+                                        .background(colors.background)
+                                        .padding(horizontal = spacing.md),
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
+                                    if (keyInput.isEmpty()) {
+                                        Text(
+                                            text = stringResource(R.string.settings_ai_key_hint),
+                                            style = typography.body,
+                                            color = colors.inkMuted,
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = keyInput,
+                                        onValueChange = { keyInput = it },
+                                        singleLine = true,
+                                        textStyle = typography.body.copy(color = colors.ink),
+                                        cursorBrush = SolidColor(colors.accent),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(
+                                enabled = keyInput.isNotBlank(),
+                                onClick = {
+                                    container.secretStore.saveGeminiApiKey(keyInput.trim())
+                                    hasApiKey = container.secretStore.hasGeminiApiKey()
+                                    AppEventLogger.log("SETTINGS", "Saved Gemini API key from Home onboarding (configured=$hasApiKey)")
+                                    showHomeApiKeyDialog = false
+                                },
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.action_save),
+                                    style = typography.button,
+                                    color = colors.accent,
+                                )
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showHomeApiKeyDialog = false }) {
+                                Text(
+                                    text = stringResource(R.string.action_cancel),
+                                    style = typography.button,
+                                    color = colors.ink,
+                                )
                             }
                         },
                     )

@@ -262,6 +262,10 @@
     <string name="settings_about_dialog_body">Збірка — це затишний простір для домашньої кулінарії, де всі улюблені рецепти, раптові знахідки зі стрічки й ідеї для вечері нарешті живуть в одному місці, а не губляться серед скріншотів і нотаток. Замість рутини з перерахунками порцій та списками покупок застосунок бере дрібні турботи на себе: дбайливо розкладає інгредієнти по поличках, допомагає спланувати меню та підказує, що приготувати сьогодні, залишаючи тобі найприємніше — сам процес і тепло на кухні.</string>
     <string name="about_link_linkedin">LinkedIn</string>
     <string name="about_link_github">GitHub</string>
+    <string name="home_gemini_onboarding_title">Підключи Gemini ШІ</string>
+    <string name="home_gemini_onboarding_body">Імпортуй рецепти з фото, відео, посилань і тексту за секунди за допомогою безкоштовного ключа.</string>
+    <string name="home_gemini_onboarding_action">Підключити</string>
+    <string name="cd_dismiss">Закрити</string>
     <string name="engineering_menu_title">Інженерне меню</string>
     <string name="engineering_tab_changelog">Зміни</string>
     <string name="engineering_tab_logs">Логи</string>

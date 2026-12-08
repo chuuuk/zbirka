@@ -75,7 +75,7 @@ enum class ListDensity {
 }
 
 data class AppSettings(
-    val themeMode: ThemeModePreference = ThemeModePreference.SYSTEM,
+    val themeMode: ThemeModePreference = ThemeModePreference.LIGHT,
     val accent: AccentPreference = AccentPreference.PERSIMMON,
     val viewMode: RecipeViewMode = RecipeViewMode.GRID,
     val gridColumns: Int = 2,
@@ -85,4 +85,5 @@ data class AppSettings(
     val alwaysShowReview: Boolean = true,
     val aiModelName: String = "gemini-3.5-flash-lite",
     val recognitionLanguage: AppLocale = AppLocale.System,
+    val aiOnboardingDismissed: Boolean = false,
 )

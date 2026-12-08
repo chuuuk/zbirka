@@ -76,6 +76,7 @@ data class ZbirkaSizes(
     val aboutMascotSize: Dp = 56.dp,
     val updateSpinnerSize: Dp = 18.dp,
     val dialogNotesMaxHeight: Dp = 180.dp,
+    val dropdownElevation: Dp = 12.dp,
 )
 
 @Immutable
@@ -92,7 +93,7 @@ data class ZbirkaShapes(
 object ZbirkaMotion {
     const val ROUTE_TRANSITION_MS = 380
     const val ROUTE_EXIT_MS = 280
-    const val TAB_TRANSITION_MS = 400
+    const val TAB_TRANSITION_MS = 320
     const val CONTENT_TRANSITION_MS = 340
     const val DIALOG_TRANSITION_MS = 320
     const val MICRO_TRANSITION_MS = 300

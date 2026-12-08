@@ -252,6 +252,10 @@
     <string name="settings_about_dialog_body">Zbirka is a cozy space for home cooking, where all your favorite recipes, spontaneous finds from your feed, and dinner ideas finally live in one place instead of getting lost among screenshots and notes. Rather than leaving you with the routine of recalculating portions and juggling shopping lists, the app gently takes care of the small details: neatly organizing ingredients, helping you plan menus, and suggesting what to cook today—leaving you with the best part: the cooking itself and the warmth of your kitchen.</string>
     <string name="about_link_linkedin">LinkedIn</string>
     <string name="about_link_github">GitHub</string>
+    <string name="home_gemini_onboarding_title">Connect Gemini AI</string>
+    <string name="home_gemini_onboarding_body">Import recipes from photos, videos, links, and text in seconds using a free personal API key.</string>
+    <string name="home_gemini_onboarding_action">Connect</string>
+    <string name="cd_dismiss">Dismiss</string>
     <string name="engineering_menu_title">Engineering Menu</string>
     <string name="engineering_tab_changelog">Changelog</string>
     <string name="engineering_tab_logs">App Logs</string>

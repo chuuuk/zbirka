@@ -13,6 +13,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -52,6 +53,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Book
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
@@ -139,6 +141,7 @@ data class RecipesHomeUiState(
     val quickPreviewRecipe: Recipe? = null,
     val deletedRecipeForUndo: Recipe? = null,
     val deletedDraftForUndo: RecipeDraft? = null,
+    val showGeminiOnboarding: Boolean = false,
 )
 
 /**
@@ -182,6 +185,8 @@ fun RecipesHomeScreen(
     onQuickLinkClick: () -> Unit = onNewRecipeClick,
     onQuickAiMenuClick: () -> Unit = onAiImportClick,
     onSettingsClick: () -> Unit,
+    onConnectGeminiClick: () -> Unit = {},
+    onDismissGeminiOnboarding: () -> Unit = {},
     showHeader: Boolean = true,
 ) {
     val colors = ZbirkaTheme.colors
@@ -580,6 +585,26 @@ fun RecipesHomeScreen(
                                         )
                                     }
                                 }
+                                item(key = "gemini_onboarding_grid", span = { GridItemSpan(maxLineSpan) }) {
+                                    androidx.compose.animation.AnimatedVisibility(
+                                        visible = state.showGeminiOnboarding && state.filter.query.isBlank(),
+                                        enter = expandVertically(
+                                            tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing),
+                                        ) + fadeIn(
+                                            tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing),
+                                        ),
+                                        exit = shrinkVertically(
+                                            tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
+                                        ) + fadeOut(
+                                            tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
+                                        ),
+                                    ) {
+                                        GeminiApiOnboardingCard(
+                                            onConnectClick = onConnectGeminiClick,
+                                            onDismissClick = onDismissGeminiOnboarding,
+                                        )
+                                    }
+                                }
                             }
                         } else {
                             LazyColumn(
@@ -621,6 +646,26 @@ fun RecipesHomeScreen(
                                                 onToggleFavorite = { onToggleFavorite(recipe) },
                                             )
                                         }
+                                    }
+                                }
+                                item(key = "gemini_onboarding_list") {
+                                    androidx.compose.animation.AnimatedVisibility(
+                                        visible = state.showGeminiOnboarding && state.filter.query.isBlank(),
+                                        enter = expandVertically(
+                                            tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing),
+                                        ) + fadeIn(
+                                            tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing),
+                                        ),
+                                        exit = shrinkVertically(
+                                            tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
+                                        ) + fadeOut(
+                                            tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
+                                        ),
+                                    ) {
+                                        GeminiApiOnboardingCard(
+                                            onConnectClick = onConnectGeminiClick,
+                                            onDismissClick = onDismissGeminiOnboarding,
+                                        )
                                     }
                                 }
                             }
@@ -1151,21 +1196,56 @@ private fun SortSelectorPill(
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
+            shape = shapes.card,
             containerColor = colors.surface,
+            tonalElevation = spacing.none,
+            shadowElevation = sizes.dropdownElevation,
+            border = BorderStroke(sizes.borderThin, colors.cardBorder),
         ) {
             RecipeSortOption.entries.forEach { option ->
+                val isSelected = option == current
+                val itemBg by animateColorAsState(
+                    targetValue = if (isSelected) colors.accent.copy(alpha = 0.12f) else colors.surface,
+                    animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
+                    label = "sort_item_bg",
+                )
+                val itemInk by animateColorAsState(
+                    targetValue = if (isSelected) colors.accent else colors.ink,
+                    animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
+                    label = "sort_item_ink",
+                )
                 DropdownMenuItem(
                     text = {
-                        Text(
-                            text = sortOptionLabel(option),
-                            style = typography.bodyMedium,
-                            color = colors.ink,
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(shapes.iconControl)
+                                .background(itemBg)
+                                .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = sortOptionLabel(option),
+                                style = if (isSelected) typography.button else typography.bodyMedium,
+                                color = itemInk,
+                            )
+                            if (isSelected) {
+                                Spacer(modifier = Modifier.width(spacing.sm))
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(sizes.iconSm),
+                                )
+                            }
+                        }
                     },
                     onClick = {
                         expanded = false
                         onSelect(option)
                     },
+                    contentPadding = PaddingValues(horizontal = spacing.xs, vertical = spacing.xxs),
                 )
             }
         }
@@ -1563,5 +1643,104 @@ private fun EmptyStateCard(
             style = typography.body,
             color = colors.inkMuted,
         )
+    }
+}
+
+/**
+ * Understated, softly styled onboarding card inviting users without a Gemini API key
+ * to connect one for AI recipe import, with a compact Connect action and dismiss button.
+ */
+@Composable
+private fun GeminiApiOnboardingCard(
+    onConnectClick: () -> Unit,
+    onDismissClick: () -> Unit,
+) {
+    val colors = ZbirkaTheme.colors
+    val typography = ZbirkaTheme.typography
+    val spacing = ZbirkaTheme.spacing
+    val sizes = ZbirkaTheme.sizes
+    val shapes = ZbirkaTheme.shapes
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shapes.card)
+            .background(colors.bannerBackground.copy(alpha = 0.55f))
+            .border(sizes.borderThin, colors.accent.copy(alpha = 0.22f), shapes.card)
+            .padding(spacing.md),
+        verticalArrangement = Arrangement.spacedBy(spacing.sm),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(sizes.stepBadge)
+                    .clip(shapes.badge)
+                    .background(colors.accent.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = null,
+                    tint = colors.accent,
+                    modifier = Modifier.size(sizes.iconSm),
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(spacing.xxs),
+            ) {
+                Text(
+                    text = stringResource(R.string.home_gemini_onboarding_title),
+                    style = typography.cardTitle,
+                    color = colors.ink,
+                )
+                Text(
+                    text = stringResource(R.string.home_gemini_onboarding_body),
+                    style = typography.caption,
+                    color = colors.inkMuted,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(sizes.stepBadge)
+                    .clip(shapes.chip)
+                    .clickable(onClick = onDismissClick),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = stringResource(R.string.cd_dismiss),
+                    tint = colors.inkMuted,
+                    modifier = Modifier.size(sizes.iconSm),
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            Box(
+                modifier = Modifier
+                    .heightIn(min = sizes.minTouchTarget)
+                    .clip(shapes.button)
+                    .background(colors.accent)
+                    .clickable(onClick = onConnectClick)
+                    .padding(horizontal = spacing.md, vertical = spacing.xs),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(R.string.home_gemini_onboarding_action),
+                    style = typography.button,
+                    color = colors.onAccent,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
     }
 }

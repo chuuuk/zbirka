@@ -24,7 +24,7 @@ val LocalZbirkaShapes = staticCompositionLocalOf { ZbirkaShapes() }
 
 @Composable
 fun ZbirkaTheme(
-    themeMode: ZbirkaThemeMode = ZbirkaThemeMode.System,
+    themeMode: ZbirkaThemeMode = ZbirkaThemeMode.Light,
     accent: ZbirkaAccent? = null,
     content: @Composable () -> Unit,
 ) {

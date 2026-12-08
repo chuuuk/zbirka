@@ -8,10 +8,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import ua.zbirka.app.data.remote.GitHubReleaseParser
 import ua.zbirka.app.data.remote.GitHubReleaseUpdateChecker
+import ua.zbirka.app.domain.model.AppSettings
+import ua.zbirka.app.domain.model.ThemeModePreference
 import ua.zbirka.app.domain.policy.SemanticVersionComparator
 import java.io.File
 
 class Release100FinalPolishTest {
+
+    @Test
+    fun defaultThemeIsLightAndOnboardingStartsUndismissed() {
+        val defaults = AppSettings()
+        assertEquals(ThemeModePreference.LIGHT, defaults.themeMode)
+        assertFalse(defaults.aiOnboardingDismissed)
+    }
 
     @Test
     fun semanticVersionComparatorDetectsNewerVersionsAccurately() {
@@ -76,6 +85,10 @@ class Release100FinalPolishTest {
         assertTrue(ukXml.contains("name=\"update_dialog_title\""))
         assertTrue(enXml.contains("name=\"about_link_linkedin\""))
         assertTrue(enXml.contains("name=\"about_link_github\""))
+        assertTrue(enXml.contains("name=\"home_gemini_onboarding_title\""))
+        assertTrue(ukXml.contains("name=\"home_gemini_onboarding_title\""))
+        assertTrue(enXml.contains("name=\"home_gemini_onboarding_action\""))
+        assertTrue(ukXml.contains("name=\"home_gemini_onboarding_action\""))
 
         // Pure Kotlin domain files must have zero Android/Compose/network imports
         listOf(
@@ -94,6 +107,7 @@ class Release100FinalPolishTest {
             "src/main/java/ua/zbirka/app/ui/components/AppUpdateDialog.kt",
             "src/main/java/ua/zbirka/app/ui/components/HomeSegmentSwitcher.kt",
             "src/main/java/ua/zbirka/app/ui/screens/SettingsScreen.kt",
+            "src/main/java/ua/zbirka/app/ui/screens/RecipesHomeScreen.kt",
         ).forEach { path ->
             val source = File(path).readText()
             assertFalse("No raw Color(0x...) allowed in $path", source.contains("Color(0x"))
