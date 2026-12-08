@@ -1,0 +1,504 @@
+package ua.zbirka.app.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import ua.zbirka.app.R
+import ua.zbirka.app.domain.model.ImportConflict
+import ua.zbirka.app.domain.model.ImportConflictTarget
+import ua.zbirka.app.domain.model.IngredientGroup
+import ua.zbirka.app.domain.model.RecipeDraft
+import ua.zbirka.app.domain.model.ReviewDraft
+import ua.zbirka.app.domain.policy.DraftValidationPolicy
+import ua.zbirka.app.ui.components.ZbirkaScreenSurface
+import ua.zbirka.app.ui.components.formatIngredientQuantity
+import ua.zbirka.app.ui.theme.ZbirkaTheme
+
+/**
+ * Pure helper for managing Review Gate conflict dismissal state (unit-testable on JVM).
+ */
+data class ReviewGateState(
+    val reviewDraft: ReviewDraft,
+    val resolvedConflictIds: Set<String> = emptySet(),
+) {
+    val activeConflicts: List<ImportConflict>
+        get() = reviewDraft.conflicts.filterNot { it.id in resolvedConflictIds }
+
+    fun markConflictResolved(conflictId: String): ReviewGateState =
+        copy(resolvedConflictIds = resolvedConflictIds + conflictId)
+}
+
+/**
+ * Mandatory human Review Gate screen matching design_refs/page-save.png.
+ * Nothing is written to the library until the user explicitly taps "Save to Zbirka".
+ */
+@Composable
+fun ReviewGateScreen(
+    reviewDraft: ReviewDraft,
+    onCancel: () -> Unit,
+    onConfirmSave: (RecipeDraft) -> Unit,
+) {
+    val colors = ZbirkaTheme.colors
+    val typography = ZbirkaTheme.typography
+    val spacing = ZbirkaTheme.spacing
+    val sizes = ZbirkaTheme.sizes
+    val shapes = ZbirkaTheme.shapes
+
+    var title by remember(reviewDraft.draft.id) { mutableStateOf(reviewDraft.draft.title) }
+    var description by remember(reviewDraft.draft.id) { mutableStateOf(reviewDraft.draft.description) }
+    var ingredients by remember(reviewDraft.draft.id) {
+        mutableStateOf(reviewDraft.draft.ingredientGroups.flatMap { it.ingredients })
+    }
+    var steps by remember(reviewDraft.draft.id) { mutableStateOf(reviewDraft.draft.steps) }
+    var gateState by remember(reviewDraft.draft.id) { mutableStateOf(ReviewGateState(reviewDraft)) }
+
+    val editedDraft = remember(title, description, ingredients, steps, reviewDraft.draft) {
+        reviewDraft.draft.copy(
+            title = title,
+            description = description,
+            ingredientGroups = if (ingredients.isNotEmpty()) {
+                listOf(IngredientGroup(title = null, ingredients = ingredients))
+            } else {
+                emptyList()
+            },
+            steps = steps.mapIndexed { idx, s -> s.copy(order = idx + 1) },
+            updatedAtEpochMs = System.currentTimeMillis(),
+        )
+    }
+    val canSave = remember(editedDraft) { DraftValidationPolicy.validate(editedDraft).isValidToSave }
+    val activeConflicts = gateState.activeConflicts
+
+    ZbirkaScreenSurface {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = spacing.screenHorizontal)
+                    .padding(top = spacing.xs, bottom = spacing.bottomBarClearance),
+            ) {
+                // Header: Back + source summary pill
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(sizes.iconControl)
+                            .clip(shapes.iconControl)
+                            .background(colors.surface)
+                            .clickable(onClick = onCancel),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.action_back),
+                            tint = colors.ink,
+                            modifier = Modifier.size(sizes.iconMd),
+                        )
+                    }
+
+                    if (!reviewDraft.sourceSummary.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.width(spacing.sm))
+                        Box(
+                            modifier = Modifier
+                                .clip(shapes.chip)
+                                .background(colors.cardTints.lavenderSoft)
+                                .padding(horizontal = spacing.md, vertical = spacing.xs),
+                        ) {
+                            Text(
+                                text = reviewDraft.sourceSummary,
+                                style = typography.chip,
+                                color = colors.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(spacing.md))
+
+                Text(
+                    text = stringResource(R.string.review_gate_title),
+                    style = typography.screenTitle,
+                    color = colors.ink,
+                )
+
+                if (ingredients.isEmpty() || steps.isEmpty()) {
+                    Spacer(modifier = Modifier.height(spacing.sm))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shapes.card)
+                            .background(colors.surface)
+                            .border(sizes.borderThin, colors.outline, shapes.card)
+                            .padding(spacing.md),
+                        verticalArrangement = Arrangement.spacedBy(spacing.xxs),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.review_partial_notice_title),
+                            style = typography.cardTitle,
+                            color = colors.ink,
+                        )
+                        if (ingredients.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.review_partial_missing_ingredients),
+                                style = typography.caption,
+                                color = colors.inkMuted,
+                            )
+                        }
+                        if (steps.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.review_partial_missing_steps),
+                                style = typography.caption,
+                                color = colors.inkMuted,
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(spacing.md))
+
+                // Accent AI summary banner with guaranteed high contrast
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(shapes.card)
+                        .background(colors.accent)
+                        .padding(spacing.md),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = colors.onAccent,
+                        modifier = Modifier.size(sizes.iconMd),
+                    )
+                    Spacer(modifier = Modifier.width(spacing.sm))
+                    Text(
+                        text = if (activeConflicts.isNotEmpty()) {
+                            stringResource(
+                                R.string.review_gate_summary,
+                                ingredients.size,
+                                steps.size,
+                                activeConflicts.size,
+                            )
+                        } else {
+                            stringResource(
+                                R.string.review_gate_summary_clean,
+                                ingredients.size,
+                                steps.size,
+                            )
+                        },
+                        style = typography.bodyMedium,
+                        color = colors.onAccent,
+                    )
+                }
+
+                // Title & Description cards
+                Spacer(modifier = Modifier.height(spacing.lg))
+                Text(
+                    text = stringResource(R.string.review_gate_section_title),
+                    style = typography.overline,
+                    color = colors.inkMuted,
+                )
+                Spacer(modifier = Modifier.height(spacing.xs))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(shapes.card)
+                        .background(colors.surface)
+                        .padding(spacing.md),
+                ) {
+                    BasicTextField(
+                        value = title,
+                        onValueChange = { title = it },
+                        singleLine = true,
+                        textStyle = typography.cardTitle.copy(color = colors.ink),
+                        cursorBrush = SolidColor(colors.accent),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(spacing.sm))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = sizes.menuNotesMinHeight)
+                        .clip(shapes.card)
+                        .background(colors.surface)
+                        .padding(spacing.md),
+                ) {
+                    BasicTextField(
+                        value = description,
+                        onValueChange = { description = it },
+                        textStyle = typography.body.copy(color = colors.ink),
+                        cursorBrush = SolidColor(colors.accent),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                // Ingredients card with yellow "Check" badges & conflict notes
+                Spacer(modifier = Modifier.height(spacing.lg))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = stringResource(R.string.review_gate_section_ingredients),
+                        style = typography.overline,
+                        color = colors.inkMuted,
+                    )
+                    Text(
+                        text = ingredients.size.toString(),
+                        style = typography.caption,
+                        color = colors.inkMuted,
+                    )
+                }
+                Spacer(modifier = Modifier.height(spacing.xs))
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(shapes.card)
+                        .background(colors.surface)
+                        .padding(horizontal = spacing.md, vertical = spacing.xs),
+                ) {
+                    ingredients.forEachIndexed { idx, ing ->
+                        val ingConflicts = activeConflicts.filter {
+                            it.target == ImportConflictTarget.INGREDIENT && it.targetIndex == idx
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = spacing.sm),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                BasicTextField(
+                                    value = ing.name,
+                                    onValueChange = { updatedName ->
+                                        ingredients = ingredients.mapIndexed { i, item ->
+                                            if (i == idx) item.copy(name = updatedName) else item
+                                        }
+                                    },
+                                    singleLine = true,
+                                    textStyle = typography.body.copy(color = colors.ink),
+                                    cursorBrush = SolidColor(colors.accent),
+                                    modifier = Modifier.weight(1f),
+                                )
+
+                                if (ingConflicts.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.width(spacing.xs))
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(shapes.chip)
+                                            .background(colors.warning)
+                                            .padding(horizontal = spacing.sm, vertical = spacing.xxs),
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.review_gate_badge_check),
+                                            style = typography.chip,
+                                            color = colors.onWarning,
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.width(spacing.sm))
+                                Text(
+                                    text = formatIngredientQuantity(ing),
+                                    style = typography.cardTitle,
+                                    color = colors.ink,
+                                )
+                            }
+
+                            ingConflicts.forEach { conflict ->
+                                Spacer(modifier = Modifier.height(spacing.xs))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(shapes.iconControl)
+                                        .background(colors.warningContainer)
+                                        .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = conflict.message,
+                                        style = typography.caption,
+                                        color = colors.onWarning,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Spacer(modifier = Modifier.width(spacing.xs))
+                                    Text(
+                                        text = stringResource(R.string.review_gate_accept_fix),
+                                        style = typography.chip,
+                                        color = colors.ink,
+                                        modifier = Modifier
+                                            .clip(shapes.chip)
+                                            .background(colors.surface)
+                                            .clickable { gateState = gateState.markConflictResolved(conflict.id) }
+                                            .padding(horizontal = spacing.sm, vertical = spacing.xxs),
+                                    )
+                                }
+                            }
+                        }
+
+                        if (idx < ingredients.lastIndex) {
+                            HorizontalDivider(thickness = sizes.borderThin, color = colors.outline)
+                        }
+                    }
+                }
+
+                // Steps section
+                Spacer(modifier = Modifier.height(spacing.lg))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = stringResource(R.string.review_gate_section_steps),
+                        style = typography.overline,
+                        color = colors.inkMuted,
+                    )
+                    Text(
+                        text = steps.size.toString(),
+                        style = typography.caption,
+                        color = colors.inkMuted,
+                    )
+                }
+                Spacer(modifier = Modifier.height(spacing.xs))
+
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                    steps.forEachIndexed { idx, step ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(shapes.card)
+                                .background(colors.surface)
+                                .padding(spacing.md),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(sizes.stepBadge)
+                                    .clip(shapes.badge)
+                                    .background(colors.accent),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = (idx + 1).toString(),
+                                    style = typography.stepBadge,
+                                    color = colors.onAccent,
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(spacing.sm))
+                            BasicTextField(
+                                value = step.instruction,
+                                onValueChange = { updatedText ->
+                                    steps = steps.mapIndexed { i, item ->
+                                        if (i == idx) item.copy(instruction = updatedText) else item
+                                    }
+                                },
+                                textStyle = typography.body.copy(color = colors.ink),
+                                cursorBrush = SolidColor(colors.accent),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Bottom sticky Cancel + Save to Zbirka bar
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(colors.background)
+                    .navigationBarsPadding()
+                    .padding(horizontal = spacing.screenHorizontal, vertical = spacing.sm),
+                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(0.4f)
+                        .height(sizes.primaryActionHeight)
+                        .clip(shapes.buttonLarge)
+                        .background(colors.background)
+                        .border(sizes.borderThin, colors.outlineStrong, shapes.buttonLarge)
+                        .clickable(onClick = onCancel),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.action_cancel),
+                        style = typography.button,
+                        color = colors.ink,
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .weight(0.6f)
+                        .height(sizes.primaryActionHeight)
+                        .clip(shapes.buttonLarge)
+                        .background(if (canSave) colors.accent else colors.surfaceMuted)
+                        .clickable(enabled = canSave) { onConfirmSave(editedDraft) },
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = if (canSave) colors.onAccent else colors.inkMuted,
+                        modifier = Modifier.size(sizes.iconSm),
+                    )
+                    Spacer(modifier = Modifier.width(spacing.xs))
+                    Text(
+                        text = stringResource(R.string.editor_save_to_zbirka),
+                        style = typography.button,
+                        color = if (canSave) colors.onAccent else colors.inkMuted,
+                    )
+                }
+            }
+        }
+    }
+}

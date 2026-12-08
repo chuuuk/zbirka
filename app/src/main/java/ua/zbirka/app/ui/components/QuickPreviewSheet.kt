@@ -1,0 +1,322 @@
+package ua.zbirka.app.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Velocity
+import ua.zbirka.app.R
+import ua.zbirka.app.domain.model.Recipe
+import ua.zbirka.app.ui.theme.ZbirkaTheme
+
+private const val HALF_HEIGHT_FRACTION = 0.54f
+private const val SWIPE_TRIGGER_PX = 80f
+
+/**
+ * Pure gesture policy for Quick Preview sheet (JVM unit-testable):
+ * Only upward drags on the dedicated top handle/header zone expand into RecipeDetailScreen;
+ * scrolling or dragging the sheet body never triggers navigation.
+ */
+object QuickPreviewGesturePolicy {
+    fun shouldExpandFromHeaderDrag(dragDeltaY: Float): Boolean = dragDeltaY < -SWIPE_TRIGGER_PX * 0.7f
+    fun shouldDismissFromHeaderDrag(dragDeltaY: Float): Boolean = dragDeltaY > SWIPE_TRIGGER_PX * 0.7f
+}
+
+/**
+ * Half-height Quick Preview sheet showing cover photo and description only.
+ * Blocks all background scroll propagation while open, and transitions to full
+ * RecipeDetailScreen strictly when dragging upward on the top handle/header area.
+ */
+@Composable
+fun QuickPreviewSheet(
+    recipe: Recipe,
+    onDismiss: () -> Unit,
+    onOpenRecipe: (Recipe) -> Unit,
+    onStartCookMode: (Recipe) -> Unit,
+    sheetModifier: Modifier = Modifier,
+) {
+    val colors = ZbirkaTheme.colors
+    val typography = ZbirkaTheme.typography
+    val spacing = ZbirkaTheme.spacing
+    val sizes = ZbirkaTheme.sizes
+    val shapes = ZbirkaTheme.shapes
+
+    val scrollState = rememberScrollState()
+    var handleDragY by remember { mutableFloatStateOf(0f) }
+
+    // Consume all residual scroll/fling deltas so the underlying Home page never scrolls while Quick Preview is open.
+    val blockBackgroundScrollConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset = available
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity = available
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.scrim)
+            .pointerInput(Unit) {
+                detectVerticalDragGestures { _, _ -> }
+            }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss,
+            ),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Box(
+            modifier = sheetModifier
+                .fillMaxWidth()
+                .fillMaxHeight(HALF_HEIGHT_FRACTION)
+                .clip(shapes.sheetTop)
+                .background(colors.background)
+                .border(sizes.borderThin, colors.cardBorder, shapes.sheetTop)
+                .nestedScroll(blockBackgroundScrollConnection)
+                .pointerInput(Unit) {
+                    detectVerticalDragGestures { _, _ -> }
+                }
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                ),
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Dedicated top drag handle & header zone: ONLY dragging upward here opens full RecipeDetailScreen
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pointerInput(recipe.id) {
+                            detectVerticalDragGestures(
+                                onDragStart = { handleDragY = 0f },
+                                onDragEnd = {
+                                    when {
+                                        QuickPreviewGesturePolicy.shouldExpandFromHeaderDrag(handleDragY) ->
+                                            onOpenRecipe(recipe)
+                                        QuickPreviewGesturePolicy.shouldDismissFromHeaderDrag(handleDragY) ->
+                                            onDismiss()
+                                    }
+                                    handleDragY = 0f
+                                },
+                                onVerticalDrag = { _, dragAmount ->
+                                    handleDragY += dragAmount
+                                },
+                            )
+                        }
+                        .padding(horizontal = spacing.screenHorizontal)
+                        .padding(top = spacing.sm, bottom = spacing.xs),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = sizes.sheetHandleWidth, height = sizes.sheetHandleHeight)
+                            .clip(shapes.chip)
+                            .background(colors.outlineStrong),
+                    )
+                    Spacer(modifier = Modifier.height(spacing.sm))
+                    Text(
+                        text = recipe.title,
+                        style = typography.screenTitle,
+                        color = colors.ink,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .zbirkaMarquee(),
+                    )
+                }
+
+                // Body content: Photo & Description only (scrolling body NEVER triggers open-recipe)
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .nestedScroll(blockBackgroundScrollConnection)
+                        .verticalScroll(scrollState)
+                        .padding(horizontal = spacing.screenHorizontal)
+                        .padding(top = spacing.xs, bottom = spacing.bottomBarClearance),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(sizes.quickPreviewCoverHeight)
+                            .clip(shapes.card),
+                    ) {
+                        RecipeCoverArtwork(
+                            recipe = recipe,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(spacing.sm),
+                            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                        ) {
+                            if (recipe.totalTimeMinutes > 0) {
+                                PreviewMetaPill(
+                                    text = stringResource(R.string.meta_minutes, recipe.totalTimeMinutes),
+                                )
+                            }
+                            PreviewMetaPill(
+                                text = pluralStringResource(
+                                    R.plurals.servings_count_plural,
+                                    recipe.servings,
+                                    recipe.servings,
+                                ),
+                            )
+                        }
+                    }
+
+                    if (recipe.description.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(spacing.md))
+                        Text(
+                            text = recipe.description,
+                            style = typography.body,
+                            color = colors.inkMuted,
+                        )
+                    }
+                }
+            }
+
+            // Soft gradient fade + pinned bottom action bar
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth(),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(sizes.quickPreviewFadeHeight)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color.Transparent, colors.background),
+                            ),
+                        ),
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(colors.background)
+                        .navigationBarsPadding()
+                        .padding(horizontal = spacing.screenHorizontal, vertical = spacing.sm),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(sizes.primaryActionHeight)
+                            .clip(shapes.buttonLarge)
+                            .background(colors.surfaceMuted)
+                            .border(sizes.borderThin, colors.outline, shapes.buttonLarge)
+                            .clickable { onOpenRecipe(recipe) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.action_open_recipe),
+                            style = typography.button,
+                            color = colors.ink,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(sizes.primaryActionHeight)
+                            .clip(shapes.buttonLarge)
+                            .background(colors.accent)
+                            .clickable { onStartCookMode(recipe) },
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            tint = colors.onAccent,
+                            modifier = Modifier.size(sizes.iconMd),
+                        )
+                        Spacer(modifier = Modifier.width(spacing.xxs))
+                        Text(
+                            text = stringResource(R.string.action_cook),
+                            style = typography.button,
+                            color = colors.onAccent,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviewMetaPill(text: String) {
+    val colors = ZbirkaTheme.colors
+    val typography = ZbirkaTheme.typography
+    val spacing = ZbirkaTheme.spacing
+    val shapes = ZbirkaTheme.shapes
+
+    Box(
+        modifier = Modifier
+            .clip(shapes.chip)
+            .background(colors.surface)
+            .padding(horizontal = spacing.sm, vertical = spacing.xs),
+    ) {
+        Text(
+            text = text,
+            style = typography.chip,
+            color = colors.ink,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}

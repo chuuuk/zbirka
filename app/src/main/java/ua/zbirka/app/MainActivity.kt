@@ -1,0 +1,2519 @@
+package ua.zbirka.app
+
+import android.app.Activity
+import android.app.DatePickerDialog
+import android.content.Context
+import android.content.Intent
+import android.content.res.Configuration
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.speech.RecognizerIntent
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedDispatcherOwner
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalView
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.view.WindowInsetsControllerCompat
+import kotlinx.coroutines.CoroutineExceptionHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ShoppingCart
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.res.pluralStringResource
+import kotlinx.coroutines.CancellationException
+import ua.zbirka.app.data.remote.LinkImportDiagnostics
+import ua.zbirka.app.ui.components.MissingApiKeyCard
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.stringResource
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import ua.zbirka.app.data.ai.GeminiAiImportClient
+import ua.zbirka.app.data.ai.ImportErrorMapper
+import ua.zbirka.app.data.local.AppEventLogger
+import ua.zbirka.app.data.media.CookTimerStore
+import ua.zbirka.app.data.remote.OfflineImportDecision
+import ua.zbirka.app.data.remote.OfflineImportFallbackPolicy
+import ua.zbirka.app.data.remote.WebExtractionResult
+import ua.zbirka.app.data.repository.ZbirkaAppContainer
+import ua.zbirka.app.domain.model.AccentPreference
+import ua.zbirka.app.domain.model.AppLocale
+import ua.zbirka.app.domain.model.AppReleaseInfo
+import ua.zbirka.app.domain.model.AppSettings
+import ua.zbirka.app.domain.model.CustomList
+import ua.zbirka.app.domain.model.CustomListId
+import ua.zbirka.app.domain.model.DraftId
+import ua.zbirka.app.domain.model.Menu
+import ua.zbirka.app.domain.model.MenuId
+import ua.zbirka.app.domain.model.Recipe
+import ua.zbirka.app.domain.model.RecipeDraft
+import ua.zbirka.app.domain.model.RecipeFilter
+import ua.zbirka.app.domain.model.RecipeId
+import ua.zbirka.app.domain.model.ReviewDraft
+import ua.zbirka.app.domain.model.ShoppingItem
+import ua.zbirka.app.domain.model.ShoppingScope
+import ua.zbirka.app.domain.model.SourceType
+import ua.zbirka.app.domain.model.ThemeModePreference
+import ua.zbirka.app.domain.model.UpdateCheckResult
+import ua.zbirka.app.domain.policy.IngredientParser
+import ua.zbirka.app.domain.policy.MenuSchedulePolicy
+import ua.zbirka.app.domain.policy.PortionScaler
+import ua.zbirka.app.domain.policy.ShoppingListMerger
+import ua.zbirka.app.domain.policy.UkrainianSearchNormalizer
+import ua.zbirka.app.domain.repository.AiImportInput
+import ua.zbirka.app.domain.usecase.CommitDraftResult
+import ua.zbirka.app.ui.components.AiActionSheet
+import ua.zbirka.app.ui.components.AiEdgeGlowOverlay
+import ua.zbirka.app.ui.components.AiMenuAnchor
+import ua.zbirka.app.ui.components.AppUpdateDialog
+import ua.zbirka.app.ui.components.CustomListsSheet
+import ua.zbirka.app.ui.components.HomeSegmentSwitcher
+import ua.zbirka.app.ui.components.SplashLaunchState
+import ua.zbirka.app.ui.components.ZbirkaScreenSurface
+import ua.zbirka.app.ui.components.ZbirkaSplashOverlay
+import ua.zbirka.app.ui.navigation.ShareIntakeParser
+import ua.zbirka.app.ui.navigation.SharedIntakePayload
+import ua.zbirka.app.ui.navigation.ZbirkaBackStack
+import ua.zbirka.app.ui.navigation.ZbirkaRoute
+import ua.zbirka.app.ui.screens.AiCookingChatScreen
+import ua.zbirka.app.ui.screens.CookModeScreen
+import ua.zbirka.app.ui.screens.CreateRecipeScreen
+import ua.zbirka.app.ui.screens.EngineeringMenuScreen
+import ua.zbirka.app.ui.screens.HomeSegment
+import ua.zbirka.app.ui.screens.ManualRecipeEditorScreen
+import ua.zbirka.app.ui.screens.MenuDetailScreen
+import ua.zbirka.app.ui.screens.MenuEditorScreen
+import ua.zbirka.app.ui.screens.MenusListScreen
+import ua.zbirka.app.ui.screens.RecipeDetailScreen
+import ua.zbirka.app.ui.screens.RecipesHomeScreen
+import ua.zbirka.app.ui.screens.RecipesHomeUiState
+import ua.zbirka.app.ui.screens.ReviewGateScreen
+import ua.zbirka.app.ui.screens.SettingsScreen
+import ua.zbirka.app.ui.screens.ShoppingListScreen
+import ua.zbirka.app.ui.theme.ZbirkaAccent
+import ua.zbirka.app.ui.theme.ZbirkaMotion
+import ua.zbirka.app.ui.theme.ZbirkaTheme
+import ua.zbirka.app.ui.theme.ZbirkaThemeMode
+import java.io.File
+import java.time.LocalDate
+import java.util.Locale
+import java.util.UUID
+
+class MainActivity : AppCompatActivity() {
+
+    private val appContainer by lazy { ZbirkaAppContainer(applicationContext) }
+    private val pendingSharePayload = MutableStateFlow<SharedIntakePayload?>(null)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        AppEventLogger.installCrashHandler(applicationContext)
+        AppEventLogger.log("APP", "Zbirka launched (v${BuildConfig.VERSION_NAME})")
+        runCatching { handleIncomingShareIntent(intent) }
+            .onFailure { AppEventLogger.logException("SHARE", "Failed to parse launch intent", it) }
+
+        setContent {
+            ZbirkaAppRoot(
+                container = appContainer,
+                pendingShareFlow = pendingSharePayload,
+                onConsumeShare = { pendingSharePayload.value = null },
+            )
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingShareIntent(intent)
+    }
+
+    private fun handleIncomingShareIntent(intent: Intent?) {
+        if (intent == null) return
+        val action = intent.action
+        val type = intent.type.orEmpty()
+        if (action == Intent.ACTION_SEND) {
+            when {
+                type.startsWith("text/") -> {
+                    val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
+                    pendingSharePayload.value = ShareIntakeParser.parseTextOrUrl(sharedText)
+                }
+                type.startsWith("image/") -> {
+                    val uri = intent.getParcelableExtraCompat<Uri>(Intent.EXTRA_STREAM)
+                    if (uri != null) {
+                        pendingSharePayload.value = SharedIntakePayload.Images(listOf(uri.toString()))
+                    }
+                }
+                type.startsWith("video/") -> {
+                    val uri = intent.getParcelableExtraCompat<Uri>(Intent.EXTRA_STREAM)
+                    if (uri != null) {
+                        pendingSharePayload.value = SharedIntakePayload.Video(uri.toString())
+                    }
+                }
+            }
+        } else if (action == Intent.ACTION_SEND_MULTIPLE && type.startsWith("image/")) {
+            val uris = intent.getParcelableArrayListExtraCompat<Uri>(Intent.EXTRA_STREAM).orEmpty()
+            if (uris.isNotEmpty()) {
+                pendingSharePayload.value = SharedIntakePayload.Images(
+                    uris.take(GeminiAiImportClient.MAX_PHOTOS).map { it.toString() },
+                )
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private inline fun <reified T : android.os.Parcelable> Intent.getParcelableExtraCompat(name: String): T? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getParcelableExtra(name, T::class.java)
+        } else {
+            getParcelableExtra(name) as? T
+        }
+
+    @Suppress("DEPRECATION")
+    private inline fun <reified T : android.os.Parcelable> Intent.getParcelableArrayListExtraCompat(name: String): ArrayList<T>? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getParcelableArrayListExtra(name, T::class.java)
+        } else {
+            getParcelableArrayListExtra(name)
+        }
+}
+
+@Composable
+private fun ZbirkaAppRoot(
+    container: ZbirkaAppContainer,
+    pendingShareFlow: MutableStateFlow<SharedIntakePayload?>,
+    onConsumeShare: () -> Unit,
+) {
+    val baseContext = LocalContext.current
+    val activityResultRegistryOwner = LocalActivityResultRegistryOwner.current
+        ?: (baseContext as? ActivityResultRegistryOwner)
+    val onBackPressedDispatcherOwner = LocalOnBackPressedDispatcherOwner.current
+        ?: (baseContext as? OnBackPressedDispatcherOwner)
+    val safeExceptionHandler = remember {
+        CoroutineExceptionHandler { _, throwable ->
+            AppEventLogger.logException("COROUTINE", "Unhandled UI coroutine error", throwable)
+        }
+    }
+    val scope = rememberCoroutineScope { safeExceptionHandler }
+
+    val persistedSettings by container.settingsRepository
+        .observeSettings()
+        .collectAsStateWithLifecycle(initialValue = null)
+    val settings = persistedSettings ?: AppSettings()
+
+    // In-place localized context prevents Activity recreation, black flashes, and theme resets.
+    val localizedContext = remember(baseContext, settings.language) {
+        buildLocalizedContext(baseContext, settings.language)
+    }
+    val activeLanguageTag = remember(settings.language) {
+        settings.language.languageTag ?: Locale.getDefault().language.ifBlank { "uk" }
+    }
+
+    val allRecipes by container.recipeRepository
+        .observeRecipes()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val allTags by container.recipeRepository
+        .observeAllTags()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val allMenus by container.menuRepository
+        .observeMenus()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val customLists by container.customListRepository
+        .observeCustomLists()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val globalShoppingItems by container.shoppingRepository
+        .observeShoppingItems(ShoppingScope.RECIPE, "global")
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val latestDraft by container.draftRepository
+        .observeLatestDraft()
+        .collectAsStateWithLifecycle(initialValue = null)
+    val allDrafts by container.draftRepository
+        .observeDrafts()
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val activeTimers by CookTimerStore.timers.collectAsStateWithLifecycle()
+    val incomingShare by pendingShareFlow.collectAsStateWithLifecycle()
+
+    var backStack by remember { mutableStateOf(ZbirkaBackStack()) }
+    var activeSegment by remember { mutableStateOf(HomeSegment.RECIPES) }
+    var filter by remember { mutableStateOf(RecipeFilter()) }
+    var selectedCustomListId by remember { mutableStateOf<CustomListId?>(null) }
+    var quickPreviewRecipe by remember { mutableStateOf<Recipe?>(null) }
+    var dailyRecipe by remember { mutableStateOf<Recipe?>(null) }
+    var deletedRecipeForUndo by remember { mutableStateOf<Recipe?>(null) }
+    var deletedDraftForUndo by remember { mutableStateOf<RecipeDraft?>(null) }
+    var deletedMenuForUndo by remember { mutableStateOf<Menu?>(null) }
+    var showAiActionSheet by remember { mutableStateOf(false) }
+    var showLinkImportDialog by remember { mutableStateOf(false) }
+    var aiMenuAnchor by remember { mutableStateOf(AiMenuAnchor.BOTTOM_END) }
+    var showCustomListsSheet by remember { mutableStateOf(false) }
+
+    // Auto-dismiss "Recipe deleted / Undo" banner after 4.5 seconds
+    LaunchedEffect(deletedRecipeForUndo) {
+        if (deletedRecipeForUndo != null) {
+            delay(4_500L)
+            deletedRecipeForUndo = null
+        }
+    }
+    LaunchedEffect(deletedDraftForUndo) {
+        if (deletedDraftForUndo != null) {
+            delay(4_500L)
+            deletedDraftForUndo = null
+        }
+    }
+    LaunchedEffect(deletedMenuForUndo) {
+        if (deletedMenuForUndo != null) {
+            delay(4_500L)
+            deletedMenuForUndo = null
+        }
+    }
+    var assignListsRecipeId by remember { mutableStateOf<RecipeId?>(null) }
+
+    // Create / AI import transient state
+    var isProcessingAi by remember { mutableStateOf(false) }
+    var aiErrorMessage by remember { mutableStateOf<String?>(null) }
+    var failedImportExtractedText by remember { mutableStateOf<String?>(null) }
+    var failedImportSourceUrl by remember { mutableStateOf<String?>(null) }
+    var captionPreviewText by remember { mutableStateOf<String?>(null) }
+    var captionPreviewUrl by remember { mutableStateOf<String?>(null) }
+    var captionPreviewImageUrl by remember { mutableStateOf<String?>(null) }
+    var linkRestrictedFallbackUrl by remember { mutableStateOf<String?>(null) }
+    var lastFailedInput by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var editorCoverImagePath by remember { mutableStateOf<String?>(null) }
+    var hasApiKey by remember {
+        mutableStateOf(
+            runCatching { container.secretStore.hasGeminiApiKey() }
+                .onFailure { AppEventLogger.logException("SECURITY", "Keystore check failed on startup", it) }
+                .getOrDefault(false),
+        )
+    }
+    var splashState by remember { mutableStateOf(SplashLaunchState()) }
+    var availableUpdateRelease by remember { mutableStateOf<AppReleaseInfo?>(null) }
+
+    LaunchedEffect(persistedSettings) {
+        if (persistedSettings != null) {
+            splashState = splashState.markDataReady()
+        }
+    }
+    LaunchedEffect(Unit) {
+        delay(ZbirkaMotion.SPLASH_MIN_HOLD_MS)
+        splashState = splashState.markMinHoldComplete()
+    }
+    // Silent background GitHub Releases update check on app launch
+    LaunchedEffect(Unit) {
+        runCatching {
+            when (val result = container.checkForAppUpdateUseCase(BuildConfig.VERSION_NAME)) {
+                is UpdateCheckResult.UpdateAvailable -> {
+                    AppEventLogger.log("UPDATE", "New release available: ${result.release.tagName}")
+                    availableUpdateRelease = result.release
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    fun copyUriToTempFile(uri: Uri, prefix: String, extension: String): File? = runCatching {
+        val outFile = File(baseContext.cacheDir, "${prefix}_${UUID.randomUUID()}.$extension")
+        baseContext.contentResolver.openInputStream(uri)?.use { input ->
+            outFile.outputStream().use { output -> input.copyTo(output) }
+        } ?: return null
+        outFile
+    }.getOrNull()
+
+    fun runAiImport(
+        input: AiImportInput,
+        retryAction: () -> Unit,
+        imageUrl: String? = null,
+        existingRecipeId: RecipeId? = null,
+    ) {
+        lastFailedInput = retryAction
+        val extractedTextForFallback = (input as? AiImportInput.RawText)?.text
+        val sourceUrlForFallback = when (input) {
+            is AiImportInput.RawText -> input.sourceUrl
+            is AiImportInput.Url -> input.url
+            else -> null
+        }
+        if (!container.networkChecker.isOnline()) {
+            AppEventLogger.log("AI", "Aborted ${input::class.simpleName} import: device is offline")
+            failedImportExtractedText = extractedTextForFallback
+            failedImportSourceUrl = sourceUrlForFallback
+            aiErrorMessage = localizedContext.getString(R.string.import_error_offline)
+            return
+        }
+        scope.launch {
+            isProcessingAi = true
+            aiErrorMessage = null
+            failedImportExtractedText = null
+            failedImportSourceUrl = null
+            val textLen = extractedTextForFallback?.length ?: 0
+            AppEventLogger.log(
+                "AI",
+                "Starting AI import (${input::class.simpleName}, model=${settings.aiModelName}, chars=$textLen)",
+            )
+            try {
+                val result = container.aiImportRepository.importRecipe(input)
+                val downloadedCover = if (result.isSuccess) {
+                    val direct = if (!imageUrl.isNullOrBlank()) {
+                        container.webRecipeExtractor.downloadCoverImage(imageUrl, container.mediaStorage)
+                    } else {
+                        null
+                    }
+                    direct ?: result.getOrNull()?.draft?.let { draft ->
+                        if (draft.coverImagePath == null && draft.title.isNotBlank()) {
+                            container.webRecipeExtractor.fetchFallbackCoverImage(
+                                recipeTitle = draft.title,
+                                languageTag = activeLanguageTag,
+                                mediaStorage = container.mediaStorage,
+                            )
+                        } else {
+                            null
+                        }
+                    }
+                } else {
+                    null
+                }
+                isProcessingAi = false
+                result.onSuccess { reviewDraft ->
+                    val finalReview = if (downloadedCover != null && reviewDraft.draft.coverImagePath == null) {
+                        reviewDraft.copy(draft = reviewDraft.draft.copy(coverImagePath = downloadedCover))
+                    } else {
+                        reviewDraft
+                    }
+                    AppEventLogger.log(
+                        "AI",
+                        "AI import ready: '${finalReview.draft.title}' (${finalReview.extractedIngredientCount} ingredients, ${finalReview.extractedStepCount} steps)",
+                    )
+                    backStack = backStack.push(
+                        ZbirkaRoute.ReviewGate(
+                            reviewDraft = finalReview,
+                            existingRecipeId = existingRecipeId,
+                        ),
+                    )
+                }.onFailure { err ->
+                    AppEventLogger.logException(
+                        "AI",
+                        "AI import failed (${input::class.simpleName}, model=${settings.aiModelName}, chars=$textLen)",
+                        err,
+                    )
+                    failedImportExtractedText = extractedTextForFallback
+                    failedImportSourceUrl = sourceUrlForFallback
+                    aiErrorMessage = ImportErrorMapper.toUserMessage(localizedContext, err)
+                }
+            } catch (ce: CancellationException) {
+                isProcessingAi = false
+                AppEventLogger.log("AI", "AI import cancelled (${input::class.simpleName})")
+                throw ce
+            } catch (t: Throwable) {
+                isProcessingAi = false
+                AppEventLogger.logException(
+                    "AI",
+                    "Unexpected AI import error (model=${settings.aiModelName}, chars=$textLen)",
+                    t,
+                )
+                failedImportExtractedText = extractedTextForFallback
+                failedImportSourceUrl = sourceUrlForFallback
+                aiErrorMessage = ImportErrorMapper.toUserMessage(localizedContext, t)
+            }
+        }
+    }
+
+    fun processLinkOrTextInput(rawInput: String) {
+        val parsed = ShareIntakeParser.parseTextOrUrl(rawInput)
+        if (parsed == null) {
+            AppEventLogger.log("LINK", "Ignored empty link/text input")
+            return
+        }
+        if (!container.networkChecker.isOnline()) {
+            AppEventLogger.log("LINK", "Aborted import: device is offline")
+            lastFailedInput = { processLinkOrTextInput(rawInput) }
+            aiErrorMessage = localizedContext.getString(R.string.offline_ai_unavailable)
+            return
+        }
+        when (parsed) {
+            is SharedIntakePayload.Url -> {
+                val safeUrl = LinkImportDiagnostics.sanitizeUrlForLog(parsed.url)
+                val sourceKind = LinkImportDiagnostics.detectSourceKind(parsed.url)
+                lastFailedInput = { processLinkOrTextInput(rawInput) }
+                scope.launch {
+                    isProcessingAi = true
+                    aiErrorMessage = null
+                    linkRestrictedFallbackUrl = null
+                    try {
+                        val extracted = container.webRecipeExtractor.fetchAndExtract(parsed.url)
+                        extracted.onSuccess { res ->
+                            when (res) {
+                                is WebExtractionResult.StructuredDraft -> {
+                                    val coverPath = res.imageUrl?.let {
+                                        container.webRecipeExtractor.downloadCoverImage(it, container.mediaStorage)
+                                    }
+                                    isProcessingAi = false
+                                    val draftWithCover = if (coverPath != null) {
+                                        res.draft.copy(coverImagePath = coverPath)
+                                    } else {
+                                        res.draft
+                                    }
+                                    backStack = backStack.push(
+                                        ZbirkaRoute.ReviewGate(
+                                            ReviewDraft(
+                                                draft = draftWithCover,
+                                                conflicts = emptyList(),
+                                                sourceSummary = res.sourceTitle ?: parsed.url,
+                                            ),
+                                        ),
+                                    )
+                                }
+                                is WebExtractionResult.CaptionPreview -> {
+                                    isProcessingAi = false
+                                    val isRestricted = LinkImportDiagnostics.isRestrictedOrEmptyExtraction(
+                                        res.extractedText,
+                                        parsed.url,
+                                    )
+                                    if (isRestricted) {
+                                        AppEventLogger.log(
+                                            "LINK",
+                                            "$sourceKind blocked/restricted or missing recipe metadata ($safeUrl) — showing manual paste fallback",
+                                        )
+                                        linkRestrictedFallbackUrl = parsed.url
+                                    } else if (backStack.current == ZbirkaRoute.CreateRecipe) {
+                                        captionPreviewText = res.extractedText
+                                        captionPreviewUrl = parsed.url
+                                        captionPreviewImageUrl = res.imageUrl
+                                    } else {
+                                        AppEventLogger.log(
+                                            "LINK",
+                                            "$sourceKind extracted ${res.extractedText.length} chars — sending directly to AI parser",
+                                        )
+                                        runAiImport(
+                                            input = AiImportInput.RawText(res.extractedText, sourceUrl = parsed.url),
+                                            retryAction = { processLinkOrTextInput(rawInput) },
+                                            imageUrl = res.imageUrl,
+                                        )
+                                    }
+                                }
+                            }
+                        }.onFailure { err ->
+                            isProcessingAi = false
+                            AppEventLogger.logException("LINK", "$sourceKind import failed ($safeUrl)", err)
+                            linkRestrictedFallbackUrl = parsed.url
+                        }
+                    } catch (ce: CancellationException) {
+                        isProcessingAi = false
+                        AppEventLogger.log("LINK", "$sourceKind import cancelled ($safeUrl)")
+                        throw ce
+                    } catch (t: Throwable) {
+                        isProcessingAi = false
+                        AppEventLogger.logException("LINK", "Unexpected error importing $safeUrl", t)
+                        linkRestrictedFallbackUrl = parsed.url
+                    }
+                }
+            }
+            is SharedIntakePayload.Text -> {
+                AppEventLogger.log("LINK", "Starting raw text recipe import (${parsed.text.length} chars)")
+                runAiImport(
+                    input = AiImportInput.RawText(parsed.text),
+                    retryAction = { processLinkOrTextInput(rawInput) },
+                )
+            }
+            else -> Unit
+        }
+    }
+
+    fun processPhotoUris(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        lastFailedInput = { processPhotoUris(uris) }
+        if (!container.networkChecker.isOnline()) {
+            aiErrorMessage = localizedContext.getString(R.string.offline_ai_unavailable)
+            return
+        }
+        scope.launch {
+            isProcessingAi = true
+            aiErrorMessage = null
+            val apiKey = container.secretStore.readGeminiApiKey()
+            if (apiKey == null) {
+                isProcessingAi = false
+                aiErrorMessage = localizedContext.getString(R.string.settings_ai_key_missing)
+                return@launch
+            }
+            val tempFiles = uris.take(GeminiAiImportClient.MAX_PHOTOS)
+                .mapNotNull { copyUriToTempFile(it, "ai_photo", "jpg") }
+            val photoSummary = localizedContext.getString(R.string.import_photos_summary, tempFiles.size)
+            val result = container.geminiAiImportClient.generateStructuredRecipe(
+                apiKey = apiKey,
+                modelName = settings.aiModelName,
+                sourceType = SourceType.PHOTO,
+                promptText = "Extract the recipe from these photos.",
+                targetLanguageTag = activeLanguageTag,
+                imageFiles = tempFiles,
+                sourceSummary = photoSummary,
+            )
+            isProcessingAi = false
+            result.onSuccess { parsed ->
+                if (parsed.isDetectedMenu && parsed.detectedMenuPlan != null) {
+                    backStack = backStack.push(
+                        ZbirkaRoute.MenuEditor(menuId = null, initialAiPlan = parsed.detectedMenuPlan),
+                    )
+                } else {
+                    val coverPath = container.mediaStorage.importAndProcessImage(
+                        sourceUri = uris.first(),
+                        cropBox = parsed.cropBox,
+                    ).getOrNull()
+                    val updatedReview = parsed.reviewDraft.copy(
+                        draft = parsed.reviewDraft.draft.copy(coverImagePath = coverPath),
+                    )
+                    backStack = backStack.push(ZbirkaRoute.ReviewGate(updatedReview))
+                }
+            }.onFailure { err ->
+                AppEventLogger.logException("AI", "Photo import failed (model=${settings.aiModelName})", err)
+                aiErrorMessage = ImportErrorMapper.toUserMessage(localizedContext, err)
+            }
+            tempFiles.forEach { it.delete() }
+        }
+    }
+
+    fun processVideoUri(uri: Uri) {
+        lastFailedInput = { processVideoUri(uri) }
+        AppEventLogger.log("LINK", "Start Video import from local URI")
+        if (!container.networkChecker.isOnline()) {
+            AppEventLogger.log("LINK", "Aborted Video import: device is offline")
+            aiErrorMessage = localizedContext.getString(R.string.offline_ai_unavailable)
+            return
+        }
+        scope.launch {
+            isProcessingAi = true
+            aiErrorMessage = null
+            var tempFile: File? = null
+            try {
+                tempFile = copyUriToTempFile(uri, "ai_video", "mp4")
+                if (tempFile == null) {
+                    isProcessingAi = false
+                    AppEventLogger.log("LINK", "Video import failed: unable to read selected video stream")
+                    aiErrorMessage = localizedContext.getString(R.string.import_error_dialog_title)
+                    return@launch
+                }
+                val sizeKb = (tempFile.length() / 1024L).coerceAtLeast(1L)
+                AppEventLogger.log("LINK", "Video copied for Gemini upload (${sizeKb} KB)")
+                val result = container.aiImportRepository.importRecipe(AiImportInput.VideoPath(tempFile.absolutePath))
+                isProcessingAi = false
+                result.onSuccess { reviewDraft ->
+                    AppEventLogger.log(
+                        "LINK",
+                        "Video import parsed '${reviewDraft.draft.title}' (${reviewDraft.extractedIngredientCount} ingredients, ${reviewDraft.extractedStepCount} steps)",
+                    )
+                    backStack = backStack.push(ZbirkaRoute.ReviewGate(reviewDraft))
+                }.onFailure { err ->
+                    AppEventLogger.logException("LINK", "Video import failed (model=${settings.aiModelName})", err)
+                    aiErrorMessage = ImportErrorMapper.toUserMessage(localizedContext, err)
+                }
+            } catch (ce: CancellationException) {
+                isProcessingAi = false
+                AppEventLogger.log("LINK", "Video import cancelled")
+                throw ce
+            } catch (t: Throwable) {
+                isProcessingAi = false
+                AppEventLogger.logException("LINK", "Unexpected error during video import", t)
+                aiErrorMessage = ImportErrorMapper.toUserMessage(localizedContext, t)
+            } finally {
+                tempFile?.delete()
+            }
+        }
+    }
+
+    fun processVoiceTranscript(transcript: String) {
+        val clean = transcript.trim()
+        if (clean.isEmpty()) return
+        lastFailedInput = { processVoiceTranscript(clean) }
+        if (!container.networkChecker.isOnline()) {
+            aiErrorMessage = localizedContext.getString(R.string.offline_ai_unavailable)
+            return
+        }
+        scope.launch {
+            isProcessingAi = true
+            aiErrorMessage = null
+            val apiKey = container.secretStore.readGeminiApiKey()
+            if (apiKey == null) {
+                isProcessingAi = false
+                aiErrorMessage = localizedContext.getString(R.string.settings_ai_key_missing)
+                return@launch
+            }
+            val result = container.geminiAiImportClient.generateStructuredRecipe(
+                apiKey = apiKey,
+                modelName = settings.aiModelName,
+                sourceType = SourceType.VOICE,
+                promptText = clean,
+                targetLanguageTag = activeLanguageTag,
+                sourceSummary = localizedContext.getString(R.string.create_tile_voice),
+            )
+            isProcessingAi = false
+            result.onSuccess { parsed ->
+                if (parsed.isDetectedMenu && parsed.detectedMenuPlan != null) {
+                    backStack = backStack.push(
+                        ZbirkaRoute.MenuEditor(menuId = null, initialAiPlan = parsed.detectedMenuPlan),
+                    )
+                } else {
+                    backStack = backStack.push(ZbirkaRoute.ReviewGate(parsed.reviewDraft))
+                }
+            }.onFailure { err ->
+                AppEventLogger.logException("AI", "Voice import failed (model=${settings.aiModelName})", err)
+                failedImportExtractedText = clean
+                failedImportSourceUrl = null
+                aiErrorMessage = ImportErrorMapper.toUserMessage(localizedContext, err)
+            }
+        }
+    }
+
+    val voiceSpeechLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { activityResult ->
+        if (activityResult.resultCode == Activity.RESULT_OK) {
+            val spoken = activityResult.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+            if (!spoken.isNullOrEmpty()) {
+                processVoiceTranscript(spoken)
+            }
+        }
+    }
+
+    val photoImportPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetMultipleContents(),
+    ) { uris ->
+        if (uris.isNotEmpty()) processPhotoUris(uris)
+    }
+
+    val videoImportPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent(),
+    ) { uri ->
+        if (uri != null) processVideoUri(uri)
+    }
+
+    val coverPhotoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent(),
+    ) { uri ->
+        if (uri != null) {
+            container.mediaStorage.importAndProcessImage(sourceUri = uri, cropBox = null)
+                .onSuccess { path -> editorCoverImagePath = path }
+        }
+    }
+
+    LaunchedEffect(incomingShare) {
+        val payload = incomingShare ?: return@LaunchedEffect
+        onConsumeShare()
+        AppEventLogger.log("SHARE", "Received shared payload: ${payload::class.simpleName}")
+        backStack = backStack.popToHome().push(ZbirkaRoute.CreateRecipe)
+        when (payload) {
+            is SharedIntakePayload.Url -> processLinkOrTextInput(payload.url)
+            is SharedIntakePayload.Text -> processLinkOrTextInput(payload.text)
+            is SharedIntakePayload.Images -> processPhotoUris(payload.uriStrings.map(Uri::parse))
+            is SharedIntakePayload.Video -> processVideoUri(Uri.parse(payload.uriString))
+        }
+    }
+
+    LaunchedEffect(allRecipes, settings.dailyRecipeEnabled) {
+        val todayIso = LocalDate.now().toString()
+        dailyRecipe = container.resolveDailyRecipeUseCase(todayIso)?.recipe
+    }
+
+    val visibleLibraryRecipes = remember(allRecipes) {
+        allRecipes.filterNot { it.isEmptyStub }
+    }
+    val filteredRecipes = remember(visibleLibraryRecipes, filter, customLists, selectedCustomListId) {
+        val base = container.filterAndSortRecipesUseCase(visibleLibraryRecipes, filter)
+        val listId = selectedCustomListId
+        if (listId == null) {
+            base
+        } else {
+            val memberIds = customLists.firstOrNull { it.id == listId }?.recipeIds.orEmpty()
+            base.filter { it.id in memberIds }
+        }
+    }
+    val recipesById = remember(allRecipes) { allRecipes.associateBy { it.id } }
+    val menusById = remember(allMenus) { allMenus.associateBy { it.id } }
+
+    fun syncMenuShoppingList(menu: Menu) {
+        scope.launch {
+            val existingItems = container.shoppingRepository
+                .observeShoppingItems(ShoppingScope.MENU, menu.id.value)
+                .first()
+            val checkedKeys = existingItems
+                .filter { it.isChecked }
+                .map { "${it.normalizedName}|${it.unit?.name.orEmpty()}|${it.customUnit.orEmpty()}" }
+                .toSet()
+
+            val rebuilt = container.buildMergedMenuShoppingListUseCase(menu, recipesById)
+                .map { item ->
+                    val key = "${item.normalizedName}|${item.unit?.name.orEmpty()}|${item.customUnit.orEmpty()}"
+                    if (key in checkedKeys) item.copy(isChecked = true) else item
+                }
+
+            container.shoppingRepository.replaceShoppingItems(
+                scope = ShoppingScope.MENU,
+                scopeId = menu.id.value,
+                items = rebuilt,
+            )
+        }
+    }
+
+    fun duplicateMenu(source: Menu) {
+        scope.launch {
+            val copySuffix = localizedContext.getString(R.string.menu_copy_suffix)
+            val newId = MenuId(UUID.randomUUID().toString())
+            val duplicated = container.menuRepository.duplicateMenu(
+                sourceMenuId = source.id,
+                newMenuId = newId,
+                newTitle = "${source.title} ($copySuffix)",
+                eventDateIso = null,
+            )
+            if (duplicated != null) {
+                syncMenuShoppingList(duplicated)
+                AppEventLogger.log("MENU", "Duplicated menu '${source.title}'")
+            }
+        }
+    }
+
+    fun commitDraftAndOpenRecipe(draft: RecipeDraft, existingRecipeId: RecipeId? = null) {
+        scope.launch {
+            val targetRecipeId = existingRecipeId ?: RecipeId(UUID.randomUUID().toString())
+            val result = container.manageDraftUseCase.commitDraft(
+                draft = draft,
+                recipeId = targetRecipeId,
+                nowEpochMs = System.currentTimeMillis(),
+            )
+            if (result is CommitDraftResult.Saved) {
+                val savedRecipe = result.recipe
+                editorCoverImagePath = null
+                AppEventLogger.log("RECIPE", "Saved '${savedRecipe.title}' to Zbirka")
+                if (existingRecipeId != null) {
+                    val updatedMap = recipesById + (savedRecipe.id to savedRecipe)
+                    allMenus.filter { menu -> menu.allDishes.any { it.recipeId == savedRecipe.id } }
+                        .forEach { linkedMenu ->
+                            val existingItems = container.shoppingRepository
+                                .observeShoppingItems(ShoppingScope.MENU, linkedMenu.id.value)
+                                .first()
+                            val checkedKeys = existingItems
+                                .filter { it.isChecked }
+                                .map { "${it.normalizedName}|${it.unit?.name.orEmpty()}|${it.customUnit.orEmpty()}" }
+                                .toSet()
+                            val rebuilt = container.buildMergedMenuShoppingListUseCase(linkedMenu, updatedMap)
+                                .map { item ->
+                                    val key = "${item.normalizedName}|${item.unit?.name.orEmpty()}|${item.customUnit.orEmpty()}"
+                                    if (key in checkedKeys) item.copy(isChecked = true) else item
+                                }
+                            container.shoppingRepository.replaceShoppingItems(
+                                scope = ShoppingScope.MENU,
+                                scopeId = linkedMenu.id.value,
+                                items = rebuilt,
+                            )
+                        }
+                }
+                backStack = backStack.popToHome().push(ZbirkaRoute.RecipeDetail(savedRecipe.id))
+
+                // If created without a cover photo and online, fetch & cache a dish photo by title
+                if (savedRecipe.coverImagePath == null &&
+                    savedRecipe.title.isNotBlank() &&
+                    container.networkChecker.isOnline()
+                ) {
+                    scope.launch {
+                        val fallbackPath = container.webRecipeExtractor.fetchFallbackCoverImage(
+                            recipeTitle = savedRecipe.title,
+                            languageTag = activeLanguageTag,
+                            mediaStorage = container.mediaStorage,
+                        )
+                        if (fallbackPath != null) {
+                            val latest = container.recipeRepository.getRecipe(savedRecipe.id) ?: savedRecipe
+                            if (latest.coverImagePath == null) {
+                                container.recipeRepository.upsertRecipe(
+                                    latest.copy(
+                                        coverImagePath = fallbackPath,
+                                        updatedAtEpochMs = System.currentTimeMillis(),
+                                    ),
+                                )
+                                AppEventLogger.log("MEDIA", "Cached web fallback cover for '${savedRecipe.title}'")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    BackHandler(
+        enabled = showAiActionSheet ||
+            showCustomListsSheet ||
+            quickPreviewRecipe != null ||
+            backStack.canNavigateBack,
+    ) {
+        when {
+            showAiActionSheet -> showAiActionSheet = false
+            showCustomListsSheet -> {
+                showCustomListsSheet = false
+                assignListsRecipeId = null
+            }
+            quickPreviewRecipe != null -> quickPreviewRecipe = null
+            else -> backStack = backStack.pop()
+        }
+    }
+
+    val providedLocals = buildList {
+        add(LocalContext provides localizedContext)
+        if (activityResultRegistryOwner != null) {
+            add(LocalActivityResultRegistryOwner provides activityResultRegistryOwner)
+        }
+        if (onBackPressedDispatcherOwner != null) {
+            add(LocalOnBackPressedDispatcherOwner provides onBackPressedDispatcherOwner)
+        }
+    }
+
+    CompositionLocalProvider(*providedLocals.toTypedArray()) {
+        ZbirkaTheme(
+            themeMode = settings.themeMode.toUiThemeMode(),
+            accent = null,
+        ) {
+            val isLightTheme = !ZbirkaTheme.colors.isDark
+            val hostView = LocalView.current
+            LaunchedEffect(isLightTheme) {
+                val activity = baseContext as? ComponentActivity
+                if (activity != null) {
+                    val barStyle = if (isLightTheme) {
+                        SystemBarStyle.light(
+                            android.graphics.Color.TRANSPARENT,
+                            android.graphics.Color.TRANSPARENT,
+                        )
+                    } else {
+                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    }
+                    activity.enableEdgeToEdge(
+                        statusBarStyle = barStyle,
+                        navigationBarStyle = barStyle,
+                    )
+                    val controller = WindowInsetsControllerCompat(activity.window, hostView)
+                    controller.isAppearanceLightStatusBars = isLightTheme
+                    controller.isAppearanceLightNavigationBars = isLightTheme
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(ZbirkaTheme.colors.background),
+            ) {
+                AnimatedContent(
+                    targetState = backStack.current,
+                    transitionSpec = {
+                        val goingHome = targetState == ZbirkaRoute.Home && initialState != ZbirkaRoute.Home
+                        val enterAnim = fadeIn(
+                            tween(ZbirkaMotion.ROUTE_TRANSITION_MS, easing = FastOutSlowInEasing),
+                        ) + slideInHorizontally(
+                            animationSpec = tween(ZbirkaMotion.ROUTE_TRANSITION_MS, easing = FastOutSlowInEasing),
+                            initialOffsetX = { fullWidth -> if (goingHome) -(fullWidth / 14) else fullWidth / 14 },
+                        )
+                        val exitAnim = fadeOut(
+                            tween(ZbirkaMotion.ROUTE_EXIT_MS, easing = FastOutSlowInEasing),
+                        ) + slideOutHorizontally(
+                            animationSpec = tween(ZbirkaMotion.ROUTE_EXIT_MS, easing = FastOutSlowInEasing),
+                            targetOffsetX = { fullWidth -> if (goingHome) fullWidth / 14 else -(fullWidth / 14) },
+                        )
+                        enterAnim togetherWith exitAnim
+                    },
+                    label = "zbirka_route_transition",
+                ) { route ->
+                    when (route) {
+                        ZbirkaRoute.Home -> {
+                            val homePagerState = rememberPagerState(
+                                initialPage = if (activeSegment == HomeSegment.MENUS) 1 else 0,
+                                pageCount = { 2 },
+                            )
+                            LaunchedEffect(homePagerState.currentPage) {
+                                activeSegment = if (homePagerState.currentPage == 1) {
+                                    HomeSegment.MENUS
+                                } else {
+                                    HomeSegment.RECIPES
+                                }
+                            }
+                            LaunchedEffect(activeSegment) {
+                                val targetPage = if (activeSegment == HomeSegment.MENUS) 1 else 0
+                                if (homePagerState.currentPage != targetPage && !homePagerState.isScrollInProgress) {
+                                    homePagerState.animateScrollToPage(
+                                        page = targetPage,
+                                        animationSpec = tween(
+                                            durationMillis = ZbirkaMotion.TAB_TRANSITION_MS,
+                                            easing = FastOutSlowInEasing,
+                                        ),
+                                    )
+                                }
+                            }
+                            val pagerOffsetFraction = (
+                                homePagerState.currentPage + homePagerState.currentPageOffsetFraction
+                                ).coerceIn(0f, 1f)
+                            val homeColors = ZbirkaTheme.colors
+                            val homeTypography = ZbirkaTheme.typography
+                            val homeSpacing = ZbirkaTheme.spacing
+                            val homeSizes = ZbirkaTheme.sizes
+                            val homeShapes = ZbirkaTheme.shapes
+
+                            ZbirkaScreenSurface {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .statusBarsPadding(),
+                                ) {
+                                    // Persistent top header + sliding Recipes/Menus tab switcher
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = homeSpacing.screenHorizontal)
+                                            .padding(top = homeSpacing.xs),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = stringResource(R.string.app_name),
+                                                    style = homeTypography.wordmark,
+                                                    color = homeColors.ink,
+                                                )
+                                                Text(
+                                                    text = pluralStringResource(
+                                                        R.plurals.recipes_count_plural,
+                                                        visibleLibraryRecipes.size,
+                                                        visibleLibraryRecipes.size,
+                                                    ),
+                                                    style = homeTypography.caption,
+                                                    color = homeColors.inkMuted,
+                                                )
+                                            }
+
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(homeSpacing.xs),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                AnimatedVisibility(
+                                                    visible = activeSegment == HomeSegment.RECIPES,
+                                                    enter = fadeIn(
+                                                        tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
+                                                    ) + scaleIn(
+                                                        initialScale = 0.85f,
+                                                        animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
+                                                    ),
+                                                    exit = fadeOut(
+                                                        tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
+                                                    ) + scaleOut(
+                                                        targetScale = 0.85f,
+                                                        animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
+                                                    ),
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(homeSizes.iconControl)
+                                                            .clip(homeShapes.iconControl)
+                                                            .background(homeColors.surface)
+                                                            .clickable {
+                                                                backStack = backStack.push(ZbirkaRoute.ShoppingList())
+                                                            },
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.ShoppingCart,
+                                                            contentDescription = stringResource(R.string.shopping_title),
+                                                            tint = homeColors.ink,
+                                                            modifier = Modifier.size(homeSizes.iconMd),
+                                                        )
+                                                    }
+                                                }
+
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(homeSizes.iconControl)
+                                                        .clip(homeShapes.iconControl)
+                                                        .background(homeColors.surface)
+                                                        .clickable {
+                                                            backStack = backStack.push(ZbirkaRoute.Settings)
+                                                        },
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Tune,
+                                                        contentDescription = stringResource(R.string.settings_title),
+                                                        tint = homeColors.ink,
+                                                        modifier = Modifier.size(homeSizes.iconMd),
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        Spacer(modifier = Modifier.height(homeSpacing.md))
+
+                                        HomeSegmentSwitcher(
+                                            activeSegment = activeSegment,
+                                            pageOffsetFraction = pagerOffsetFraction,
+                                            onSelectSegment = { segment ->
+                                                activeSegment = segment
+                                                val targetPage = if (segment == HomeSegment.MENUS) 1 else 0
+                                                scope.launch {
+                                                    homePagerState.animateScrollToPage(
+                                                        page = targetPage,
+                                                        animationSpec = tween(
+                                                            durationMillis = ZbirkaMotion.TAB_TRANSITION_MS,
+                                                            easing = FastOutSlowInEasing,
+                                                        ),
+                                                    )
+                                                }
+                                            },
+                                        )
+                                    }
+
+                                    HorizontalPager(
+                                        state = homePagerState,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxWidth(),
+                                        userScrollEnabled = quickPreviewRecipe == null,
+                                    ) { page ->
+                                        if (page == 1) {
+                                            MenusListScreen(
+                                                menus = allMenus,
+                                                recipesById = recipesById,
+                                                totalRecipeCount = visibleLibraryRecipes.size,
+                                                deletedMenuForUndo = deletedMenuForUndo,
+                                                onSelectRecipesSegment = {
+                                                    activeSegment = HomeSegment.RECIPES
+                                                    scope.launch {
+                                                        homePagerState.animateScrollToPage(
+                                                            page = 0,
+                                                            animationSpec = tween(
+                                                                durationMillis = ZbirkaMotion.TAB_TRANSITION_MS,
+                                                                easing = FastOutSlowInEasing,
+                                                            ),
+                                                        )
+                                                    }
+                                                },
+                                                onOpenMenu = { menu ->
+                                                    if (menu.isDraft) {
+                                                        backStack = backStack.push(ZbirkaRoute.MenuEditor(menuId = menu.id))
+                                                    } else {
+                                                        syncMenuShoppingList(menu)
+                                                        backStack = backStack.push(ZbirkaRoute.MenuDetail(menu.id))
+                                                    }
+                                                },
+                                                onCreateMenu = {
+                                                    backStack = backStack.push(ZbirkaRoute.MenuEditor(menuId = null))
+                                                },
+                                                onDuplicateMenu = { menu -> duplicateMenu(menu) },
+                                                onDeleteMenu = { menu ->
+                                                    deletedMenuForUndo = menu
+                                                    scope.launch {
+                                                        container.shoppingRepository.clearScope(ShoppingScope.MENU, menu.id.value)
+                                                        container.menuRepository.deleteMenu(menu.id)
+                                                        AppEventLogger.log("MENU", "Deleted menu '${menu.title}'")
+                                                    }
+                                                },
+                                                onUndoDeleteMenu = {
+                                                    val toRestore = deletedMenuForUndo
+                                                    deletedMenuForUndo = null
+                                                    if (toRestore != null) {
+                                                        scope.launch {
+                                                            container.menuRepository.upsertMenu(toRestore)
+                                                            syncMenuShoppingList(toRestore)
+                                                            AppEventLogger.log("MENU", "Restored menu '${toRestore.title}'")
+                                                        }
+                                                    }
+                                                },
+                                                onSettingsClick = { backStack = backStack.push(ZbirkaRoute.Settings) },
+                                                showHeader = false,
+                                            )
+                                        } else {
+                                            RecipesHomeScreen(
+                                                state = RecipesHomeUiState(
+                                                    activeSegment = activeSegment,
+                                                    totalRecipeCount = visibleLibraryRecipes.size,
+                                                    recipes = filteredRecipes,
+                                                    recipeDrafts = allDrafts,
+                                                    availableTags = allTags,
+                                                    customLists = customLists,
+                                                    selectedCustomListId = selectedCustomListId,
+                                                    filter = filter,
+                                                    settings = settings,
+                                                    dailyRecipe = dailyRecipe,
+                                                    quickPreviewRecipe = quickPreviewRecipe,
+                                                    deletedRecipeForUndo = deletedRecipeForUndo,
+                                                    deletedDraftForUndo = deletedDraftForUndo,
+                                                ),
+                                                onSelectSegment = { segment ->
+                                                    activeSegment = segment
+                                                    val targetPage = if (segment == HomeSegment.MENUS) 1 else 0
+                                                    scope.launch {
+                                                        homePagerState.animateScrollToPage(
+                                                            page = targetPage,
+                                                            animationSpec = tween(
+                                                                durationMillis = ZbirkaMotion.TAB_TRANSITION_MS,
+                                                                easing = FastOutSlowInEasing,
+                                                            ),
+                                                        )
+                                                    }
+                                                },
+                                                onQueryChange = { filter = filter.copy(query = it) },
+                                                onSelectAllFilter = {
+                                                    selectedCustomListId = null
+                                                    filter = filter.copy(favoritesOnly = false, selectedTag = null)
+                                                },
+                                                onSelectFavoritesFilter = {
+                                                    selectedCustomListId = null
+                                                    filter = filter.copy(favoritesOnly = !filter.favoritesOnly, selectedTag = null)
+                                                },
+                                                onSelectTagFilter = { tagName ->
+                                                    selectedCustomListId = null
+                                                    filter = filter.copy(
+                                                        favoritesOnly = false,
+                                                        selectedTag = if (filter.selectedTag == tagName) null else tagName,
+                                                    )
+                                                },
+                                                onSelectCustomList = { listId ->
+                                                    filter = filter.copy(favoritesOnly = false, selectedTag = null)
+                                                    selectedCustomListId = if (selectedCustomListId == listId) null else listId
+                                                },
+                                                onManageCustomListsClick = {
+                                                    assignListsRecipeId = null
+                                                    showCustomListsSheet = true
+                                                },
+                                                onOpenShoppingList = {
+                                                    backStack = backStack.push(ZbirkaRoute.ShoppingList())
+                                                },
+                                                onSelectSort = { sort -> filter = filter.copy(sortOption = sort) },
+                                                onSelectViewMode = { mode ->
+                                                    scope.launch {
+                                                        container.settingsRepository.updateSettings { it.copy(viewMode = mode) }
+                                                    }
+                                                },
+                                                onOpenRecipe = { recipe ->
+                                                    backStack = backStack.push(ZbirkaRoute.RecipeDetail(recipe.id))
+                                                },
+                                                onResumeRecipeDraft = { draft ->
+                                                    editorCoverImagePath = draft.coverImagePath
+                                                    backStack = backStack.push(ZbirkaRoute.ManualEditor(draft = draft))
+                                                },
+                                                onDeleteRecipeDraft = { draft ->
+                                                    deletedDraftForUndo = draft
+                                                    scope.launch {
+                                                        container.draftRepository.deleteDraft(draft.id)
+                                                        AppEventLogger.log("DRAFT", "Deleted recipe draft '${draft.title.ifBlank { "Untitled" }}'")
+                                                    }
+                                                },
+                                                onUndoDeleteRecipeDraft = {
+                                                    val toRestore = deletedDraftForUndo
+                                                    deletedDraftForUndo = null
+                                                    if (toRestore != null) {
+                                                        scope.launch {
+                                                            container.draftRepository.saveDraft(toRestore)
+                                                            AppEventLogger.log("DRAFT", "Restored recipe draft '${toRestore.title.ifBlank { "Untitled" }}'")
+                                                        }
+                                                    }
+                                                },
+                                                onDeleteTag = { tag ->
+                                                    if (filter.selectedTag == tag.name) {
+                                                        filter = filter.copy(selectedTag = null)
+                                                    }
+                                                    scope.launch {
+                                                        container.recipeRepository.deleteTag(tag.id)
+                                                        AppEventLogger.log("TAG", "Deleted tag '${tag.name}'")
+                                                    }
+                                                },
+                                                onDeleteCustomList = { customList ->
+                                                    if (selectedCustomListId == customList.id) {
+                                                        selectedCustomListId = null
+                                                    }
+                                                    scope.launch {
+                                                        container.customListRepository.deleteCustomList(customList.id)
+                                                        AppEventLogger.log("LIST", "Deleted custom list '${customList.name}'")
+                                                    }
+                                                },
+                                                onOpenQuickPreview = { recipe -> quickPreviewRecipe = recipe },
+                                                onDismissQuickPreview = { quickPreviewRecipe = null },
+                                                onStartCookMode = { recipe ->
+                                                    backStack = backStack.push(ZbirkaRoute.CookMode(recipe))
+                                                },
+                                                onToggleFavorite = { recipe ->
+                                                    scope.launch { container.recipeRepository.toggleFavorite(recipe.id) }
+                                                },
+                                                onDeleteRecipe = { recipe ->
+                                                    deletedRecipeForUndo = recipe
+                                                    scope.launch {
+                                                        container.recipeRepository.deleteRecipe(recipe.id)
+                                                        AppEventLogger.log("RECIPE", "Deleted '${recipe.title}'")
+                                                    }
+                                                },
+                                                onUndoDeleteRecipe = {
+                                                    val toRestore = deletedRecipeForUndo
+                                                    deletedRecipeForUndo = null
+                                                    if (toRestore != null) {
+                                                        scope.launch {
+                                                            container.recipeRepository.upsertRecipe(toRestore)
+                                                            AppEventLogger.log("RECIPE", "Restored '${toRestore.title}'")
+                                                        }
+                                                    }
+                                                },
+                                                onNewRecipeClick = {
+                                                    editorCoverImagePath = null
+                                                    backStack = backStack.push(ZbirkaRoute.ManualEditor(draft = null))
+                                                },
+                                                onAiImportClick = {
+                                                    aiErrorMessage = null
+                                                    backStack = backStack.push(ZbirkaRoute.CreateRecipe)
+                                                },
+                                                onOpenAiMenu = {
+                                                    aiMenuAnchor = AiMenuAnchor.BOTTOM_END
+                                                    showAiActionSheet = true
+                                                },
+                                                onQuickManualClick = {
+                                                    editorCoverImagePath = null
+                                                    backStack = backStack.push(ZbirkaRoute.ManualEditor(draft = null))
+                                                },
+                                                onQuickVoiceClick = {
+                                                    aiErrorMessage = null
+                                                    backStack = backStack.push(ZbirkaRoute.CreateRecipe)
+                                                    val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (activeLanguageTag.startsWith("uk")) "uk-UA" else "en-US")
+                                                        putExtra(RecognizerIntent.EXTRA_PROMPT, localizedContext.getString(R.string.voice_prompt_hint))
+                                                    }
+                                                    runCatching { voiceSpeechLauncher.launch(speechIntent) }
+                                                },
+                                                onQuickPhotoClick = {
+                                                    aiErrorMessage = null
+                                                    backStack = backStack.push(ZbirkaRoute.CreateRecipe)
+                                                    photoImportPicker.launch("image/*")
+                                                },
+                                                onQuickVideoClick = {
+                                                    aiErrorMessage = null
+                                                    backStack = backStack.push(ZbirkaRoute.CreateRecipe)
+                                                    videoImportPicker.launch("video/*")
+                                                },
+                                                onQuickLinkClick = {
+                                                    aiErrorMessage = null
+                                                    showLinkImportDialog = true
+                                                },
+                                                onQuickAiMenuClick = {
+                                                    backStack = backStack.push(ZbirkaRoute.MenuEditor(menuId = null))
+                                                },
+                                                onSettingsClick = { backStack = backStack.push(ZbirkaRoute.Settings) },
+                                                showHeader = false,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        ZbirkaRoute.CreateRecipe -> {
+                            CreateRecipeScreen(
+                                latestDraft = latestDraft,
+                                isProcessingAi = isProcessingAi,
+                                errorMessage = aiErrorMessage,
+                                captionPreviewText = captionPreviewText,
+                                captionPreviewUrl = captionPreviewUrl,
+                                hasApiKey = hasApiKey,
+                                onOpenSettings = { backStack = backStack.push(ZbirkaRoute.Settings) },
+                                onClose = {
+                                    aiErrorMessage = null
+                                    captionPreviewText = null
+                                    backStack = backStack.pop()
+                                },
+                                onManualClick = {
+                                    editorCoverImagePath = null
+                                    backStack = backStack.push(ZbirkaRoute.ManualEditor(draft = null))
+                                },
+                                onOpenManualWithText = { dictatedText ->
+                                    editorCoverImagePath = null
+                                    val draft = RecipeDraft(
+                                        id = DraftId(UUID.randomUUID().toString()),
+                                        title = dictatedText.lineSequence().firstOrNull()?.take(60).orEmpty(),
+                                        description = dictatedText,
+                                        sourceType = SourceType.VOICE,
+                                        rawInputText = dictatedText,
+                                        updatedAtEpochMs = System.currentTimeMillis(),
+                                    )
+                                    backStack = backStack.push(ZbirkaRoute.ManualEditor(draft = draft))
+                                },
+                                onPhotoImportClick = { photoImportPicker.launch("image/*") },
+                                onVideoImportClick = { videoImportPicker.launch("video/*") },
+                                onVoiceSpeechClick = {
+                                    val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                        putExtra(
+                                            RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                            RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+                                        )
+                                        putExtra(
+                                            RecognizerIntent.EXTRA_LANGUAGE,
+                                            if (activeLanguageTag.startsWith("uk")) "uk-UA" else "en-US",
+                                        )
+                                        putExtra(
+                                            RecognizerIntent.EXTRA_PROMPT,
+                                            localizedContext.getString(R.string.voice_prompt_hint),
+                                        )
+                                    }
+                                    runCatching { voiceSpeechLauncher.launch(speechIntent) }
+                                        .onFailure {
+                                            aiErrorMessage = localizedContext.getString(R.string.dictate_dialog_hint)
+                                        }
+                                },
+                                onSubmitLinkOrText = { raw -> processLinkOrTextInput(raw) },
+                                onSubmitVoiceText = { voiceText -> processVoiceTranscript(voiceText) },
+                                onConfirmCaptionPreview = { editedText, sourceUrl ->
+                                    val pendingImage = captionPreviewImageUrl
+                                    captionPreviewText = null
+                                    captionPreviewUrl = null
+                                    captionPreviewImageUrl = null
+                                    runAiImport(
+                                        input = AiImportInput.RawText(editedText, sourceUrl = sourceUrl),
+                                        retryAction = {
+                                            runAiImport(
+                                                input = AiImportInput.RawText(editedText, sourceUrl = sourceUrl),
+                                                retryAction = {},
+                                                imageUrl = pendingImage,
+                                            )
+                                        },
+                                        imageUrl = pendingImage,
+                                    )
+                                },
+                                onDismissCaptionPreview = {
+                                    captionPreviewText = null
+                                    captionPreviewUrl = null
+                                    captionPreviewImageUrl = null
+                                },
+                                onRetryError = { lastFailedInput?.invoke() },
+                                onSaveOfflineDraft = { rawText ->
+                                    val decision = OfflineImportFallbackPolicy.evaluate(
+                                        isOnline = false,
+                                        rawInput = rawText,
+                                        nowEpochMs = System.currentTimeMillis(),
+                                    )
+                                    if (decision is OfflineImportDecision.OfflineFallback) {
+                                        scope.launch {
+                                            container.draftRepository.saveDraft(decision.suggestedDraft)
+                                            aiErrorMessage = localizedContext.getString(R.string.offline_draft_saved)
+                                        }
+                                    }
+                                },
+                                onResumeDraft = { draft ->
+                                    editorCoverImagePath = draft.coverImagePath
+                                    backStack = backStack.push(ZbirkaRoute.ManualEditor(draft = draft))
+                                },
+                            )
+                        }
+
+                        is ZbirkaRoute.ManualEditor -> {
+                            ManualRecipeEditorScreen(
+                                initialDraft = route.draft,
+                                existingRecipes = visibleLibraryRecipes,
+                                coverImagePath = editorCoverImagePath,
+                                onPickCoverPhoto = { coverPhotoPicker.launch("image/*") },
+                                onAutoSaveDraft = { draft ->
+                                    scope.launch { container.manageDraftUseCase.autoSaveIfMeaningful(draft) }
+                                },
+                                onSaveDraftToLibrary = { draft ->
+                                    commitDraftAndOpenRecipe(draft, existingRecipeId = route.existingRecipeId)
+                                },
+                                hasApiKey = hasApiKey,
+                                onOpenSettings = { backStack = backStack.push(ZbirkaRoute.Settings) },
+                                onGenerateFromPlainText = { plainText ->
+                                    AppEventLogger.log(
+                                        "AI",
+                                        "Editor plain-text recipe generation started (${plainText.length} chars, model=${settings.aiModelName})",
+                                    )
+                                    if (!container.networkChecker.isOnline()) {
+                                        AppEventLogger.log("AI", "Editor generation blocked: device offline")
+                                        Result.failure(
+                                            IllegalStateException(localizedContext.getString(R.string.offline_ai_unavailable)),
+                                        )
+                                    } else if (!container.secretStore.hasGeminiApiKey()) {
+                                        hasApiKey = false
+                                        AppEventLogger.log("AI", "Editor generation blocked: missing Gemini API key")
+                                        Result.failure(
+                                            IllegalStateException(localizedContext.getString(R.string.settings_ai_key_missing)),
+                                        )
+                                    } else {
+                                        try {
+                                            val aiResult = container.aiImportRepository.importRecipe(
+                                                AiImportInput.RawText(
+                                                    text = plainText,
+                                                    sourceUrl = route.draft?.sourceUrl,
+                                                ),
+                                            )
+                                            aiResult.onSuccess { reviewDraft ->
+                                                val ingCount = reviewDraft.draft.ingredientGroups.sumOf { it.ingredients.size }
+                                                val stepCount = reviewDraft.draft.steps.size
+                                                AppEventLogger.log(
+                                                    "AI",
+                                                    "Editor generation succeeded: title='${reviewDraft.draft.title.take(60)}', ingredients=$ingCount, steps=$stepCount",
+                                                )
+                                            }.onFailure { err ->
+                                                AppEventLogger.logException(
+                                                    "AI",
+                                                    "Editor generation failed (model=${settings.aiModelName}, chars=${plainText.length})",
+                                                    err,
+                                                )
+                                            }
+                                            aiResult.fold(
+                                                onSuccess = { Result.success(it.draft) },
+                                                onFailure = { err ->
+                                                    Result.failure(
+                                                        IllegalStateException(
+                                                            ImportErrorMapper.toUserMessage(localizedContext, err),
+                                                        ),
+                                                    )
+                                                },
+                                            )
+                                        } catch (ce: CancellationException) {
+                                            AppEventLogger.log("AI", "Editor generation cancelled")
+                                            throw ce
+                                        } catch (t: Throwable) {
+                                            AppEventLogger.logException("AI", "Unexpected error in editor generation", t)
+                                            Result.failure(
+                                                IllegalStateException(
+                                                    ImportErrorMapper.toUserMessage(localizedContext, t),
+                                                ),
+                                            )
+                                        }
+                                    }
+                                },
+                                onBack = { backStack = backStack.pop() },
+                                onOpenAiMenu = {
+                                    aiMenuAnchor = AiMenuAnchor.TOP_END
+                                    showAiActionSheet = true
+                                },
+                            )
+                        }
+
+                        is ZbirkaRoute.ReviewGate -> {
+                            ReviewGateScreen(
+                                reviewDraft = route.reviewDraft,
+                                onCancel = { backStack = backStack.pop() },
+                                onConfirmSave = { editedDraft ->
+                                    commitDraftAndOpenRecipe(editedDraft, existingRecipeId = route.existingRecipeId)
+                                },
+                            )
+                        }
+
+                        ZbirkaRoute.Settings -> {
+                            SettingsScreen(
+                                settings = settings,
+                                recipeCount = visibleLibraryRecipes.size,
+                                hasApiKey = hasApiKey,
+                                onBack = { backStack = backStack.pop() },
+                                onUpdateThemeMode = { mode ->
+                                    AppEventLogger.log("SETTINGS", "Theme mode -> $mode")
+                                    scope.launch { container.settingsRepository.updateSettings { it.copy(themeMode = mode) } }
+                                },
+                                onUpdateAccent = { accent ->
+                                    AppEventLogger.log("SETTINGS", "Accent -> $accent")
+                                    scope.launch { container.settingsRepository.updateSettings { it.copy(accent = accent) } }
+                                },
+                                onUpdateLanguage = { locale ->
+                                    AppEventLogger.log("SETTINGS", "Language -> $locale")
+                                    scope.launch { container.settingsRepository.updateSettings { it.copy(language = locale) } }
+                                },
+                                onUpdateAlwaysShowReview = { enabled ->
+                                    scope.launch {
+                                        container.settingsRepository.updateSettings { it.copy(alwaysShowReview = enabled) }
+                                    }
+                                },
+                                onSaveApiKey = { rawKey ->
+                                    container.secretStore.saveGeminiApiKey(rawKey)
+                                    hasApiKey = container.secretStore.hasGeminiApiKey()
+                                    AppEventLogger.log("SETTINGS", "Updated encrypted Gemini API key status (configured=$hasApiKey)")
+                                },
+                                onExportBackup = {
+                                    container.backupRepository.exportBackupJson().also { res ->
+                                        res.onSuccess {
+                                            AppEventLogger.log("BACKUP", "Exported backup (${it.recipeCount} recipes, ${it.menuCount} menus)")
+                                        }
+                                    }
+                                },
+                                onRestoreBackup = { rawJson ->
+                                    container.backupRepository.restoreBackupJson(rawJson).also { res ->
+                                        res.onSuccess {
+                                            AppEventLogger.log("BACKUP", "Restored backup (+${it.recipesAdded} recipes, +${it.menusAdded} menus)")
+                                        }
+                                    }
+                                },
+                                onOpenEngineeringMenu = {
+                                    backStack = backStack.push(ZbirkaRoute.EngineeringMenu)
+                                },
+                                onCheckForUpdates = {
+                                    container.checkForAppUpdateUseCase(BuildConfig.VERSION_NAME)
+                                },
+                                onUpdateAvailable = { release ->
+                                    availableUpdateRelease = release
+                                },
+                            )
+                        }
+
+                        ZbirkaRoute.EngineeringMenu -> {
+                            EngineeringMenuScreen(
+                                settings = settings,
+                                recipeCount = visibleLibraryRecipes.size,
+                                menuCount = allMenus.size,
+                                draftCount = allDrafts.size,
+                                customListCount = customLists.size,
+                                hasApiKey = hasApiKey,
+                                isOnline = container.networkChecker.isOnline(),
+                                onBack = { backStack = backStack.pop() },
+                            )
+                        }
+
+                        is ZbirkaRoute.RecipeDetail -> {
+                            val recipe = recipesById[route.recipeId]
+                            if (recipe == null) {
+                                LaunchedEffect(route.recipeId) { backStack = backStack.pop() }
+                            } else {
+                                RecipeDetailScreen(
+                                    recipe = recipe,
+                                    linkedRecipesResolved = recipesById,
+                                    onBack = { backStack = backStack.pop() },
+                                    onToggleFavorite = {
+                                        scope.launch { container.recipeRepository.toggleFavorite(recipe.id) }
+                                    },
+                                    onStartCookMode = { scaledRecipe ->
+                                        backStack = backStack.push(ZbirkaRoute.CookMode(scaledRecipe))
+                                    },
+                                    onAddToShoppingList = { scaledRecipe ->
+                                        scope.launch {
+                                            val existing = container.shoppingRepository
+                                                .observeShoppingItems(ShoppingScope.RECIPE, "global")
+                                                .first()
+                                            val incoming = ShoppingListMerger.merge(
+                                                contributions = listOf(
+                                                    ShoppingListMerger.RecipeContribution(
+                                                        recipe = scaledRecipe,
+                                                        targetServings = scaledRecipe.servings,
+                                                    ),
+                                                ),
+                                                scope = ShoppingScope.RECIPE,
+                                                scopeId = "global",
+                                            )
+                                            val merged = ShoppingListMerger.mergeIntoExisting(
+                                                existing = existing,
+                                                incoming = incoming,
+                                                scope = ShoppingScope.RECIPE,
+                                                scopeId = "global",
+                                            )
+                                            container.shoppingRepository.replaceShoppingItems(
+                                                scope = ShoppingScope.RECIPE,
+                                                scopeId = "global",
+                                                items = merged,
+                                            )
+                                            AppEventLogger.log(
+                                                "SHOPPING",
+                                                "Added ${incoming.size} ingredients from '${scaledRecipe.title}' (${scaledRecipe.servings} servings)",
+                                            )
+                                        }
+                                    },
+                                    onOpenShoppingList = {
+                                        backStack = backStack.push(ZbirkaRoute.ShoppingList())
+                                    },
+                                    onManageListsForRecipe = {
+                                        assignListsRecipeId = recipe.id
+                                        showCustomListsSheet = true
+                                    },
+                                    onDeleteRecipe = { toDelete ->
+                                        scope.launch {
+                                            container.recipeRepository.deleteRecipe(toDelete.id)
+                                            AppEventLogger.log("RECIPE", "Deleted '${toDelete.title}'")
+                                            backStack = backStack.pop()
+                                        }
+                                    },
+                                    onGenerateRecipeWithAi = { targetRecipe ->
+                                        val prompt = "Create a complete, authentic recipe for \"${targetRecipe.title}\" for ${targetRecipe.servings.coerceAtLeast(1)} servings with exact metric ingredients, short description, and step-by-step instructions."
+                                        runAiImport(
+                                            input = AiImportInput.RawText(prompt),
+                                            retryAction = {
+                                                runAiImport(
+                                                    input = AiImportInput.RawText(prompt),
+                                                    retryAction = {},
+                                                    existingRecipeId = targetRecipe.id,
+                                                )
+                                            },
+                                            existingRecipeId = targetRecipe.id,
+                                        )
+                                    },
+                                    onFillRecipeManually = { targetRecipe ->
+                                        editorCoverImagePath = targetRecipe.coverImagePath
+                                        val prefilledDraft = RecipeDraft(
+                                            id = DraftId(UUID.randomUUID().toString()),
+                                            title = targetRecipe.title,
+                                            description = targetRecipe.description,
+                                            type = targetRecipe.type,
+                                            difficulty = targetRecipe.difficulty,
+                                            prepTimeMinutes = targetRecipe.prepTimeMinutes,
+                                            cookTimeMinutes = targetRecipe.cookTimeMinutes,
+                                            servings = targetRecipe.servings.coerceAtLeast(1),
+                                            coverImagePath = targetRecipe.coverImagePath,
+                                            sourceType = targetRecipe.sourceType,
+                                            sourceUrl = targetRecipe.sourceUrl,
+                                            ingredientGroups = targetRecipe.ingredientGroups,
+                                            steps = targetRecipe.steps,
+                                            tags = targetRecipe.tags,
+                                            linkedRecipeIds = targetRecipe.linkedRecipes.map { it.linkedRecipeId },
+                                            updatedAtEpochMs = System.currentTimeMillis(),
+                                        )
+                                        backStack = backStack.push(
+                                            ZbirkaRoute.ManualEditor(
+                                                draft = prefilledDraft,
+                                                existingRecipeId = targetRecipe.id,
+                                            ),
+                                        )
+                                    },
+                                    onStartStepTimer = { label, seconds ->
+                                        AppEventLogger.log("TIMER", "Started '$label' (${seconds}s)")
+                                        CookTimerStore.startTimer(baseContext, label, seconds)
+                                    },
+                                    onOpenLinkedRecipe = { linkedId ->
+                                        if (linkedId in recipesById) {
+                                            backStack = backStack.push(ZbirkaRoute.RecipeDetail(linkedId))
+                                        }
+                                    },
+                                )
+                            }
+                        }
+
+                        is ZbirkaRoute.CookMode -> {
+                            CookModeScreen(
+                                recipe = route.recipe,
+                                activeTimers = activeTimers,
+                                onExit = { backStack = backStack.pop() },
+                                onStartTimer = { label, seconds ->
+                                    AppEventLogger.log("TIMER", "Started '$label' (${seconds}s)")
+                                    CookTimerStore.startTimer(baseContext, label, seconds)
+                                },
+                                onPauseTimer = { timerId -> CookTimerStore.pauseTimer(baseContext, timerId) },
+                                onResumeTimer = { timerId -> CookTimerStore.resumeTimer(baseContext, timerId) },
+                                onDismissTimer = { timerId -> CookTimerStore.dismissTimer(baseContext, timerId) },
+                            )
+                        }
+
+                        is ZbirkaRoute.MenuEditor -> {
+                            val existingMenu = route.menuId?.let { menusById[it] }
+                            MenuEditorScreen(
+                                existingMenu = existingMenu,
+                                initialAiPlan = route.initialAiPlan,
+                                autoOpenAiFill = route.autoOpenAiFill,
+                                availableRecipes = allRecipes,
+                                onBack = { backStack = backStack.pop() },
+                                onRequestDatePicker = { currentIso, onPicked ->
+                                    runCatching {
+                                        val initial = runCatching { LocalDate.parse(currentIso) }.getOrElse { LocalDate.now() }
+                                        DatePickerDialog(
+                                            baseContext,
+                                            { _, year, monthZeroBased, dayOfMonth ->
+                                                val picked = LocalDate.of(year, monthZeroBased + 1, dayOfMonth)
+                                                onPicked(picked.toString())
+                                            },
+                                            initial.year,
+                                            initial.monthValue - 1,
+                                            initial.dayOfMonth,
+                                        ).show()
+                                    }.onFailure { err ->
+                                        AppEventLogger.logException("MENU", "DatePickerDialog failed", err)
+                                    }
+                                },
+                                onAutoSaveDraft = { draftMenu ->
+                                    scope.launch {
+                                        container.menuRepository.upsertMenu(draftMenu)
+                                        AppEventLogger.log("MENU", "Auto-saved menu draft '${draftMenu.title}'")
+                                    }
+                                },
+                                onEnsureDishRecipe = { dishTitle, dishServings ->
+                                    val cleanTitle = dishTitle.trim()
+                                    val normTitle = UkrainianSearchNormalizer.normalize(cleanTitle)
+                                    val existingMatch = allRecipes.firstOrNull {
+                                        UkrainianSearchNormalizer.normalize(it.title) == normTitle
+                                    }
+                                    if (existingMatch != null) {
+                                        existingMatch
+                                    } else {
+                                        val now = System.currentTimeMillis()
+                                        val created = Recipe(
+                                            id = RecipeId(UUID.randomUUID().toString()),
+                                            title = cleanTitle,
+                                            servings = dishServings.coerceAtLeast(1),
+                                            sourceType = SourceType.MANUAL,
+                                            createdAtEpochMs = now,
+                                            updatedAtEpochMs = now,
+                                        )
+                                        container.recipeRepository.upsertRecipe(created)
+                                        created
+                                    }
+                                },
+                                onAiFillMenu = { rawListText, photoUri ->
+                                    if (!container.networkChecker.isOnline()) {
+                                        Result.failure(IllegalStateException(localizedContext.getString(R.string.offline_ai_unavailable)))
+                                    } else {
+                                        val apiKey = container.secretStore.readGeminiApiKey()
+                                        if (apiKey == null) {
+                                            Result.failure(IllegalStateException(localizedContext.getString(R.string.settings_ai_key_missing)))
+                                        } else {
+                                            val photoFile = photoUri?.let { copyUriToTempFile(it, "ai_menu_photo", "jpg") }
+                                            try {
+                                                container.geminiAiImportClient.generateMenuPlan(
+                                                    apiKey = apiKey,
+                                                    modelName = settings.aiModelName,
+                                                    rawListText = rawListText.ifBlank { "Create a structured menu from this photo." },
+                                                    libraryRecipeTitles = allRecipes.map { it.title },
+                                                    targetLanguageTag = activeLanguageTag,
+                                                    imageFiles = listOfNotNull(photoFile),
+                                                )
+                                            } finally {
+                                                photoFile?.delete()
+                                            }
+                                        }
+                                    }
+                                },
+                                onSave = { savedMenu ->
+                                    scope.launch {
+                                        container.menuRepository.upsertMenu(savedMenu.copy(isDraft = false))
+                                        syncMenuShoppingList(savedMenu)
+                                        AppEventLogger.log("MENU", "Saved menu '${savedMenu.title}'")
+                                        backStack = backStack.pop()
+                                        if (existingMenu == null || existingMenu.isDraft) {
+                                            backStack = backStack.push(ZbirkaRoute.MenuDetail(savedMenu.id))
+                                        }
+                                    }
+                                },
+                            )
+                        }
+
+                        is ZbirkaRoute.MenuDetail -> {
+                            val menu = menusById[route.menuId]
+                            if (menu == null) {
+                                LaunchedEffect(route.menuId) { backStack = backStack.pop() }
+                            } else {
+                                val menuShoppingFlow = remember(menu.id) {
+                                    container.shoppingRepository.observeShoppingItems(ShoppingScope.MENU, menu.id.value)
+                                }
+                                val shoppingItems by menuShoppingFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+
+                                MenuDetailScreen(
+                                    menu = menu,
+                                    availableRecipes = allRecipes,
+                                    recipesById = recipesById,
+                                    shoppingItems = shoppingItems,
+                                    onBack = { backStack = backStack.pop() },
+                                    onUpdateMenu = { updated ->
+                                        scope.launch {
+                                            container.menuRepository.upsertMenu(updated)
+                                            syncMenuShoppingList(updated)
+                                        }
+                                    },
+                                    onOpenShoppingList = {
+                                        syncMenuShoppingList(menu)
+                                        backStack = backStack.push(ZbirkaRoute.ShoppingList(menu.id))
+                                    },
+                                    onOpenRecipe = { recipeId ->
+                                        if (recipeId in recipesById) {
+                                            backStack = backStack.push(ZbirkaRoute.RecipeDetail(recipeId))
+                                        }
+                                    },
+                                    onStartCookingMenu = { currentMenu ->
+                                        val combined = MenuSchedulePolicy.buildCombinedMenuCookRecipe(
+                                            menu = currentMenu,
+                                            recipesById = recipesById,
+                                        )
+                                        backStack = backStack.push(ZbirkaRoute.CookMode(combined))
+                                    },
+                                    onEditMenu = { currentMenu ->
+                                        backStack = backStack.push(ZbirkaRoute.MenuEditor(currentMenu.id))
+                                    },
+                                    onDuplicateMenu = { currentMenu -> duplicateMenu(currentMenu) },
+                                    onDeleteMenu = { currentMenu ->
+                                        scope.launch {
+                                            container.shoppingRepository.clearScope(ShoppingScope.MENU, currentMenu.id.value)
+                                            container.menuRepository.deleteMenu(currentMenu.id)
+                                            AppEventLogger.log("MENU", "Deleted menu '${currentMenu.title}'")
+                                            backStack = backStack.pop()
+                                        }
+                                    },
+                                )
+                            }
+                        }
+
+                        is ZbirkaRoute.ShoppingList -> {
+                            val menu = route.menuId?.let { menusById[it] }
+                            val isGlobal = route.scope == ShoppingScope.RECIPE && route.scopeId == "global"
+                            val scopedFlow = remember(route.scope, route.scopeId) {
+                                container.shoppingRepository.observeShoppingItems(route.scope, route.scopeId)
+                            }
+                            val scopedItems by scopedFlow.collectAsStateWithLifecycle(
+                                initialValue = if (isGlobal) globalShoppingItems else emptyList(),
+                            )
+                            val shoppingItems = if (isGlobal) globalShoppingItems else scopedItems
+
+                            ShoppingListScreen(
+                                title = menu?.title.orEmpty(),
+                                items = shoppingItems,
+                                onBack = { backStack = backStack.pop() },
+                                onToggleItemChecked = { itemId, isChecked ->
+                                    scope.launch {
+                                        container.shoppingRepository.toggleItemChecked(itemId, isChecked)
+                                    }
+                                },
+                                onAddItem = { rawText ->
+                                    scope.launch {
+                                        val parsed = IngredientParser.parse(rawText)
+                                        val item = ShoppingItem(
+                                            id = UUID.randomUUID().toString(),
+                                            scope = route.scope,
+                                            scopeId = route.scopeId,
+                                            name = parsed.name.ifBlank { rawText.trim() },
+                                            normalizedName = parsed.normalizedName,
+                                            amount = parsed.amount,
+                                            amountMax = parsed.amountMax,
+                                            unit = parsed.unit,
+                                            customUnit = parsed.customUnit,
+                                            formattedAmount = PortionScaler.formatAmount(parsed.amount, parsed.amountMax, parsed.unit),
+                                            note = parsed.note,
+                                            isChecked = false,
+                                        )
+                                        container.shoppingRepository.upsertShoppingItem(item)
+                                    }
+                                },
+                                onDeleteItem = { itemId ->
+                                    scope.launch {
+                                        container.shoppingRepository.deleteShoppingItem(itemId)
+                                    }
+                                },
+                                onClearChecked = {
+                                    scope.launch {
+                                        container.shoppingRepository.clearChecked(route.scope, route.scopeId)
+                                    }
+                                },
+                                onClearAll = {
+                                    scope.launch {
+                                        container.shoppingRepository.clearScope(route.scope, route.scopeId)
+                                    }
+                                },
+                            )
+                        }
+
+                        ZbirkaRoute.AiCookingChat -> {
+                            AiCookingChatScreen(
+                                hasApiKey = hasApiKey,
+                                onOpenSettings = { backStack = backStack.push(ZbirkaRoute.Settings) },
+                                onBack = { backStack = backStack.pop() },
+                                onAskQuestion = { question, history ->
+                                    if (!container.networkChecker.isOnline()) {
+                                        Result.failure(
+                                            IllegalStateException(localizedContext.getString(R.string.offline_ai_unavailable)),
+                                        )
+                                    } else {
+                                        val apiKey = container.secretStore.readGeminiApiKey()
+                                        if (apiKey == null) {
+                                            Result.failure(
+                                                IllegalStateException(localizedContext.getString(R.string.settings_ai_key_missing)),
+                                            )
+                                        } else {
+                                            container.geminiAiImportClient.answerCookingQuestion(
+                                                apiKey = apiKey,
+                                                modelName = settings.aiModelName,
+                                                question = question,
+                                                targetLanguageTag = activeLanguageTag,
+                                                history = history,
+                                            ).fold(
+                                                onSuccess = { Result.success(it) },
+                                                onFailure = { err ->
+                                                    AppEventLogger.logException("CHAT", "Cooking chat failed (model=${settings.aiModelName})", err)
+                                                    Result.failure(
+                                                        IllegalStateException(
+                                                            ImportErrorMapper.toUserMessage(localizedContext, err),
+                                                        ),
+                                                    )
+                                                },
+                                            )
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = showAiActionSheet,
+                    enter = fadeIn(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)) +
+                        scaleIn(
+                            initialScale = 0.94f,
+                            animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
+                        ),
+                    exit = fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)) +
+                        scaleOut(
+                            targetScale = 0.96f,
+                            animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
+                        ),
+                ) {
+                    AiActionSheet(
+                        anchor = aiMenuAnchor,
+                        onDismiss = { showAiActionSheet = false },
+                        onOpenCookingChat = {
+                            showAiActionSheet = false
+                            backStack = backStack.push(ZbirkaRoute.AiCookingChat)
+                        },
+                        onOpenAiMenu = {
+                            showAiActionSheet = false
+                            backStack = backStack.push(ZbirkaRoute.MenuEditor(menuId = null, autoOpenAiFill = true))
+                        },
+                        onVoiceImport = {
+                            showAiActionSheet = false
+                            aiErrorMessage = null
+                            val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                putExtra(
+                                    RecognizerIntent.EXTRA_LANGUAGE,
+                                    if (activeLanguageTag.startsWith("uk")) "uk-UA" else "en-US",
+                                )
+                                putExtra(RecognizerIntent.EXTRA_PROMPT, localizedContext.getString(R.string.voice_prompt_hint))
+                            }
+                            runCatching { voiceSpeechLauncher.launch(speechIntent) }
+                                .onFailure {
+                                    backStack = backStack.push(ZbirkaRoute.CreateRecipe)
+                                }
+                        },
+                        onPhotoImport = {
+                            showAiActionSheet = false
+                            aiErrorMessage = null
+                            runCatching { photoImportPicker.launch("image/*") }
+                                .onFailure {
+                                    AppEventLogger.logException("MEDIA", "Photo picker unavailable", it)
+                                    backStack = backStack.push(ZbirkaRoute.CreateRecipe)
+                                }
+                        },
+                        onVideoImport = {
+                            showAiActionSheet = false
+                            aiErrorMessage = null
+                            runCatching { videoImportPicker.launch("video/*") }
+                                .onFailure {
+                                    AppEventLogger.logException("MEDIA", "Video picker unavailable", it)
+                                    backStack = backStack.push(ZbirkaRoute.CreateRecipe)
+                                }
+                        },
+                        onLinkOrTextImport = {
+                            showAiActionSheet = false
+                            aiErrorMessage = null
+                            showLinkImportDialog = true
+                        },
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = showCustomListsSheet,
+                    enter = fadeIn(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)),
+                    exit = fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)),
+                ) {
+                    CustomListsSheet(
+                        lists = customLists,
+                        assignRecipeId = assignListsRecipeId,
+                        onDismiss = {
+                            showCustomListsSheet = false
+                            assignListsRecipeId = null
+                        },
+                        onCreateList = { name ->
+                            scope.launch {
+                                val listId = CustomListId(UUID.randomUUID().toString())
+                                val now = System.currentTimeMillis()
+                                val recipeId = assignListsRecipeId
+                                val newList = CustomList(
+                                    id = listId,
+                                    name = name,
+                                    recipeIds = if (recipeId != null) setOf(recipeId) else emptySet(),
+                                    createdAtEpochMs = now,
+                                    updatedAtEpochMs = now,
+                                )
+                                container.customListRepository.upsertCustomList(newList)
+                                if (recipeId != null) {
+                                    container.customListRepository.setRecipeMembership(
+                                        listId = listId,
+                                        recipeId = recipeId,
+                                        isMember = true,
+                                    )
+                                }
+                            }
+                        },
+                        onDeleteList = { listId ->
+                            scope.launch {
+                                if (selectedCustomListId == listId) {
+                                    selectedCustomListId = null
+                                }
+                                container.customListRepository.deleteCustomList(listId)
+                            }
+                        },
+                        onToggleMembership = { listId, recipeId, isMember ->
+                            scope.launch {
+                                container.customListRepository.setRecipeMembership(listId, recipeId, isMember)
+                            }
+                        },
+                    )
+                }
+
+                if (showLinkImportDialog) {
+                    var linkInput by remember { mutableStateOf("") }
+                    val colors = ZbirkaTheme.colors
+                    val typography = ZbirkaTheme.typography
+                    val spacing = ZbirkaTheme.spacing
+                    val sizes = ZbirkaTheme.sizes
+                    val shapes = ZbirkaTheme.shapes
+                    AlertDialog(
+                        onDismissRequest = { showLinkImportDialog = false },
+                        containerColor = colors.surface,
+                        title = {
+                            Text(
+                                text = stringResource(R.string.link_modal_title),
+                                style = typography.sectionHeading,
+                                color = colors.ink,
+                            )
+                        },
+                        text = {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(sizes.searchBarHeight)
+                                    .clip(shapes.button)
+                                    .background(colors.background)
+                                    .border(sizes.borderThin, colors.outline, shapes.button)
+                                    .padding(horizontal = spacing.md),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (linkInput.isEmpty()) {
+                                    Text(
+                                        text = stringResource(R.string.link_modal_hint),
+                                        style = typography.body,
+                                        color = colors.inkMuted,
+                                    )
+                                }
+                                BasicTextField(
+                                    value = linkInput,
+                                    onValueChange = { linkInput = it },
+                                    singleLine = true,
+                                    textStyle = typography.body.copy(color = colors.ink),
+                                    cursorBrush = SolidColor(colors.accent),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(
+                                enabled = linkInput.isNotBlank(),
+                                onClick = {
+                                    val submitted = linkInput.trim()
+                                    showLinkImportDialog = false
+                                    if (submitted.isNotEmpty()) {
+                                        processLinkOrTextInput(submitted)
+                                    }
+                                },
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.link_modal_import),
+                                    style = typography.button,
+                                    color = colors.accent,
+                                )
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showLinkImportDialog = false }) {
+                                Text(
+                                    text = stringResource(R.string.action_cancel),
+                                    style = typography.button,
+                                    color = colors.ink,
+                                )
+                            }
+                        },
+                    )
+                }
+
+                // Explicit feedback modal for restricted/auth-walled/failed links (e.g. Instagram Reels login wall)
+                val restrictedUrl = linkRestrictedFallbackUrl
+                if (restrictedUrl != null) {
+                    var manualCaptionInput by remember(restrictedUrl) { mutableStateOf("") }
+                    val colors = ZbirkaTheme.colors
+                    val typography = ZbirkaTheme.typography
+                    val spacing = ZbirkaTheme.spacing
+                    val sizes = ZbirkaTheme.sizes
+                    val shapes = ZbirkaTheme.shapes
+                    AlertDialog(
+                        onDismissRequest = { linkRestrictedFallbackUrl = null },
+                        containerColor = colors.surface,
+                        title = {
+                            Text(
+                                text = stringResource(R.string.link_restricted_title),
+                                style = typography.sectionHeading,
+                                color = colors.ink,
+                            )
+                        },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                                Text(
+                                    text = stringResource(R.string.link_restricted_body),
+                                    style = typography.caption,
+                                    color = colors.inkMuted,
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = sizes.menuNotesMinHeight)
+                                        .clip(shapes.button)
+                                        .background(colors.background)
+                                        .border(sizes.borderThin, colors.outline, shapes.button)
+                                        .padding(spacing.sm),
+                                ) {
+                                    if (manualCaptionInput.isEmpty()) {
+                                        Text(
+                                            text = stringResource(R.string.link_paste_caption_hint),
+                                            style = typography.body,
+                                            color = colors.inkMuted,
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = manualCaptionInput,
+                                        onValueChange = { manualCaptionInput = it },
+                                        textStyle = typography.body.copy(color = colors.ink),
+                                        cursorBrush = SolidColor(colors.accent),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(
+                                enabled = manualCaptionInput.isNotBlank(),
+                                onClick = {
+                                    val pastedText = manualCaptionInput.trim()
+                                    linkRestrictedFallbackUrl = null
+                                    if (pastedText.isNotEmpty()) {
+                                        AppEventLogger.log("LINK", "User pasted manual caption (${pastedText.length} chars) for restricted link")
+                                        runAiImport(
+                                            input = AiImportInput.RawText(pastedText, sourceUrl = restrictedUrl),
+                                            retryAction = {
+                                                runAiImport(
+                                                    input = AiImportInput.RawText(pastedText, sourceUrl = restrictedUrl),
+                                                    retryAction = {},
+                                                )
+                                            },
+                                        )
+                                    }
+                                },
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.link_paste_text_action),
+                                    style = typography.button,
+                                    color = colors.accent,
+                                )
+                            }
+                        },
+                        dismissButton = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                                TextButton(
+                                    onClick = {
+                                        val pastedText = manualCaptionInput.trim()
+                                        linkRestrictedFallbackUrl = null
+                                        AppEventLogger.log(
+                                            "LINK",
+                                            "Opening manual editor from restricted link fallback (captionChars=${pastedText.length})",
+                                        )
+                                        editorCoverImagePath = null
+                                        backStack = backStack.push(
+                                            ZbirkaRoute.ManualEditor(
+                                                draft = RecipeDraft(
+                                                    id = DraftId(UUID.randomUUID().toString()),
+                                                    sourceType = SourceType.LINK,
+                                                    sourceUrl = restrictedUrl,
+                                                    rawInputText = pastedText.ifEmpty { null },
+                                                    updatedAtEpochMs = System.currentTimeMillis(),
+                                                ),
+                                            ),
+                                        )
+                                    },
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.link_open_editor_action),
+                                        style = typography.button,
+                                        color = colors.accent,
+                                    )
+                                }
+                                TextButton(
+                                    onClick = {
+                                        linkRestrictedFallbackUrl = null
+                                        processLinkOrTextInput(restrictedUrl)
+                                    },
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.create_ai_error_retry),
+                                        style = typography.button,
+                                        color = colors.ink,
+                                    )
+                                }
+                                TextButton(onClick = { linkRestrictedFallbackUrl = null }) {
+                                    Text(
+                                        text = stringResource(R.string.action_cancel),
+                                        style = typography.button,
+                                        color = colors.inkMuted,
+                                    )
+                                }
+                            }
+                        },
+                    )
+                }
+
+                val pendingUpdate = availableUpdateRelease
+                if (pendingUpdate != null) {
+                    AppUpdateDialog(
+                        release = pendingUpdate,
+                        onDismiss = { availableUpdateRelease = null },
+                        onUpdateClick = { targetUrl ->
+                            availableUpdateRelease = null
+                            runCatching {
+                                baseContext.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)),
+                                )
+                            }.onFailure { err ->
+                                AppEventLogger.logException("UPDATE", "Failed to open release URL", err)
+                            }
+                        },
+                    )
+                }
+
+                // Surface AI/import errors cleanly when triggered from Home or Manual Editor (not on CreateRecipeScreen)
+                val visibleGlobalError = aiErrorMessage
+                if (visibleGlobalError != null && backStack.current != ZbirkaRoute.CreateRecipe) {
+                    val colors = ZbirkaTheme.colors
+                    val typography = ZbirkaTheme.typography
+                    val isKeyError = !hasApiKey ||
+                        visibleGlobalError.contains("API key", ignoreCase = true) ||
+                        visibleGlobalError.contains("ключ", ignoreCase = true)
+                    AlertDialog(
+                        onDismissRequest = { aiErrorMessage = null },
+                        containerColor = colors.surface,
+                        title = {
+                            Text(
+                                text = stringResource(
+                                    if (isKeyError) R.string.ai_missing_key_title else R.string.import_error_dialog_title,
+                                ),
+                                style = typography.sectionHeading,
+                                color = colors.ink,
+                            )
+                        },
+                        text = {
+                            if (isKeyError) {
+                                MissingApiKeyCard(
+                                    onOpenSettings = {
+                                        aiErrorMessage = null
+                                        backStack = backStack.push(ZbirkaRoute.Settings)
+                                    },
+                                    onRetry = {
+                                        aiErrorMessage = null
+                                        lastFailedInput?.invoke()
+                                    },
+                                )
+                            } else {
+                                Text(
+                                    text = visibleGlobalError,
+                                    style = typography.body,
+                                    color = colors.inkMuted,
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            if (!isKeyError) {
+                                TextButton(
+                                    onClick = {
+                                        aiErrorMessage = null
+                                        lastFailedInput?.invoke()
+                                    },
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.create_ai_error_retry),
+                                        style = typography.button,
+                                        color = colors.accent,
+                                    )
+                                }
+                            }
+                        },
+                        dismissButton = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(ZbirkaTheme.spacing.xs)) {
+                                if (!isKeyError && !failedImportExtractedText.isNullOrBlank()) {
+                                    TextButton(
+                                        onClick = {
+                                            val fallbackText = failedImportExtractedText
+                                            val fallbackUrl = failedImportSourceUrl
+                                            aiErrorMessage = null
+                                            failedImportExtractedText = null
+                                            failedImportSourceUrl = null
+                                            editorCoverImagePath = null
+                                            backStack = backStack.push(
+                                                ZbirkaRoute.ManualEditor(
+                                                    draft = RecipeDraft(
+                                                        id = DraftId(UUID.randomUUID().toString()),
+                                                        sourceType = if (fallbackUrl != null) SourceType.LINK else SourceType.TEXT,
+                                                        sourceUrl = fallbackUrl,
+                                                        rawInputText = fallbackText,
+                                                        updatedAtEpochMs = System.currentTimeMillis(),
+                                                    ),
+                                                ),
+                                            )
+                                        },
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.link_open_editor_action),
+                                            style = typography.button,
+                                            color = colors.accent,
+                                        )
+                                    }
+                                }
+                                TextButton(
+                                    onClick = {
+                                        aiErrorMessage = null
+                                        failedImportExtractedText = null
+                                        failedImportSourceUrl = null
+                                    },
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.action_close),
+                                        style = typography.button,
+                                        color = colors.ink,
+                                    )
+                                }
+                            }
+                        },
+                    )
+                }
+
+                // Visible progress pill while link/video/AI import is actively running
+                AnimatedVisibility(
+                    visible = isProcessingAi,
+                    enter = fadeIn(tween(ZbirkaMotion.MICRO_TRANSITION_MS)),
+                    exit = fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS)),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = ZbirkaTheme.spacing.md),
+                ) {
+                    val colors = ZbirkaTheme.colors
+                    val spacing = ZbirkaTheme.spacing
+                    val sizes = ZbirkaTheme.sizes
+                    val shapes = ZbirkaTheme.shapes
+                    Row(
+                        modifier = Modifier
+                            .clip(shapes.chip)
+                            .background(colors.surface)
+                            .border(sizes.borderThin, colors.outline, shapes.chip)
+                            .padding(horizontal = spacing.md, vertical = spacing.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(sizes.iconSm),
+                            color = colors.accent,
+                            strokeWidth = sizes.borderAccent,
+                        )
+                        Spacer(modifier = Modifier.width(spacing.sm))
+                        Text(
+                            text = stringResource(R.string.link_import_loading),
+                            style = ZbirkaTheme.typography.chip,
+                            color = colors.ink,
+                        )
+                    }
+                }
+
+                AiEdgeGlowOverlay(active = isProcessingAi)
+
+                ZbirkaSplashOverlay(visible = splashState.shouldShowSplash)
+            }
+        }
+    }
+}
+
+private fun buildLocalizedContext(base: Context, locale: AppLocale): Context {
+    val targetLocale = when (locale) {
+        AppLocale.System -> Locale.getDefault()
+        AppLocale.Ukrainian -> Locale.forLanguageTag("uk")
+        AppLocale.English -> Locale.forLanguageTag("en")
+    }
+    val config = Configuration(base.resources.configuration).apply {
+        setLocale(targetLocale)
+    }
+    return base.createConfigurationContext(config)
+}
+
+private fun ThemeModePreference.toUiThemeMode(): ZbirkaThemeMode = when (this) {
+    ThemeModePreference.LIGHT -> ZbirkaThemeMode.Light
+    ThemeModePreference.LAVENDER -> ZbirkaThemeMode.Lavender
+    ThemeModePreference.MINT -> ZbirkaThemeMode.Mint
+    ThemeModePreference.BURGUNDY -> ZbirkaThemeMode.Burgundy
+    ThemeModePreference.DARK -> ZbirkaThemeMode.Dark
+    ThemeModePreference.OLED -> ZbirkaThemeMode.Oled
+    ThemeModePreference.SYSTEM -> ZbirkaThemeMode.System
+}
+
+private fun AccentPreference.toUiAccent(): ZbirkaAccent = when (this) {
+    AccentPreference.PERSIMMON -> ZbirkaAccent.Persimmon
+    AccentPreference.BLUE -> ZbirkaAccent.Blue
+    AccentPreference.LIME -> ZbirkaAccent.Lime
+    AccentPreference.LAVENDER -> ZbirkaAccent.Lavender
+    AccentPreference.MINT -> ZbirkaAccent.Mint
+    AccentPreference.LEMON -> ZbirkaAccent.Lemon
+}

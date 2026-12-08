@@ -1,0 +1,107 @@
+package ua.zbirka.app.data.local
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import ua.zbirka.app.data.ai.AiModelConfig
+import ua.zbirka.app.domain.model.AccentPreference
+import ua.zbirka.app.domain.model.AppLocale
+import ua.zbirka.app.domain.model.AppSettings
+import ua.zbirka.app.domain.model.ListDensity
+import ua.zbirka.app.domain.model.RecipeViewMode
+import ua.zbirka.app.domain.model.ThemeModePreference
+
+private val Context.zbirkaSettingsDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "zbirka_settings",
+)
+
+object SettingsPreferencesCodec {
+    val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
+    val KEY_ACCENT = stringPreferencesKey("accent")
+    val KEY_VIEW_MODE = stringPreferencesKey("view_mode")
+    val KEY_GRID_COLUMNS = intPreferencesKey("grid_columns")
+    val KEY_LIST_DENSITY = stringPreferencesKey("list_density")
+    val KEY_LANGUAGE_OVERRIDE = stringPreferencesKey("language_override")
+    val KEY_DAILY_RECIPE_ENABLED = booleanPreferencesKey("daily_recipe_enabled")
+    val KEY_ALWAYS_SHOW_REVIEW = booleanPreferencesKey("always_show_review")
+    val KEY_AI_MODEL = stringPreferencesKey("ai_model")
+    val KEY_RECOGNITION_LANGUAGE = stringPreferencesKey("recognition_language")
+
+    fun decode(prefs: Preferences): AppSettings {
+        val defaults = AppSettings()
+        return AppSettings(
+            themeMode = prefs[KEY_THEME_MODE]
+                ?.let { raw ->
+                    if (raw.equals("AMBER", ignoreCase = true)) {
+                        ThemeModePreference.BURGUNDY
+                    } else {
+                        runCatching { ThemeModePreference.valueOf(raw) }.getOrNull()
+                    }
+                }
+                ?: defaults.themeMode,
+            accent = prefs[KEY_ACCENT]
+                ?.let { runCatching { AccentPreference.valueOf(it) }.getOrNull() }
+                ?: defaults.accent,
+            viewMode = prefs[KEY_VIEW_MODE]
+                ?.let { runCatching { RecipeViewMode.valueOf(it) }.getOrNull() }
+                ?: defaults.viewMode,
+            gridColumns = (prefs[KEY_GRID_COLUMNS] ?: defaults.gridColumns).coerceIn(2, 3),
+            listDensity = prefs[KEY_LIST_DENSITY]
+                ?.let { runCatching { ListDensity.valueOf(it) }.getOrNull() }
+                ?: defaults.listDensity,
+            language = prefs[KEY_LANGUAGE_OVERRIDE]
+                ?.let { runCatching { AppLocale.valueOf(it) }.getOrNull() }
+                ?: defaults.language,
+            dailyRecipeEnabled = prefs[KEY_DAILY_RECIPE_ENABLED] ?: defaults.dailyRecipeEnabled,
+            alwaysShowReview = prefs[KEY_ALWAYS_SHOW_REVIEW] ?: defaults.alwaysShowReview,
+            aiModelName = AiModelConfig.sanitizeModelName(prefs[KEY_AI_MODEL]),
+            recognitionLanguage = prefs[KEY_RECOGNITION_LANGUAGE]
+                ?.let { runCatching { AppLocale.valueOf(it) }.getOrNull() }
+                ?: defaults.recognitionLanguage,
+        )
+    }
+
+    fun encode(settings: AppSettings, target: MutablePreferences) {
+        target[KEY_THEME_MODE] = settings.themeMode.name
+        target[KEY_ACCENT] = settings.accent.name
+        target[KEY_VIEW_MODE] = settings.viewMode.name
+        target[KEY_GRID_COLUMNS] = settings.gridColumns.coerceIn(2, 3)
+        target[KEY_LIST_DENSITY] = settings.listDensity.name
+        target[KEY_LANGUAGE_OVERRIDE] = settings.language.name
+        target[KEY_DAILY_RECIPE_ENABLED] = settings.dailyRecipeEnabled
+        target[KEY_ALWAYS_SHOW_REVIEW] = settings.alwaysShowReview
+        target[KEY_AI_MODEL] = AiModelConfig.sanitizeModelName(settings.aiModelName)
+        target[KEY_RECOGNITION_LANGUAGE] = settings.recognitionLanguage.name
+    }
+}
+
+class SettingsDataStore(
+    private val dataStore: DataStore<Preferences>,
+) : LocalDataSource {
+
+    fun observeSettings(): Flow<AppSettings> = dataStore.data.map { prefs ->
+        SettingsPreferencesCodec.decode(prefs)
+    }
+
+    suspend fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        dataStore.edit { mutablePrefs ->
+            val current = SettingsPreferencesCodec.decode(mutablePrefs)
+            val updated = transform(current)
+            SettingsPreferencesCodec.encode(updated, mutablePrefs)
+        }
+    }
+
+    companion object {
+        fun create(context: Context): SettingsDataStore {
+            return SettingsDataStore(context.applicationContext.zbirkaSettingsDataStore)
+        }
+    }
+}

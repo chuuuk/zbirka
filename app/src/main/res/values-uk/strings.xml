@@ -1,0 +1,455 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Збірка</string>
+    <string name="app_tagline">Офлайн-колекція рецептів і меню</string>
+    <string name="bootstrap_status">Фундамент готовий · v%1$s</string>
+
+    <!-- Navigation & Home -->
+    <string name="tab_recipes">Рецепти</string>
+    <string name="tab_menus">Меню</string>
+    <string name="action_new_recipe">Новий рецепт</string>
+    <string name="action_ai_import">ШІ-імпорт</string>
+    <string name="settings_title">Налаштування</string>
+    <string name="recipes_count">%1$d рецептів</string>
+    <string name="search_placeholder">Назва, продукт, тег…</string>
+    <string name="filter_all">Усі</string>
+    <string name="filter_favorites">Улюблені</string>
+    <string name="sort_recent">Нещодавні</string>
+    <string name="sort_alphabetical">А–Я</string>
+    <string name="sort_time">За часом</string>
+    <string name="sort_favorites_first">Спочатку улюблені</string>
+    <string name="view_mode_grid">Сітка</string>
+    <string name="view_mode_list">Список</string>
+    <string name="daily_recipe_label">РЕЦЕПТ ДНЯ</string>
+    <string name="empty_recipes_title">У Збірці ще порожньо</string>
+    <string name="empty_recipes_body">Додай перший рецепт вручну або через ШІ-імпорт. Усе зберігається офлайн на цьому телефоні.</string>
+    <string name="empty_search_title">Нічого не знайдено</string>
+    <string name="empty_search_body">Спробуй інший інгредієнт, тег або скинь фільтри.</string>
+    <string name="menus_placeholder_title">Меню та список покупок</string>
+    <string name="menus_placeholder_body">Планування меню та об’єднаний список покупок з’являться на Фазі 5.</string>
+
+    <!-- Metadata & Units -->
+    <string name="meta_minutes">%1$d хв</string>
+    <string name="meta_servings">%1$d порцій</string>
+    <string name="meta_time_servings">%1$d хв · %2$d порцій</string>
+    <string name="stat_time">Час</string>
+    <string name="stat_servings">Порцій</string>
+    <string name="stat_difficulty">Складність</string>
+    <string name="difficulty_easy">Легка</string>
+    <string name="difficulty_medium">Середня</string>
+    <string name="difficulty_hard">Складна</string>
+    <string name="unit_g">г</string>
+    <string name="unit_kg">кг</string>
+    <string name="unit_ml">мл</string>
+    <string name="unit_l">л</string>
+    <string name="unit_tsp">ч. л.</string>
+    <string name="unit_tbsp">ст. л.</string>
+    <string name="unit_cup">скл.</string>
+    <string name="unit_pcs">шт</string>
+    <string name="unit_pinch">щіпка</string>
+    <string name="unit_to_taste">за смаком</string>
+
+    <!-- Quick Preview & Detail -->
+    <string name="quick_preview_action">Швидкий перегляд</string>
+    <string name="quick_preview_ingredients_header">ПРОДУКТИ</string>
+    <string name="quick_preview_items_count">%1$d позицій</string>
+    <string name="quick_preview_more_items">і ще %1$d продукти…</string>
+    <string name="action_open_recipe">Відкрити рецепт</string>
+    <string name="action_cook">Готувати</string>
+    <string name="action_add_to_shopping">Додати до списку покупок</string>
+    <string name="added_to_shopping">Додано до списку покупок</string>
+    <string name="section_ingredients">Продукти</string>
+    <string name="section_steps">Приготування</string>
+    <string name="linked_recipe_label">ПОВ’ЯЗАНИЙ РЕЦЕПТ</string>
+    <string name="step_timer_chip">Таймер %1$s</string>
+    <string name="action_back">Назад</string>
+    <string name="action_favorite">Улюблене</string>
+    <string name="action_decrease_servings">Зменшити порції</string>
+    <string name="action_increase_servings">Збільшити порції</string>
+
+    <!-- Cook Mode & Timers -->
+    <string name="cook_mode_step_progress">Крок %1$d з %2$d</string>
+    <string name="cook_mode_ingredients">Продукти</string>
+    <string name="cook_mode_previous">Назад</string>
+    <string name="cook_mode_next">Далі</string>
+    <string name="cook_mode_finish">Готово</string>
+    <string name="cook_mode_start_timer">Запустити таймер (%1$s)</string>
+    <string name="cook_mode_active_timers">Активні таймери</string>
+    <string name="cook_mode_timer_done">Готово!</string>
+    <string name="cook_mode_timer_pause">Пауза</string>
+    <string name="cook_mode_timer_resume">Далі</string>
+    <string name="cook_mode_timer_dismiss">Прибрати</string>
+    <string name="timer_notification_channel_name">Таймери приготування</string>
+    <string name="timer_notification_title">Таймери Збірки</string>
+    <string name="timer_notification_running">Активних таймерів: %1$d · Найближчий: %2$s (%3$s)</string>
+    <string name="timer_notification_finished">Таймер завершено: %1$s</string>
+
+    <!-- Menus & Shopping List -->
+    <string name="menus_upcoming">НАЙБЛИЖЧІ</string>
+    <string name="menus_past">МИНУЛІ</string>
+    <string name="menus_empty_title">Меню ще немає</string>
+    <string name="menus_empty_body">Сплануй вечерю, свято або вихідні — Збірка перерахує порції та збере спільний список покупок.</string>
+    <string name="action_new_menu">Нове меню</string>
+    <string name="action_duplicate_menu">Дублювати меню</string>
+    <string name="action_edit_menu">Редагувати</string>
+    <string name="action_delete_menu">Видалити</string>
+    <string name="menu_countdown_today">Сьогодні</string>
+    <string name="menu_countdown_in_days">через %1$d дн.</string>
+    <string name="menu_countdown_past">%1$d дн. тому</string>
+    <string name="menu_meta_guests_dishes">%1$d гостей · %2$d страв</string>
+    <string name="menu_guests_count">%1$d гостей</string>
+    <string name="menu_dishes_count">%1$d страв</string>
+    <string name="menu_copy_suffix">Копія</string>
+    <string name="menu_editor_new_title">Нове меню</string>
+    <string name="menu_editor_edit_title">Редагувати меню</string>
+    <string name="menu_field_name">Назва меню</string>
+    <string name="menu_field_name_hint">напр. Святвечір</string>
+    <string name="menu_field_date">Дата події (РРРР-ММ-ДД, необов’язково)</string>
+    <string name="menu_field_date_hint">2026-12-24</string>
+    <string name="menu_field_guests">Кількість гостей</string>
+    <string name="menu_field_notes">Святкові нотатки</string>
+    <string name="menu_field_notes_hint">Свічки, напої охолодити заздалегідь, порядок подачі…</string>
+    <string name="menu_section_courses">Курси страв</string>
+    <string name="menu_add_course">Додати курс</string>
+    <string name="menu_new_course_hint">Назва курсу</string>
+    <string name="menu_course_starters">Закуски</string>
+    <string name="menu_course_mains">Основні</string>
+    <string name="menu_course_desserts">Десерти</string>
+    <string name="menu_course_drinks">Напої</string>
+    <string name="menu_add_dish_from_library">Додати</string>
+    <string name="menu_pick_dishes_title">Обери страви</string>
+    <string name="menu_shopping_card_title">Спільний список покупок</string>
+    <string name="menu_shopping_card_subtitle">Відмічено %1$d з %2$d</string>
+    <string name="menu_shopping_empty">Додай страви з інгредієнтами, щоб сформувати об’єднаний список покупок.</string>
+    <string name="action_start_cooking_menu">Почати готувати</string>
+    <string name="action_save">Зберегти</string>
+    <string name="action_cancel">Скасувати</string>
+    <string name="action_copy">Копіювати</string>
+    <string name="action_share">Поділитися</string>
+    <string name="shopping_copied">Список покупок скопійовано</string>
+    <string name="menu_delete_confirm_title">Видалити це меню?</string>
+    <string name="menu_delete_confirm_body">Меню та його список покупок будуть видалені. Рецепти залишаться у Збірці.</string>
+
+    <!-- Create Recipe, AI Import & Review Gate -->
+    <string name="create_recipe_title">Новий рецепт</string>
+    <string name="create_recipe_subtitle">Як додамо його до Збірки?</string>
+    <string name="create_tile_manual">Вручну</string>
+    <string name="create_tile_manual_sub">З нуля, як у зошиті</string>
+    <string name="create_tile_photo">З фото</string>
+    <string name="create_tile_photo_sub">Скрін, сторінка з книги</string>
+    <string name="create_tile_video">З відео</string>
+    <string name="create_tile_video_sub">Запис екрана, ролик</string>
+    <string name="create_tile_voice">Голосом</string>
+    <string name="create_tile_voice_sub">Надиктувати рецепт</string>
+    <string name="create_tile_link">Посилання</string>
+    <string name="create_tile_link_sub">Сайт, пост, відео</string>
+    <string name="create_paste_placeholder">Додати рецепт за посиланням</string>
+    <string name="create_paste_action">Додати</string>
+    <string name="create_ai_card_title">ШІ розбере продукти й кроки</string>
+    <string name="create_ai_card_body">Перед збереженням ти все перевіриш. Інтернет потрібен лише на цей момент.</string>
+    <string name="create_resume_draft">Чернетка · %1$s</string>
+    <string name="create_resume_action">Продовжити</string>
+    <string name="create_dictate_action">Надиктувати / вставити текст</string>
+    <string name="create_caption_preview_title">Перевір витягнутий текст</string>
+    <string name="create_caption_preview_send">Надіслати ШІ</string>
+    <string name="create_ai_disclosure_title">Надіслати до Gemini ШІ?</string>
+    <string name="create_ai_disclosure_body">Лише обраний тобою матеріал буде надіслано до Google Gemini для створення чернетки. Нічого не збережеться без твого підтвердження.</string>
+    <string name="create_ai_disclosure_confirm">Продовжити</string>
+    <string name="create_ai_processing">Розбираємо рецепт…</string>
+    <string name="create_ai_error_retry">Спробувати ще</string>
+    <string name="create_ai_error_manual">Ввести вручну</string>
+
+    <!-- Manual Recipe Editor -->
+    <string name="editor_cover_pick">Обрати фото обкладинки</string>
+    <string name="editor_cover_change">Змінити обкладинку</string>
+    <string name="editor_field_title">Назва рецепта</string>
+    <string name="editor_field_description">Опис</string>
+    <string name="editor_field_prep_min">Підготовка (хв)</string>
+    <string name="editor_field_cook_min">Готування (хв)</string>
+    <string name="editor_field_tags">Теги (через кому)</string>
+    <string name="editor_add_ingredient_hint">напр. Борошно – 200 г</string>
+    <string name="editor_add_ingredient">Додати продукт</string>
+    <string name="editor_add_step_hint">Опиши цей крок…</string>
+    <string name="editor_add_step">Додати крок</string>
+    <string name="editor_step_timer_min">Таймер (хв)</string>
+    <string name="editor_linked_recipes">Пов’язані рецепти-заготовки</string>
+    <string name="editor_save_to_zbirka">Зберегти в Збірку</string>
+
+    <!-- Review Gate -->
+    <string name="review_gate_title">Перевір перед збереженням</string>
+    <string name="review_gate_summary">ШІ знайшов %1$d продуктів і %2$d кроків. Позначено пунктів: %3$d — глянь на них.</string>
+    <string name="review_gate_summary_clean">ШІ знайшов %1$d продуктів і %2$d кроків. Усе готово до збереження.</string>
+    <string name="review_gate_badge_check">Перевір</string>
+    <string name="review_gate_section_title">НАЗВА</string>
+    <string name="review_gate_section_ingredients">ПРОДУКТИ</string>
+    <string name="review_gate_section_steps">КРОКИ</string>
+    <string name="review_gate_accept_fix">Перевірено</string>
+
+    <!-- Settings -->
+    <string name="settings_privacy_title">Усе лишається на цьому телефоні</string>
+    <string name="settings_privacy_body">Без акаунтів, реклами й відстеження. %1$d рецептів зберігаються лише тут.</string>
+    <string name="settings_section_appearance">ВИГЛЯД</string>
+    <string name="settings_theme_label">Тема</string>
+    <string name="settings_theme_light">Світла</string>
+    <string name="settings_theme_dark">Темна</string>
+    <string name="settings_theme_system">Як у системі</string>
+    <string name="settings_language_label">Мова</string>
+    <string name="settings_section_ai">ШІ-ІМПОРТ</string>
+    <string name="settings_ai_key_label">Ключ ШІ</string>
+    <string name="settings_ai_key_saved">Додано · зберігається лише тут</string>
+    <string name="settings_ai_key_missing">Не налаштовано</string>
+    <string name="settings_ai_key_hint">Встав ключ Gemini API…</string>
+    <string name="settings_always_review_title">Показувати перевірку завжди</string>
+    <string name="settings_always_review_body">Нічого не збережеться без твого підтвердження</string>
+    <string name="settings_section_about">ПРО ЗБІРКУ</string>
+    <string name="settings_version_label">Версія</string>
+
+    <!-- Offline, Accessibility & Polish -->
+    <string name="offline_ai_unavailable">Немає підключення до інтернету. Для ШІ-імпорту потрібна мережа, або ти можеш зберегти матеріал у локальну чернетку й заповнити вручну.</string>
+    <string name="offline_save_as_draft">Зберегти в чернетки</string>
+    <string name="offline_draft_saved">Збережено в локальні чернетки</string>
+    <string name="settings_check_updates">Перевірити оновлення</string>
+    <string name="settings_updates_checking">Перевіряємо оновлення…</string>
+    <string name="settings_updates_offline">Немає мережі — підключи інтернет, щоб перевірити оновлення.</string>
+    <string name="settings_updates_up_to_date">Встановлено актуальну версію (%1$s).</string>
+    <string name="settings_updates_error">Не вдалося перевірити оновлення. Спробуй трохи пізніше.</string>
+    <string name="update_dialog_title">Доступне оновлення</string>
+    <string name="update_dialog_subtitle">Нова версія Збірки (%1$s) вже доступна на GitHub.</string>
+    <string name="update_action_update">Оновити</string>
+    <string name="update_action_later">Пізніше</string>
+    <string name="cd_clear_search">Очистити пошук</string>
+    <string name="cd_move_up">Перемістити вгору</string>
+    <string name="cd_move_down">Перемістити вниз</string>
+    <string name="cd_remove_item">Видалити елемент</string>
+    <string name="cd_delete_course">Видалити курс</string>
+
+    <!-- Polish Pass: Plurals, Footer, Engineering Menu, Dictation, Menu AI, Swipe -->
+    <plurals name="recipes_count_plural">
+        <item quantity="one">%1$d рецепт</item>
+        <item quantity="few">%1$d рецепти</item>
+        <item quantity="many">%1$d рецептів</item>
+        <item quantity="other">%1$d рецептів</item>
+    </plurals>
+    <plurals name="items_count_plural">
+        <item quantity="one">%1$d позиція</item>
+        <item quantity="few">%1$d позиції</item>
+        <item quantity="many">%1$d позицій</item>
+        <item quantity="other">%1$d позицій</item>
+    </plurals>
+    <plurals name="more_items_plural">
+        <item quantity="one">і ще %1$d продукт…</item>
+        <item quantity="few">і ще %1$d продукти…</item>
+        <item quantity="many">і ще %1$d продуктів…</item>
+        <item quantity="other">і ще %1$d продуктів…</item>
+    </plurals>
+    <plurals name="servings_count_plural">
+        <item quantity="one">%1$d порція</item>
+        <item quantity="few">%1$d порції</item>
+        <item quantity="many">%1$d порцій</item>
+        <item quantity="other">%1$d порцій</item>
+    </plurals>
+    <plurals name="steps_count_plural">
+        <item quantity="one">%1$d крок</item>
+        <item quantity="few">%1$d кроки</item>
+        <item quantity="many">%1$d кроків</item>
+        <item quantity="other">%1$d кроків</item>
+    </plurals>
+    <string name="voice_prompt_hint">Надиктуй інгредієнти та кроки рецепта…</string>
+    <string name="menu_ai_fill_from_photo">З фото меню</string>
+    <string name="menu_ai_detected_hint">Схоже, це ціле святкове меню, а не один рецепт. Відкрий створення меню, щоб імпортувати його.</string>
+    <string name="ai_sparse_extraction_error">Не вдалося розпізнати продукти чи кроки. Спробуй чіткіше фото/посилання або введи вручну.</string>
+    <string name="settings_footer_version">Версія %1$s</string>
+    <string name="settings_about_dialog_body">Збірка — це затишний простір для домашньої кулінарії, де всі улюблені рецепти, раптові знахідки зі стрічки й ідеї для вечері нарешті живуть в одному місці, а не губляться серед скріншотів і нотаток. Замість рутини з перерахунками порцій та списками покупок застосунок бере дрібні турботи на себе: дбайливо розкладає інгредієнти по поличках, допомагає спланувати меню та підказує, що приготувати сьогодні, залишаючи тобі найприємніше — сам процес і тепло на кухні.</string>
+    <string name="about_link_linkedin">LinkedIn</string>
+    <string name="about_link_github">GitHub</string>
+    <string name="engineering_menu_title">Інженерне меню</string>
+    <string name="engineering_tab_changelog">Зміни</string>
+    <string name="engineering_tab_logs">Логи</string>
+    <string name="engineering_logs_empty">У цій сесії подій ще не зафіксовано.</string>
+    <string name="engineering_logs_copied">Логи скопійовано</string>
+    <string name="action_clear">Очистити</string>
+    <string name="action_close">Закрити</string>
+    <string name="action_undo">Скасувати</string>
+    <string name="action_delete">Видалити</string>
+    <string name="recipe_deleted_undo">Рецепт видалено</string>
+    <string name="menu_ai_fill_button">Заповнити через ШІ</string>
+    <string name="menu_ai_fill_title">Заповнити меню через ШІ</string>
+    <string name="menu_ai_fill_hint">Встав список страв, побажання або нотатки до свята…</string>
+    <string name="menu_ai_fill_parse">Створити</string>
+    <string name="menu_ai_fill_review_title">Підтверди план меню від ШІ</string>
+    <string name="menu_ai_fill_apply">Застосувати до меню</string>
+    <string name="import_photos_summary">Фото: %1$d</string>
+    <string name="dictate_dialog_title">Надиктувати або вставити рецепт</string>
+    <string name="dictate_dialog_hint">Надиктуй голосом через мікрофон клавіатури або встав текст рецепта…</string>
+    <string name="dictate_open_manual">Відкрити в редакторі</string>
+    <string name="dictate_send_ai">Розібрати через ШІ</string>
+    <string name="quick_preview_swipe_hint">Потягни вгору для повного рецепта</string>
+    <string name="quick_chip_manual">Вручну</string>
+    <string name="quick_chip_voice">Голосом</string>
+    <string name="quick_chip_photo">Фото</string>
+    <string name="quick_chip_video">Відео</string>
+    <string name="quick_chip_link">Посилання</string>
+    <string name="quick_chip_ai_menu">ШІ-меню</string>
+    <string name="quick_chip_ai_text">Розібрати текст / лінк</string>
+
+    <!-- Phase 11: AI Action Sheet, Cooking Chat, Shopping List, Custom Lists, Source Link -->
+    <string name="ai_sheet_title">ШІ та швидкий імпорт</string>
+    <string name="ai_action_chat">Кулінарний ШІ-чат</string>
+    <string name="ai_action_chat_sub">Швидкі поради, грами та температури</string>
+    <string name="ai_action_menu">ШІ-меню до події</string>
+    <string name="ai_action_menu_sub">Скласти курси за назвою свята</string>
+    <string name="ai_action_voice">Рецепт голосом</string>
+    <string name="ai_action_photo">З фото</string>
+    <string name="ai_action_video">З відео</string>
+    <string name="ai_action_link">За посиланням або текстом</string>
+    <string name="ai_chat_title">Кулінарний чат</string>
+    <string name="ai_chat_placeholder">Запитай про яйця, вівсянку, духовку…</string>
+    <string name="ai_chat_refresh_prompts">Інші питання</string>
+    <string name="ai_chat_send">Надіслати</string>
+    <string name="ai_chat_welcome">Запитай про час варіння, пропорції на порцію, заміни продуктів або температуру випікання.</string>
+    <string name="ai_chat_prompt_1">Скільки варити яйця, щоб жовток був рідким?</string>
+    <string name="ai_chat_prompt_2">Скільки грамів вівсянки потрібно на 1 порцію?</string>
+    <string name="ai_chat_prompt_3">Чим замінити кефір у млинцях або оладках?</string>
+    <string name="ai_chat_prompt_4">Яка температура для бісквіту в конвекції?</string>
+    <string name="ai_chat_prompt_5">Пропорція води й рису басматі для розсипчастості?</string>
+    <string name="ai_chat_prompt_6">Скільки запікати курячі стегна при 190°C?</string>
+    <string name="shopping_title">Список покупок</string>
+    <string name="shopping_add_hint">Додати продукт (напр. Молоко – 1 л)</string>
+    <string name="shopping_clear_checked">Прибрати куплені</string>
+    <string name="shopping_clear_all">Очистити все</string>
+    <string name="shopping_open_list">Відкрити список</string>
+    <string name="lists_title">Свої списки</string>
+    <string name="lists_chip_manage">+ Списки</string>
+    <string name="lists_create_hint">Назва списку (напр. Сніданки)</string>
+    <string name="lists_create_action">Створити</string>
+    <string name="lists_assign_title">Додати до списків</string>
+    <string name="lists_empty">Створи власний список, щоб групувати рецепти одразу в кількох добірках.</string>
+    <string name="recipe_source_label">ДЖЕРЕЛО РЕЦЕПТА</string>
+    <string name="recipe_open_source">Відкрити оригінал</string>
+
+    <!-- Phase 13: Six-Theme System, Menu Builder, Calendar, Drafts & Backup -->
+    <string name="settings_theme_lavender">Лавандова</string>
+    <string name="settings_theme_mint">М\'ятна</string>
+    <string name="settings_theme_burgundy">Бургунді</string>
+    <string name="settings_theme_oled">OLED</string>
+    <string name="menu_section_menu">Меню</string>
+    <string name="menu_add_dish_action">Додати</string>
+    <string name="menu_add_custom_dish_hint">Своя страва (напр. Запечений лосось)</string>
+    <string name="menu_pick_date_action">Обрати дату</string>
+    <string name="menu_clear_date_action">Очистити</string>
+    <string name="menu_add_to_calendar">Додати в календар</string>
+    <string name="menu_ai_attach_photo">Додати фото</string>
+    <string name="menu_ai_photo_attached">Фото додано</string>
+    <string name="menu_ai_generating">Генеруємо меню…</string>
+    <string name="draft_badge_label">Чернетка</string>
+    <string name="settings_section_backup">Резервна копія</string>
+    <string name="settings_backup_export">Створити копію</string>
+    <string name="settings_backup_export_sub">Експорт рецептів, меню, списків і налаштувань у файл</string>
+    <string name="settings_backup_restore">Відновити з копії</string>
+    <string name="settings_backup_restore_sub">Імпорт та об\'єднання збереженого файлу резервної копії</string>
+    <string name="settings_backup_exported_msg">Копію збережено (%1$d рецептів, %2$d меню)</string>
+    <string name="settings_backup_restored_msg">Відновлено: +%1$d рецептів, оновлено %2$d, +%3$d меню</string>
+    <string name="settings_backup_error_msg">Невірний або пошкоджений файл резервної копії.</string>
+    <string name="settings_backup_restore_confirm_title">Відновити з резервної копії?</string>
+    <string name="settings_backup_restore_confirm_body">Рецепти та меню з обраного файлу будуть додані та об\'єднані з вашою бібліотекою.</string>
+
+    <!-- Phase 18: Engineering Menu Accordions, Missing Key Card, Partial Parse & Delete Recipe -->
+    <string name="engineering_section_version">Версія та історія змін</string>
+    <string name="engineering_section_diagnostics">Тестування та діагностика</string>
+    <string name="engineering_section_logs_count">Логи (%1$d)</string>
+    <string name="engineering_diag_log_test">Записати тест-лог</string>
+    <string name="engineering_diag_status_online">Онлайн</string>
+    <string name="engineering_diag_status_offline">Офлайн</string>
+    <string name="engineering_diag_api_set">Налаштовано</string>
+    <string name="engineering_diag_api_missing">Не задано</string>
+    <string name="ai_missing_key_title">Потрібен ключ Gemini API</string>
+    <string name="ai_missing_key_body">Додайте свій безкоштовний ключ Gemini API у Налаштуваннях, щоб користуватися ШІ-імпортом, чатом і ШІ-меню.</string>
+    <string name="ai_missing_key_open_settings">Відкрити налаштування</string>
+    <string name="review_partial_notice_title">Часткове розпізнавання</string>
+    <string name="review_partial_missing_ingredients">Інгредієнти не вдалося витягти автоматично — додайте їх нижче перед збереженням.</string>
+    <string name="review_partial_missing_steps">Кроки приготування не вдалося витягти автоматично — додайте їх нижче перед збереженням.</string>
+    <string name="recipe_delete_confirm_title">Видалити рецепт?</string>
+    <string name="recipe_delete_confirm_body">Цей рецепт буде видалено з вашої бібліотеки Збірки.</string>
+
+    <!-- Phase 20: Menu Sections, Dynamic Holiday Placeholders & Quick Link Modal -->
+    <string name="menu_add_section_action">Додати розділ</string>
+    <string name="menu_add_section_title">Новий розділ меню</string>
+    <string name="menu_add_section_hint">Назва розділу (напр. Салати, Гарніри)</string>
+    <string name="menu_holiday_christmas">Святвечір</string>
+    <string name="menu_holiday_new_year">Новий рік</string>
+    <string name="menu_holiday_winter">Зимова вечеря</string>
+    <string name="menu_holiday_easter">Великдень</string>
+    <string name="menu_holiday_summer">Літній пікнік</string>
+    <string name="menu_holiday_autumn">Осіння вечеря</string>
+    <string name="link_modal_title">Імпорт за посиланням</string>
+    <string name="link_modal_hint">Вставте посилання на рецепт або відео</string>
+    <string name="link_modal_import">Імпортувати</string>
+    <string name="link_import_loading">Завантажуємо рецепт за посиланням…</string>
+    <string name="link_restricted_title">Не вдалося прочитати посилання автоматично</string>
+    <string name="link_restricted_body">Ця сторінка (наприклад, Instagram Reels або закритий пост) вимагає входу або не віддає текст рецепта. Вставте опис рецепта нижче для розбору через ШІ або спробуйте ще раз.</string>
+    <string name="link_paste_caption_hint">Вставте текст або інгредієнти рецепта сюди…</string>
+    <string name="link_paste_text_action">Розібрати текст</string>
+    <string name="import_error_dialog_title">Помилка імпорту</string>
+
+    <!-- Phase 24: Natural-Text Gemini Recipe Builder in Preparation -->
+    <string name="editor_plain_text_hint">Вставте або напишіть рецепт звичайним текстом — скопійований пост, нотатку чи опис приготування…</string>
+    <string name="editor_generate_recipe_button">Сформувати рецепт</string>
+    <string name="editor_generating_recipe">Формуємо рецепт…</string>
+    <string name="editor_plain_text_empty_error">Спочатку введіть або вставте текст рецепта.</string>
+    <string name="editor_add_manual_step_toggle">+ Додати крок вручну</string>
+    <string name="link_open_editor_action">Відкрити редактор</string>
+
+    <!-- Phase 25: Collapsible Linked Prep-Recipes Accordion -->
+    <string name="editor_linked_recipes_expand">Розгорнути пов’язані рецепти-заготовки</string>
+    <string name="editor_linked_recipes_collapse">Згорнути пов’язані рецепти-заготовки</string>
+    <string name="accordion_state_expanded">Розгорнуто</string>
+    <string name="accordion_state_collapsed">Згорнуто</string>
+
+    <!-- Phase 27: Empty Recipe Quick-Build, Menu Swipe Delete, Human-Readable Errors & Engineering Parity -->
+    <string name="recipe_incomplete_title">Рецепт ще не заповнено</string>
+    <string name="recipe_incomplete_body">Цю страву додано з меню. Згенеруйте повний рецепт через ШІ або заповніть інгредієнти та кроки вручну.</string>
+    <string name="recipe_incomplete_generate_ai">Згенерувати через ШІ</string>
+    <string name="recipe_incomplete_fill_manual">Заповнити вручну</string>
+    <string name="menu_deleted_undo">Меню видалено</string>
+    <string name="import_error_offline">Немає підключення до інтернету. Перевірте мережу та спробуйте ще раз або відкрийте редактор вручну.</string>
+    <string name="import_error_timeout">Сервіс ШІ відповідає занадто довго. Спробуйте ще раз за хвилину або продовжте в редакторі рецепта.</string>
+    <string name="import_error_service_busy">Сервіс Gemini зараз тимчасово перевантажений. Спробуйте трохи пізніше або відкрийте редактор із витягнутим текстом.</string>
+    <string name="import_error_rate_limited">Забагато запитів до ШІ за короткий час. Зачекайте трохи та спробуйте знову.</string>
+    <string name="import_error_auth_invalid">Ключ Gemini API не підійшов. Перевірте або оновіть його в Налаштуваннях.</string>
+    <string name="import_error_video_too_large">Обране відео більше за 50 МБ. Оберіть коротший ролик або вставте текст рецепта.</string>
+    <string name="import_error_invalid_response">ШІ повернув неповну відповідь. Спробуйте ще раз або продовжте в редакторі.</string>
+    <string name="import_error_generic">Не вдалося завершити імпорт. Спробуйте ще раз або відкрийте редактор рецепта.</string>
+    <string name="engineering_current_version">Поточна версія: %1$s (збірка %2$d)</string>
+    <string name="engineering_copy_logs">Копіювати логи</string>
+    <string name="engineering_diag_check_network">Перевірити мережу та ключ</string>
+    <string name="engineering_diag_log_library">Записати стан бібліотеки</string>
+    <string name="engineering_diag_done">Перевірку записано в логи</string>
+
+    <!-- Phase 29: Tap-to-Delete on Recipe Drafts & Filter/Tag/List Chips -->
+    <string name="draft_deleted_undo">Чернетку видалено</string>
+    <string name="cd_delete_draft">Видалити чернетку</string>
+    <string name="cd_delete_chip">Видалити фільтр</string>
+    <string name="tag_delete_confirm_title">Видалити тег «%1$s»?</string>
+    <string name="tag_delete_confirm_body">Цей тег буде прибрано з усіх рецептів у вашій бібліотеці.</string>
+    <string name="custom_list_delete_confirm_title">Видалити список «%1$s»?</string>
+    <string name="custom_list_delete_confirm_body">Цей список буде видалено. Рецепти залишаться у вашій бібліотеці.</string>
+
+    <!-- Phase 30: Drinks Entry, Pinned Lists Button & Release 1.0.0 -->
+    <string name="menu_drink_input_hint">Додати напій (напр. Узвар, Вино, Сік…)</string>
+    <string name="menu_extra_drinks_label">Додаткові напої</string>
+    <string name="menu_extra_drinks_hint">Вода, вино, кава, чай, лід…</string>
+    <string name="cd_manage_lists">Керувати списками</string>
+    <string name="engineering_changelog_empty">Історія змін порожня.</string>
+
+    <!-- Release 1.0.1: Recipe Screen Actions & Source Cover Dialog -->
+    <string name="action_edit_recipe">Редагувати</string>
+    <string name="recipe_source_confirm_title">Перейти до оригіналу?</string>
+    <string name="recipe_source_confirm_body">Ви переходите на зовнішнє джерело рецепта поза застосунком «Збірка».</string>
+    <string name="action_return">Повернутись</string>
+    <string name="action_ok">Добре</string>
+
+    <!-- Language -->
+    <string name="language_system">Як у системі</string>
+    <string name="language_ukrainian">Українська</string>
+    <string name="language_english">English</string>
+</resources>

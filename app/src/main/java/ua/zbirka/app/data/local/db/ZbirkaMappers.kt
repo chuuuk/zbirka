@@ -1,0 +1,369 @@
+package ua.zbirka.app.data.local.db
+
+import ua.zbirka.app.domain.model.DailyRecipeSelection
+import ua.zbirka.app.domain.model.Difficulty
+import ua.zbirka.app.domain.model.Ingredient
+import ua.zbirka.app.domain.model.IngredientGroup
+import ua.zbirka.app.domain.model.MeasurementUnit
+import ua.zbirka.app.domain.model.Menu
+import ua.zbirka.app.domain.model.MenuCourse
+import ua.zbirka.app.domain.model.MenuDish
+import ua.zbirka.app.domain.model.MenuId
+import ua.zbirka.app.domain.model.Recipe
+import ua.zbirka.app.domain.model.RecipeId
+import ua.zbirka.app.domain.model.RecipeLink
+import ua.zbirka.app.domain.model.RecipeType
+import ua.zbirka.app.domain.model.ShoppingItem
+import ua.zbirka.app.domain.model.ShoppingScope
+import ua.zbirka.app.domain.model.SourceType
+import ua.zbirka.app.domain.model.Step
+import ua.zbirka.app.domain.model.Tag
+import ua.zbirka.app.domain.policy.IngredientParser
+import ua.zbirka.app.domain.policy.UkrainianSearchNormalizer
+
+/**
+ * Pure mapping layer between Room entities and domain models.
+ */
+object ZbirkaMappers {
+
+    data class RecipeStorageBundle(
+        val recipe: RecipeEntity,
+        val groups: List<IngredientGroupEntity>,
+        val ingredients: List<IngredientEntity>,
+        val steps: List<StepEntity>,
+        val tags: List<TagEntity>,
+        val links: List<RecipeLinkEntity>,
+        val fts: RecipeFtsEntity,
+    )
+
+    data class MenuStorageBundle(
+        val menu: MenuEntity,
+        val courses: List<MenuCourseEntity>,
+        val dishes: List<MenuDishEntity>,
+    )
+
+    fun toStorageBundle(recipe: Recipe): RecipeStorageBundle {
+        val recipeId = recipe.id.value
+        val recipeEntity = RecipeEntity(
+            id = recipeId,
+            title = recipe.title,
+            description = recipe.description,
+            type = recipe.type.name,
+            difficulty = recipe.difficulty.name,
+            prepTimeMinutes = recipe.prepTimeMinutes,
+            cookTimeMinutes = recipe.cookTimeMinutes,
+            servings = recipe.servings,
+            coverImagePath = recipe.coverImagePath,
+            sourceType = recipe.sourceType.name,
+            sourceUrl = recipe.sourceUrl,
+            sourceLabel = recipe.sourceLabel,
+            isFavorite = recipe.isFavorite,
+            createdAtEpochMs = recipe.createdAtEpochMs,
+            updatedAtEpochMs = recipe.updatedAtEpochMs,
+        )
+
+        val groupEntities = mutableListOf<IngredientGroupEntity>()
+        val ingredientEntities = mutableListOf<IngredientEntity>()
+
+        recipe.ingredientGroups.forEachIndexed { groupIdx, group ->
+            val groupId = "${recipeId}_grp_$groupIdx"
+            groupEntities += IngredientGroupEntity(
+                id = groupId,
+                recipeId = recipeId,
+                title = group.title,
+                sortOrder = groupIdx,
+            )
+            group.ingredients.forEachIndexed { ingIdx, ing ->
+                val ingId = ing.id.ifBlank { "${groupId}_ing_$ingIdx" }
+                ingredientEntities += IngredientEntity(
+                    id = ingId,
+                    recipeId = recipeId,
+                    groupId = groupId,
+                    name = ing.name,
+                    normalizedName = ing.normalizedName.ifBlank {
+                        IngredientParser.normalizeIngredientName(ing.name)
+                    },
+                    amount = ing.amount,
+                    amountMax = ing.amountMax,
+                    unit = ing.unit?.name,
+                    customUnit = ing.customUnit,
+                    note = ing.note,
+                    originalRaw = ing.originalRaw,
+                    sortOrder = ingIdx,
+                )
+            }
+        }
+
+        val stepEntities = recipe.steps.mapIndexed { idx, step ->
+            StepEntity(
+                id = "${recipeId}_step_$idx",
+                recipeId = recipeId,
+                stepOrder = if (step.order > 0) step.order else idx + 1,
+                title = step.title,
+                instruction = step.instruction,
+                timerSeconds = step.timerSeconds,
+            )
+        }
+
+        val tagEntities = recipe.tags.map { tag ->
+            val normalized = tag.normalizedName.ifBlank {
+                UkrainianSearchNormalizer.normalize(tag.name)
+            }
+            TagEntity(
+                id = tag.id.ifBlank { "tag_$normalized" },
+                name = tag.name.trim(),
+                normalizedName = normalized,
+            )
+        }
+
+        val linkEntities = recipe.linkedRecipes.map { link ->
+            RecipeLinkEntity(
+                parentRecipeId = recipeId,
+                linkedRecipeId = link.linkedRecipeId.value,
+                label = link.label,
+            )
+        }
+
+        val ftsEntity = buildFtsEntity(recipe)
+
+        return RecipeStorageBundle(
+            recipe = recipeEntity,
+            groups = groupEntities,
+            ingredients = ingredientEntities,
+            steps = stepEntities,
+            tags = tagEntities,
+            links = linkEntities,
+            fts = ftsEntity,
+        )
+    }
+
+    fun buildFtsEntity(recipe: Recipe): RecipeFtsEntity {
+        val ingredientNames = recipe.allIngredients.joinToString(" ") { it.name }
+        val tagNames = recipe.tags.joinToString(" ") { it.name }
+        val notesAndSteps = buildString {
+            recipe.allIngredients.mapNotNull { it.note }.forEach {
+                append(it)
+                append(' ')
+            }
+            recipe.steps.forEach { step ->
+                step.title?.let { append(it).append(' ') }
+                append(step.instruction).append(' ')
+            }
+        }
+
+        return RecipeFtsEntity(
+            recipeId = recipe.id.value,
+            normalizedTitle = UkrainianSearchNormalizer.normalize(recipe.title),
+            normalizedIngredients = UkrainianSearchNormalizer.normalize(ingredientNames),
+            normalizedTags = UkrainianSearchNormalizer.normalize(tagNames),
+            normalizedDescription = UkrainianSearchNormalizer.normalize(recipe.description),
+            normalizedNotes = UkrainianSearchNormalizer.normalize(notesAndSteps),
+        )
+    }
+
+    fun toDomain(details: RecipeWithDetails): Recipe {
+        val r = details.recipe
+        val groups = details.ingredientGroups
+            .sortedBy { it.group.sortOrder }
+            .map { groupWithItems ->
+                IngredientGroup(
+                    title = groupWithItems.group.title,
+                    ingredients = groupWithItems.ingredients
+                        .sortedBy { it.sortOrder }
+                        .map { ing ->
+                            Ingredient(
+                                id = ing.id,
+                                name = ing.name,
+                                normalizedName = ing.normalizedName,
+                                amount = ing.amount,
+                                amountMax = ing.amountMax,
+                                unit = ing.unit?.let { runCatching { MeasurementUnit.valueOf(it) }.getOrNull() },
+                                customUnit = ing.customUnit,
+                                note = ing.note,
+                                originalRaw = ing.originalRaw,
+                            )
+                        },
+                )
+            }
+
+        val steps = details.steps
+            .sortedBy { it.stepOrder }
+            .map { s ->
+                Step(
+                    order = s.stepOrder,
+                    title = s.title,
+                    instruction = s.instruction,
+                    timerSeconds = s.timerSeconds,
+                )
+            }
+
+        val tags = details.tags.map { toDomain(it) }
+        val links = details.links.map { link ->
+            RecipeLink(
+                parentRecipeId = RecipeId(link.parentRecipeId),
+                linkedRecipeId = RecipeId(link.linkedRecipeId),
+                label = link.label,
+            )
+        }
+
+        return Recipe(
+            id = RecipeId(r.id),
+            title = r.title,
+            description = r.description,
+            type = runCatching { RecipeType.valueOf(r.type) }.getOrDefault(RecipeType.DISH),
+            difficulty = runCatching { Difficulty.valueOf(r.difficulty) }.getOrDefault(Difficulty.MEDIUM),
+            prepTimeMinutes = r.prepTimeMinutes,
+            cookTimeMinutes = r.cookTimeMinutes,
+            servings = r.servings,
+            coverImagePath = r.coverImagePath,
+            sourceType = runCatching { SourceType.valueOf(r.sourceType) }.getOrDefault(SourceType.MANUAL),
+            sourceUrl = r.sourceUrl,
+            sourceLabel = r.sourceLabel,
+            isFavorite = r.isFavorite,
+            ingredientGroups = groups,
+            steps = steps,
+            tags = tags,
+            linkedRecipes = links,
+            createdAtEpochMs = r.createdAtEpochMs,
+            updatedAtEpochMs = r.updatedAtEpochMs,
+        )
+    }
+
+    fun toDomain(tag: TagEntity): Tag = Tag(
+        id = tag.id,
+        name = tag.name,
+        normalizedName = tag.normalizedName,
+    )
+
+    private const val MENU_DRAFT_MARKER = "\u200B[ZBIRKA_DRAFT]\n"
+
+    fun toStorageBundle(menu: Menu): MenuStorageBundle {
+        val menuId = menu.id.value
+        val persistedNotes = if (menu.isDraft) {
+            MENU_DRAFT_MARKER + menu.notes.removePrefix(MENU_DRAFT_MARKER)
+        } else {
+            menu.notes.removePrefix(MENU_DRAFT_MARKER)
+        }
+        val menuEntity = MenuEntity(
+            id = menuId,
+            title = menu.title,
+            eventDateIso = menu.eventDateIso,
+            guestCount = menu.guestCount,
+            notes = persistedNotes,
+            createdAtEpochMs = menu.createdAtEpochMs,
+            updatedAtEpochMs = menu.updatedAtEpochMs,
+        )
+
+        val courses = mutableListOf<MenuCourseEntity>()
+        val dishes = mutableListOf<MenuDishEntity>()
+
+        menu.courses.forEachIndexed { courseIdx, course ->
+            val courseId = course.id.ifBlank { "${menuId}_course_$courseIdx" }
+            courses += MenuCourseEntity(
+                id = courseId,
+                menuId = menuId,
+                title = course.title,
+                sortOrder = if (course.order > 0) course.order else courseIdx + 1,
+            )
+            course.dishes.forEachIndexed { dishIdx, dish ->
+                dishes += MenuDishEntity(
+                    id = "${courseId}_dish_${dishIdx}_${dish.recipeId.value}",
+                    courseId = courseId,
+                    recipeId = dish.recipeId.value,
+                    sortOrder = if (dish.order > 0) dish.order else dishIdx + 1,
+                    servingsOverride = dish.servingsOverride,
+                    note = dish.note,
+                )
+            }
+        }
+
+        return MenuStorageBundle(menu = menuEntity, courses = courses, dishes = dishes)
+    }
+
+    fun toDomain(menuWithCourses: MenuWithCourses): Menu {
+        val m = menuWithCourses.menu
+        val isDraft = m.notes.startsWith(MENU_DRAFT_MARKER)
+        val cleanNotes = m.notes.removePrefix(MENU_DRAFT_MARKER)
+        return Menu(
+            id = MenuId(m.id),
+            title = m.title,
+            eventDateIso = m.eventDateIso,
+            guestCount = m.guestCount,
+            notes = cleanNotes,
+            isDraft = isDraft,
+            courses = menuWithCourses.courses
+                .sortedBy { it.course.sortOrder }
+                .map { c ->
+                    MenuCourse(
+                        id = c.course.id,
+                        title = c.course.title,
+                        order = c.course.sortOrder,
+                        dishes = c.dishes
+                            .sortedBy { it.sortOrder }
+                            .map { d ->
+                                MenuDish(
+                                    recipeId = RecipeId(d.recipeId),
+                                    order = d.sortOrder,
+                                    servingsOverride = d.servingsOverride,
+                                    note = d.note,
+                                )
+                            },
+                    )
+                },
+            createdAtEpochMs = m.createdAtEpochMs,
+            updatedAtEpochMs = m.updatedAtEpochMs,
+        )
+    }
+
+    fun toEntity(item: ShoppingItem, sortOrder: Int): ShoppingItemEntity = ShoppingItemEntity(
+        id = item.id,
+        scope = item.scope.name,
+        scopeId = item.scopeId,
+        name = item.name,
+        normalizedName = item.normalizedName,
+        amount = item.amount,
+        amountMax = item.amountMax,
+        unit = item.unit?.name,
+        customUnit = item.customUnit,
+        formattedAmount = item.formattedAmount,
+        note = item.note,
+        sourceRecipeIdsCsv = item.sourceRecipeIds.joinToString(",") { it.value },
+        isChecked = item.isChecked,
+        sortOrder = sortOrder,
+    )
+
+    fun toDomain(entity: ShoppingItemEntity): ShoppingItem = ShoppingItem(
+        id = entity.id,
+        scope = runCatching { ShoppingScope.valueOf(entity.scope) }.getOrDefault(ShoppingScope.MENU),
+        scopeId = entity.scopeId,
+        name = entity.name,
+        normalizedName = entity.normalizedName,
+        amount = entity.amount,
+        amountMax = entity.amountMax,
+        unit = entity.unit?.let { runCatching { MeasurementUnit.valueOf(it) }.getOrNull() },
+        customUnit = entity.customUnit,
+        formattedAmount = entity.formattedAmount,
+        note = entity.note,
+        sourceRecipeIds = entity.sourceRecipeIdsCsv
+            .split(',')
+            .filter { it.isNotBlank() }
+            .map { RecipeId(it) }
+            .toSet(),
+        isChecked = entity.isChecked,
+    )
+
+    fun toEntity(selection: DailyRecipeSelection): DailyRecipeSelectionEntity = DailyRecipeSelectionEntity(
+        singletonId = DailyRecipeSelectionEntity.SINGLETON_ID,
+        dateIso = selection.dateIso,
+        recipeId = selection.recipeId.value,
+        reason = selection.reason,
+        isAiPicked = selection.isAiPicked,
+    )
+
+    fun toDomain(entity: DailyRecipeSelectionEntity): DailyRecipeSelection = DailyRecipeSelection(
+        dateIso = entity.dateIso,
+        recipeId = RecipeId(entity.recipeId),
+        reason = entity.reason,
+        isAiPicked = entity.isAiPicked,
+    )
+}

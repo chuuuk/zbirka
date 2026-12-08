@@ -1,0 +1,445 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Zbirka</string>
+    <string name="app_tagline">Offline recipe &amp; menu collection</string>
+    <string name="bootstrap_status">Foundation ready · v%1$s</string>
+
+    <!-- Navigation & Home -->
+    <string name="tab_recipes">Recipes</string>
+    <string name="tab_menus">Menus</string>
+    <string name="action_new_recipe">New recipe</string>
+    <string name="action_ai_import">AI import</string>
+    <string name="settings_title">Settings</string>
+    <string name="recipes_count">%1$d recipes</string>
+    <string name="search_placeholder">Title, ingredient, tag…</string>
+    <string name="filter_all">All</string>
+    <string name="filter_favorites">Favorites</string>
+    <string name="sort_recent">Recent</string>
+    <string name="sort_alphabetical">A–Z</string>
+    <string name="sort_time">Time</string>
+    <string name="sort_favorites_first">Favorites first</string>
+    <string name="view_mode_grid">Grid view</string>
+    <string name="view_mode_list">List view</string>
+    <string name="daily_recipe_label">RECIPE OF THE DAY</string>
+    <string name="empty_recipes_title">Your Zbirka is empty</string>
+    <string name="empty_recipes_body">Save your first recipe manually or via AI import. Everything stays offline on your phone.</string>
+    <string name="empty_search_title">Nothing found</string>
+    <string name="empty_search_body">Try another ingredient, tag, or clear the filters.</string>
+    <string name="menus_placeholder_title">Menus &amp; Shopping Lists</string>
+    <string name="menus_placeholder_body">Menu planning and merged shopping lists arrive in Phase 5.</string>
+
+    <!-- Metadata & Units -->
+    <string name="meta_minutes">%1$d min</string>
+    <string name="meta_servings">%1$d servings</string>
+    <string name="meta_time_servings">%1$d min · %2$d servings</string>
+    <string name="stat_time">Time</string>
+    <string name="stat_servings">Servings</string>
+    <string name="stat_difficulty">Difficulty</string>
+    <string name="difficulty_easy">Easy</string>
+    <string name="difficulty_medium">Medium</string>
+    <string name="difficulty_hard">Hard</string>
+    <string name="unit_g">g</string>
+    <string name="unit_kg">kg</string>
+    <string name="unit_ml">ml</string>
+    <string name="unit_l">l</string>
+    <string name="unit_tsp">tsp</string>
+    <string name="unit_tbsp">tbsp</string>
+    <string name="unit_cup">cup</string>
+    <string name="unit_pcs">pcs</string>
+    <string name="unit_pinch">pinch</string>
+    <string name="unit_to_taste">to taste</string>
+
+    <!-- Quick Preview & Detail -->
+    <string name="quick_preview_action">Quick preview</string>
+    <string name="quick_preview_ingredients_header">INGREDIENTS</string>
+    <string name="quick_preview_items_count">%1$d items</string>
+    <string name="quick_preview_more_items">and %1$d more…</string>
+    <string name="action_open_recipe">Open recipe</string>
+    <string name="action_cook">Cook</string>
+    <string name="action_add_to_shopping">Add to shopping list</string>
+    <string name="added_to_shopping">Added to shopping list</string>
+    <string name="section_ingredients">Ingredients</string>
+    <string name="section_steps">Directions</string>
+    <string name="linked_recipe_label">LINKED RECIPE</string>
+    <string name="step_timer_chip">Timer %1$s</string>
+    <string name="action_back">Back</string>
+    <string name="action_favorite">Toggle favorite</string>
+    <string name="action_decrease_servings">Decrease servings</string>
+    <string name="action_increase_servings">Increase servings</string>
+
+    <!-- Cook Mode & Timers -->
+    <string name="cook_mode_step_progress">Step %1$d of %2$d</string>
+    <string name="cook_mode_ingredients">Ingredients</string>
+    <string name="cook_mode_previous">Previous</string>
+    <string name="cook_mode_next">Next</string>
+    <string name="cook_mode_finish">Done</string>
+    <string name="cook_mode_start_timer">Start timer (%1$s)</string>
+    <string name="cook_mode_active_timers">Active timers</string>
+    <string name="cook_mode_timer_done">Done!</string>
+    <string name="cook_mode_timer_pause">Pause</string>
+    <string name="cook_mode_timer_resume">Resume</string>
+    <string name="cook_mode_timer_dismiss">Dismiss</string>
+    <string name="timer_notification_channel_name">Cooking Timers</string>
+    <string name="timer_notification_title">Zbirka Cooking Timers</string>
+    <string name="timer_notification_running">%1$d active timer(s) · Next: %2$s (%3$s)</string>
+    <string name="timer_notification_finished">Timer finished: %1$s</string>
+
+    <!-- Menus & Shopping List -->
+    <string name="menus_upcoming">UPCOMING</string>
+    <string name="menus_past">PAST</string>
+    <string name="menus_empty_title">No menus yet</string>
+    <string name="menus_empty_body">Plan a dinner, holiday, or weekend menu to scale dishes and merge one shopping list.</string>
+    <string name="action_new_menu">New menu</string>
+    <string name="action_duplicate_menu">Duplicate menu</string>
+    <string name="action_edit_menu">Edit</string>
+    <string name="action_delete_menu">Delete</string>
+    <string name="menu_countdown_today">Today</string>
+    <string name="menu_countdown_in_days">in %1$d d.</string>
+    <string name="menu_countdown_past">%1$d d. ago</string>
+    <string name="menu_meta_guests_dishes">%1$d guests · %2$d dishes</string>
+    <string name="menu_guests_count">%1$d guests</string>
+    <string name="menu_dishes_count">%1$d dishes</string>
+    <string name="menu_copy_suffix">Copy</string>
+    <string name="menu_editor_new_title">New menu</string>
+    <string name="menu_editor_edit_title">Edit menu</string>
+    <string name="menu_field_name">Menu title</string>
+    <string name="menu_field_name_hint">e.g. Christmas Eve Dinner</string>
+    <string name="menu_field_date">Event date (YYYY-MM-DD, optional)</string>
+    <string name="menu_field_date_hint">2026-12-24</string>
+    <string name="menu_field_guests">Guests</string>
+    <string name="menu_field_notes">Festival notes</string>
+    <string name="menu_field_notes_hint">Decor, drinks to chill, prep timeline…</string>
+    <string name="menu_section_courses">Courses</string>
+    <string name="menu_add_course">Add course</string>
+    <string name="menu_new_course_hint">Course name</string>
+    <string name="menu_course_starters">Starters</string>
+    <string name="menu_course_mains">Mains</string>
+    <string name="menu_course_desserts">Desserts</string>
+    <string name="menu_course_drinks">Drinks</string>
+    <string name="menu_add_dish_from_library">Add</string>
+    <string name="menu_pick_dishes_title">Choose dishes</string>
+    <string name="menu_shopping_card_title">Shared shopping list</string>
+    <string name="menu_shopping_card_subtitle">%1$d of %2$d checked</string>
+    <string name="menu_shopping_empty">Add dishes with ingredients to generate a merged shopping list.</string>
+    <string name="action_start_cooking_menu">Start cooking</string>
+    <string name="action_save">Save</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_copy">Copy</string>
+    <string name="action_share">Share</string>
+    <string name="shopping_copied">Shopping list copied</string>
+    <string name="menu_delete_confirm_title">Delete this menu?</string>
+    <string name="menu_delete_confirm_body">The menu and its shopping list will be removed. Recipes stay untouched in your library.</string>
+
+    <!-- Create Recipe, AI Import & Review Gate -->
+    <string name="create_recipe_title">New recipe</string>
+    <string name="create_recipe_subtitle">How should we add it to Zbirka?</string>
+    <string name="create_tile_manual">Manual</string>
+    <string name="create_tile_manual_sub">From scratch, like a notebook</string>
+    <string name="create_tile_photo">From photo</string>
+    <string name="create_tile_photo_sub">Screenshot, cookbook page</string>
+    <string name="create_tile_video">From video</string>
+    <string name="create_tile_video_sub">Screen recording, clip</string>
+    <string name="create_tile_voice">Voice</string>
+    <string name="create_tile_voice_sub">Dictate a recipe</string>
+    <string name="create_tile_link">From link</string>
+    <string name="create_tile_link_sub">Website, post, video</string>
+    <string name="create_paste_placeholder">Add recipe by link</string>
+    <string name="create_paste_action">Add</string>
+    <string name="create_ai_card_title">AI parses ingredients &amp; steps</string>
+    <string name="create_ai_card_body">You review everything before saving. Internet is used only for this step.</string>
+    <string name="create_resume_draft">Draft · %1$s</string>
+    <string name="create_resume_action">Resume</string>
+    <string name="create_dictate_action">Dictate / paste text</string>
+    <string name="create_caption_preview_title">Review extracted text</string>
+    <string name="create_caption_preview_send">Send to AI</string>
+    <string name="create_ai_disclosure_title">Send to Gemini AI?</string>
+    <string name="create_ai_disclosure_body">Only the content you chose will be sent to Google Gemini to extract a draft recipe. Nothing is saved until you confirm on the Review Gate.</string>
+    <string name="create_ai_disclosure_confirm">Continue</string>
+    <string name="create_ai_processing">Extracting recipe…</string>
+    <string name="create_ai_error_retry">Retry</string>
+    <string name="create_ai_error_manual">Enter manually</string>
+
+    <!-- Manual Recipe Editor -->
+    <string name="editor_cover_pick">Choose cover photo</string>
+    <string name="editor_cover_change">Change cover photo</string>
+    <string name="editor_field_title">Recipe title</string>
+    <string name="editor_field_description">Description</string>
+    <string name="editor_field_prep_min">Prep (min)</string>
+    <string name="editor_field_cook_min">Cook (min)</string>
+    <string name="editor_field_tags">Tags (comma-separated)</string>
+    <string name="editor_add_ingredient_hint">e.g. Flour – 200 g</string>
+    <string name="editor_add_ingredient">Add ingredient</string>
+    <string name="editor_add_step_hint">Describe this step…</string>
+    <string name="editor_add_step">Add step</string>
+    <string name="editor_step_timer_min">Timer (min)</string>
+    <string name="editor_linked_recipes">Linked prep-recipes</string>
+    <string name="editor_save_to_zbirka">Save to Zbirka</string>
+
+    <!-- Review Gate -->
+    <string name="review_gate_title">Review before saving</string>
+    <string name="review_gate_summary">AI found %1$d ingredients and %2$d steps. %3$d item(s) flagged — please check.</string>
+    <string name="review_gate_summary_clean">AI found %1$d ingredients and %2$d steps. Everything looks ready.</string>
+    <string name="review_gate_badge_check">Check</string>
+    <string name="review_gate_section_title">TITLE</string>
+    <string name="review_gate_section_ingredients">INGREDIENTS</string>
+    <string name="review_gate_section_steps">STEPS</string>
+    <string name="review_gate_accept_fix">Mark checked</string>
+
+    <!-- Settings -->
+    <string name="settings_privacy_title">Everything stays on this phone</string>
+    <string name="settings_privacy_body">No accounts, ads, or tracking. %1$d recipes are stored locally only.</string>
+    <string name="settings_section_appearance">APPEARANCE</string>
+    <string name="settings_theme_label">Theme</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_language_label">Language</string>
+    <string name="settings_section_ai">AI IMPORT</string>
+    <string name="settings_ai_key_label">Gemini API key</string>
+    <string name="settings_ai_key_saved">Saved · encrypted on device</string>
+    <string name="settings_ai_key_missing">Not configured</string>
+    <string name="settings_ai_key_hint">Paste Gemini API key…</string>
+    <string name="settings_always_review_title">Always show review</string>
+    <string name="settings_always_review_body">Nothing is saved without your confirmation</string>
+    <string name="settings_section_about">ABOUT ZBIRKA</string>
+    <string name="settings_version_label">Version</string>
+
+    <!-- Offline, Accessibility & Polish -->
+    <string name="offline_ai_unavailable">You are offline. AI import needs internet, or you can save this as a local draft and finish manually.</string>
+    <string name="offline_save_as_draft">Save as local draft</string>
+    <string name="offline_draft_saved">Saved to local drafts</string>
+    <string name="settings_check_updates">Check for updates</string>
+    <string name="settings_updates_checking">Checking for updates…</string>
+    <string name="settings_updates_offline">Offline — connect to internet to check for updates.</string>
+    <string name="settings_updates_up_to_date">You are on the latest version (%1$s).</string>
+    <string name="settings_updates_error">Could not check for updates right now. Please try again later.</string>
+    <string name="update_dialog_title">Update available</string>
+    <string name="update_dialog_subtitle">A new version of Zbirka (%1$s) is ready on GitHub.</string>
+    <string name="update_action_update">Update</string>
+    <string name="update_action_later">Later</string>
+    <string name="cd_clear_search">Clear search</string>
+    <string name="cd_move_up">Move up</string>
+    <string name="cd_move_down">Move down</string>
+    <string name="cd_remove_item">Remove item</string>
+    <string name="cd_delete_course">Delete course</string>
+
+    <!-- Polish Pass: Plurals, Footer, Engineering Menu, Dictation, Menu AI, Swipe -->
+    <plurals name="recipes_count_plural">
+        <item quantity="one">%1$d recipe</item>
+        <item quantity="other">%1$d recipes</item>
+    </plurals>
+    <plurals name="items_count_plural">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
+    <plurals name="more_items_plural">
+        <item quantity="one">and %1$d more…</item>
+        <item quantity="other">and %1$d more…</item>
+    </plurals>
+    <plurals name="servings_count_plural">
+        <item quantity="one">%1$d serving</item>
+        <item quantity="other">%1$d servings</item>
+    </plurals>
+    <plurals name="steps_count_plural">
+        <item quantity="one">%1$d step</item>
+        <item quantity="other">%1$d steps</item>
+    </plurals>
+    <string name="voice_prompt_hint">Speak your recipe ingredients and steps…</string>
+    <string name="menu_ai_fill_from_photo">From menu photo</string>
+    <string name="menu_ai_detected_hint">This looks like a full occasion menu rather than a single recipe. Open Menu creation to import it.</string>
+    <string name="ai_sparse_extraction_error">Could not extract ingredients or steps from this source. Try a clearer photo/link or enter manually.</string>
+    <string name="settings_footer_version">Version %1$s</string>
+    <string name="settings_about_dialog_body">Zbirka is a cozy space for home cooking, where all your favorite recipes, spontaneous finds from your feed, and dinner ideas finally live in one place instead of getting lost among screenshots and notes. Rather than leaving you with the routine of recalculating portions and juggling shopping lists, the app gently takes care of the small details: neatly organizing ingredients, helping you plan menus, and suggesting what to cook today—leaving you with the best part: the cooking itself and the warmth of your kitchen.</string>
+    <string name="about_link_linkedin">LinkedIn</string>
+    <string name="about_link_github">GitHub</string>
+    <string name="engineering_menu_title">Engineering Menu</string>
+    <string name="engineering_tab_changelog">Changelog</string>
+    <string name="engineering_tab_logs">App Logs</string>
+    <string name="engineering_logs_empty">No events recorded in this session yet.</string>
+    <string name="engineering_logs_copied">Logs copied</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_close">Close</string>
+    <string name="action_undo">Undo</string>
+    <string name="action_delete">Delete</string>
+    <string name="recipe_deleted_undo">Recipe deleted</string>
+    <string name="menu_ai_fill_button">Fill via AI</string>
+    <string name="menu_ai_fill_title">Fill menu via AI</string>
+    <string name="menu_ai_fill_hint">Paste dishes, guest notes, or a holiday menu list…</string>
+    <string name="menu_ai_fill_parse">Create</string>
+    <string name="menu_ai_fill_review_title">Confirm AI menu plan</string>
+    <string name="menu_ai_fill_apply">Apply to menu</string>
+    <string name="import_photos_summary">%1$d photo(s)</string>
+    <string name="dictate_dialog_title">Dictate or paste recipe</string>
+    <string name="dictate_dialog_hint">Speak using your keyboard microphone or paste raw recipe text here…</string>
+    <string name="dictate_open_manual">Open in editor</string>
+    <string name="dictate_send_ai">Parse with AI</string>
+    <string name="quick_preview_swipe_hint">Swipe up for full recipe</string>
+    <string name="quick_chip_manual">Manual</string>
+    <string name="quick_chip_voice">Voice</string>
+    <string name="quick_chip_photo">Photo</string>
+    <string name="quick_chip_video">Video</string>
+    <string name="quick_chip_link">Link</string>
+    <string name="quick_chip_ai_menu">AI Menu</string>
+    <string name="quick_chip_ai_text">Parse note / link</string>
+
+    <!-- Phase 11: AI Action Sheet, Cooking Chat, Shopping List, Custom Lists, Source Link -->
+    <string name="ai_sheet_title">AI &amp; Quick Import</string>
+    <string name="ai_action_chat">AI Cooking Chat</string>
+    <string name="ai_action_chat_sub">Quick kitchen tips &amp; conversions</string>
+    <string name="ai_action_menu">AI Menu Plan</string>
+    <string name="ai_action_menu_sub">Generate courses by occasion</string>
+    <string name="ai_action_voice">Voice recipe</string>
+    <string name="ai_action_photo">From photo</string>
+    <string name="ai_action_video">From video</string>
+    <string name="ai_action_link">From link or note</string>
+    <string name="ai_chat_title">Cooking Chat</string>
+    <string name="ai_chat_placeholder">Ask about boiling eggs, oats, oven °C…</string>
+    <string name="ai_chat_refresh_prompts">More ideas</string>
+    <string name="ai_chat_send">Send</string>
+    <string name="ai_chat_welcome">Ask anything about cooking times, portion weights, substitutions, or temperatures.</string>
+    <string name="ai_chat_prompt_1">How long to boil soft-yolk eggs?</string>
+    <string name="ai_chat_prompt_2">How much rolled oats per 1 serving?</string>
+    <string name="ai_chat_prompt_3">What can replace buttermilk in pancakes?</string>
+    <string name="ai_chat_prompt_4">Convert 375°F to °C for convection oven</string>
+    <string name="ai_chat_prompt_5">Rice-to-water ratio for fluffy basmati?</string>
+    <string name="ai_chat_prompt_6">How long to roast chicken thighs at 190°C?</string>
+    <string name="shopping_title">Shopping list</string>
+    <string name="shopping_add_hint">Add item (e.g. Milk – 1 l)</string>
+    <string name="shopping_clear_checked">Clear checked</string>
+    <string name="shopping_clear_all">Clear all</string>
+    <string name="shopping_open_list">Open shopping list</string>
+    <string name="lists_title">Custom lists</string>
+    <string name="lists_chip_manage">+ Lists</string>
+    <string name="lists_create_hint">New list name (e.g. Breakfasts)</string>
+    <string name="lists_create_action">Create</string>
+    <string name="lists_assign_title">Add to lists</string>
+    <string name="lists_empty">Create a custom list to organize recipes across multiple collections.</string>
+    <string name="recipe_source_label">ORIGINAL SOURCE</string>
+    <string name="recipe_open_source">Open original post / page</string>
+
+    <!-- Phase 13: Six-Theme System, Menu Builder, Calendar, Drafts & Backup -->
+    <string name="settings_theme_lavender">Lavender</string>
+    <string name="settings_theme_mint">Mint</string>
+    <string name="settings_theme_burgundy">Burgundy</string>
+    <string name="settings_theme_oled">OLED</string>
+    <string name="menu_section_menu">Menu</string>
+    <string name="menu_add_dish_action">Add</string>
+    <string name="menu_add_custom_dish_hint">Custom dish name (e.g. Baked salmon)</string>
+    <string name="menu_pick_date_action">Pick date</string>
+    <string name="menu_clear_date_action">Clear</string>
+    <string name="menu_add_to_calendar">Add to Calendar</string>
+    <string name="menu_ai_attach_photo">Attach photo</string>
+    <string name="menu_ai_photo_attached">Photo attached</string>
+    <string name="menu_ai_generating">Generating menu…</string>
+    <string name="draft_badge_label">Draft</string>
+    <string name="settings_section_backup">Backup &amp; Restore</string>
+    <string name="settings_backup_export">Create backup</string>
+    <string name="settings_backup_export_sub">Export recipes, menus, lists &amp; settings to a JSON file</string>
+    <string name="settings_backup_restore">Restore from backup</string>
+    <string name="settings_backup_restore_sub">Import and merge a previously saved Zbirka backup file</string>
+    <string name="settings_backup_exported_msg">Backup saved (%1$d recipes, %2$d menus)</string>
+    <string name="settings_backup_restored_msg">Restored: +%1$d recipes, %2$d updated, +%3$d menus</string>
+    <string name="settings_backup_error_msg">Invalid or unreadable backup file.</string>
+    <string name="settings_backup_restore_confirm_title">Restore backup?</string>
+    <string name="settings_backup_restore_confirm_body">This will merge recipes and menus from the selected backup file into your library.</string>
+
+    <!-- Phase 18: Engineering Menu Accordions, Missing Key Card, Partial Parse & Delete Recipe -->
+    <string name="engineering_section_version">Version &amp; changelog</string>
+    <string name="engineering_section_diagnostics">Testing &amp; diagnostics</string>
+    <string name="engineering_section_logs_count">Logs (%1$d)</string>
+    <string name="engineering_diag_log_test">Write test log</string>
+    <string name="engineering_diag_status_online">Online</string>
+    <string name="engineering_diag_status_offline">Offline</string>
+    <string name="engineering_diag_api_set">Configured</string>
+    <string name="engineering_diag_api_missing">Not set</string>
+    <string name="ai_missing_key_title">Gemini API key needed</string>
+    <string name="ai_missing_key_body">Add your free Gemini API key in Settings to use AI import, cooking chat, and AI menus.</string>
+    <string name="ai_missing_key_open_settings">Open Settings</string>
+    <string name="review_partial_notice_title">Partial extraction</string>
+    <string name="review_partial_missing_ingredients">Ingredients were not found automatically — add them below before saving.</string>
+    <string name="review_partial_missing_steps">Preparation steps were not found automatically — add them below before saving.</string>
+    <string name="recipe_delete_confirm_title">Delete recipe?</string>
+    <string name="recipe_delete_confirm_body">This recipe will be permanently removed from your Zbirka library.</string>
+
+    <!-- Phase 20: Menu Sections, Dynamic Holiday Placeholders & Quick Link Modal -->
+    <string name="menu_add_section_action">Add section</string>
+    <string name="menu_add_section_title">New menu section</string>
+    <string name="menu_add_section_hint">Section name (e.g. Salads, Sides)</string>
+    <string name="menu_holiday_christmas">Christmas Eve</string>
+    <string name="menu_holiday_new_year">New Year Dinner</string>
+    <string name="menu_holiday_winter">Winter Dinner</string>
+    <string name="menu_holiday_easter">Easter Feast</string>
+    <string name="menu_holiday_summer">Summer Picnic</string>
+    <string name="menu_holiday_autumn">Autumn Dinner</string>
+    <string name="link_modal_title">Import from link</string>
+    <string name="link_modal_hint">Paste recipe or video URL</string>
+    <string name="link_modal_import">Import</string>
+    <string name="link_import_loading">Fetching recipe from link…</string>
+    <string name="link_restricted_title">Could not read link automatically</string>
+    <string name="link_restricted_body">This page (such as an Instagram Reel or private post) requires login or does not expose recipe text in link metadata. Paste the recipe caption below to parse it with AI, or retry.</string>
+    <string name="link_paste_caption_hint">Paste recipe caption or ingredients here…</string>
+    <string name="link_paste_text_action">Parse text</string>
+    <string name="import_error_dialog_title">Import failed</string>
+
+    <!-- Phase 24: Natural-Text Gemini Recipe Builder in Preparation -->
+    <string name="editor_plain_text_hint">Paste or write the recipe in plain text — a copied caption, note, or free-form cooking description…</string>
+    <string name="editor_generate_recipe_button">Generate recipe</string>
+    <string name="editor_generating_recipe">Generating recipe…</string>
+    <string name="editor_plain_text_empty_error">Enter or paste recipe text first.</string>
+    <string name="editor_add_manual_step_toggle">+ Add step manually</string>
+    <string name="link_open_editor_action">Open editor</string>
+
+    <!-- Phase 25: Collapsible Linked Prep-Recipes Accordion -->
+    <string name="editor_linked_recipes_expand">Expand linked prep-recipes</string>
+    <string name="editor_linked_recipes_collapse">Collapse linked prep-recipes</string>
+    <string name="accordion_state_expanded">Expanded</string>
+    <string name="accordion_state_collapsed">Collapsed</string>
+
+    <!-- Phase 27: Empty Recipe Quick-Build, Menu Swipe Delete, Human-Readable Errors & Engineering Parity -->
+    <string name="recipe_incomplete_title">Recipe not filled in yet</string>
+    <string name="recipe_incomplete_body">This dish was added from a menu. Generate a complete recipe with AI or fill in the ingredients and steps manually.</string>
+    <string name="recipe_incomplete_generate_ai">Generate with AI</string>
+    <string name="recipe_incomplete_fill_manual">Fill in manually</string>
+    <string name="menu_deleted_undo">Menu deleted</string>
+    <string name="import_error_offline">No internet connection. Check your connection and try again, or open the editor manually.</string>
+    <string name="import_error_timeout">The AI service took too long to respond. Try again in a moment, or continue in the recipe editor.</string>
+    <string name="import_error_service_busy">Gemini AI is temporarily busy right now. Please try again shortly, or open the editor with the extracted text.</string>
+    <string name="import_error_rate_limited">Too many AI requests in a short time. Wait a moment and try again.</string>
+    <string name="import_error_auth_invalid">Your Gemini API key was rejected. Check or update the key in Settings.</string>
+    <string name="import_error_video_too_large">The selected video is larger than 50 MB. Choose a shorter clip or paste the recipe text.</string>
+    <string name="import_error_invalid_response">AI returned an incomplete response. Try again or continue in the editor.</string>
+    <string name="import_error_generic">Could not complete the import right now. Try again or open the recipe editor.</string>
+    <string name="engineering_current_version">Current version: %1$s (build %2$d)</string>
+    <string name="engineering_copy_logs">Copy logs</string>
+    <string name="engineering_diag_check_network">Check network &amp; key</string>
+    <string name="engineering_diag_log_library">Log library snapshot</string>
+    <string name="engineering_diag_done">Check logged</string>
+
+    <!-- Phase 29: Tap-to-Delete on Recipe Drafts & Filter/Tag/List Chips -->
+    <string name="draft_deleted_undo">Draft deleted</string>
+    <string name="cd_delete_draft">Delete draft</string>
+    <string name="cd_delete_chip">Delete filter</string>
+    <string name="tag_delete_confirm_title">Delete tag \"%1$s\"?</string>
+    <string name="tag_delete_confirm_body">This tag will be removed from all recipes in your library.</string>
+    <string name="custom_list_delete_confirm_title">Delete list \"%1$s\"?</string>
+    <string name="custom_list_delete_confirm_body">This list will be removed. Recipes stay untouched in your library.</string>
+
+    <!-- Phase 30: Drinks Entry, Pinned Lists Button & Release 1.0.0 -->
+    <string name="menu_drink_input_hint">Add drink (e.g. Uzvar, Wine, Juice…)</string>
+    <string name="menu_extra_drinks_label">Additional drinks</string>
+    <string name="menu_extra_drinks_hint">Water, wine, coffee, tea, ice…</string>
+    <string name="cd_manage_lists">Manage custom lists</string>
+    <string name="engineering_changelog_empty">No changelog entries yet.</string>
+
+    <!-- Release 1.0.1: Recipe Screen Actions & Source Cover Dialog -->
+    <string name="action_edit_recipe">Edit</string>
+    <string name="recipe_source_confirm_title">Open original source?</string>
+    <string name="recipe_source_confirm_body">You are about to leave Zbirka and open the original recipe source externally.</string>
+    <string name="action_return">Back</string>
+    <string name="action_ok">OK</string>
+
+    <!-- Language -->
+    <string name="language_system">System default</string>
+    <string name="language_ukrainian">Ukrainian</string>
+    <string name="language_english">English</string>
+</resources>

@@ -1,0 +1,666 @@
+package ua.zbirka.app.data.remote
+
+import android.graphics.BitmapFactory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import ua.zbirka.app.data.local.AppEventLogger
+import ua.zbirka.app.data.media.LocalMediaStorage
+import ua.zbirka.app.domain.model.DraftId
+import ua.zbirka.app.domain.model.IngredientGroup
+import ua.zbirka.app.domain.model.RecipeDraft
+import ua.zbirka.app.domain.model.SourceType
+import ua.zbirka.app.domain.model.Step
+import ua.zbirka.app.domain.model.Tag
+import ua.zbirka.app.domain.policy.CookingOilEstimationPolicy
+import ua.zbirka.app.domain.policy.IngredientGroupingPolicy
+import ua.zbirka.app.domain.policy.IngredientParser
+import ua.zbirka.app.domain.policy.UkrainianSearchNormalizer
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.UUID
+
+sealed interface WebExtractionResult {
+    data class StructuredDraft(
+        val draft: RecipeDraft,
+        val sourceTitle: String?,
+        val imageUrl: String? = null,
+    ) : WebExtractionResult
+
+    data class CaptionPreview(
+        val extractedText: String,
+        val sourceUrl: String,
+        val pageTitle: String?,
+        val imageUrl: String? = null,
+    ) : WebExtractionResult
+}
+
+/**
+ * Pure JSON-LD Recipe parser and social caption noise cleaner (JVM unit-testable).
+ */
+object JsonLdRecipeParser {
+
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    private val jsonLdScriptRegex = Regex(
+        "<script[^>]*type\\s*=\\s*[\"']application/ld\\+json[\"'][^>]*>(.*?)</script>",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
+    private val isoDurationRegex = Regex("PT(?:(\\d+)H)?(?:(\\d+)M)?", RegexOption.IGNORE_CASE)
+    private val firstIntRegex = Regex("\\d+")
+    private val ogDescRegex = Regex(
+        "<meta[^>]+(?:property|name)=[\"'](?:og:description|description)[\"'][^>]+content=[\"'](.*?)[\"']",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
+    private val ogTitleRegex = Regex(
+        "<meta[^>]+(?:property|name)=[\"'](?:og:title|title)[\"'][^>]+content=[\"'](.*?)[\"']",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
+    private val ytShortDescRegex = Regex(
+        "\"shortDescription\":\"((?:\\\\.|[^\"\\\\])*)\"",
+    )
+    private val ogImageRegex = Regex(
+        "<meta[^>]+(?:property|name)=[\"'](?:og:image|twitter:image)[\"'][^>]+content=[\"'](.*?)[\"']",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
+    private val ogImageContentFirstRegex = Regex(
+        "<meta[^>]+content=[\"'](.*?)[\"'][^>]+(?:property|name)=[\"'](?:og:image|twitter:image)[\"']",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
+    private val linkImageSrcRegex = Regex(
+        "<link[^>]+rel=[\"']image_src[\"'][^>]+href=[\"'](.*?)[\"']",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
+    private val titleTagRegex = Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val htmlTagRegex = Regex("<[^>]+>")
+
+    fun extractImageUrlFromHtml(html: String): String? {
+        val metaUrl = ogImageRegex.find(html)?.groupValues?.get(1)
+            ?: ogImageContentFirstRegex.find(html)?.groupValues?.get(1)
+            ?: linkImageSrcRegex.find(html)?.groupValues?.get(1)
+        if (!metaUrl.isNullOrBlank()) {
+            val cleaned = decodeHtmlEntities(metaUrl).trim()
+            if (cleaned.startsWith("http://", ignoreCase = true) || cleaned.startsWith("https://", ignoreCase = true)) {
+                return cleaned
+            }
+        }
+        val matches = jsonLdScriptRegex.findAll(html)
+        for (match in matches) {
+            val element = runCatching { json.parseToJsonElement(match.groupValues[1].trim()) }.getOrNull() ?: continue
+            val recipeObj = findRecipeObject(element) ?: continue
+            val imgUrl = extractImageUrlFromJsonObject(recipeObj)
+            if (!imgUrl.isNullOrBlank()) return imgUrl
+        }
+        return null
+    }
+
+    private fun extractImageUrlFromJsonObject(obj: JsonObject): String? = when (val img = obj["image"]) {
+        is JsonPrimitive -> img.contentOrNull
+        is JsonArray -> img.firstNotNullOfOrNull { node ->
+            when (node) {
+                is JsonPrimitive -> node.contentOrNull
+                is JsonObject -> node.stringField("url")
+                else -> null
+            }
+        }
+        is JsonObject -> img.stringField("url")
+        else -> null
+    }
+
+    fun extractFromHtml(html: String, sourceUrl: String): RecipeDraft? {
+        val matches = jsonLdScriptRegex.findAll(html)
+        for (match in matches) {
+            val rawJson = match.groupValues[1].trim()
+            val element = runCatching { json.parseToJsonElement(rawJson) }.getOrNull() ?: continue
+            val recipeObj = findRecipeObject(element) ?: continue
+            return mapRecipeJsonObject(recipeObj, sourceUrl)
+        }
+        return null
+    }
+
+    fun extractPageCaptionPreview(html: String, sourceUrl: String): WebExtractionResult.CaptionPreview {
+        val rawTitle = ogTitleRegex.find(html)?.groupValues?.get(1)
+            ?: titleTagRegex.find(html)?.groupValues?.get(1)
+        val pageTitle = rawTitle
+            ?.let(::decodeHtmlEntities)
+            ?.replace(Regex("\\s*[-|–—]\\s*(YouTube|Instagram|TikTok|Facebook)\\s*$", RegexOption.IGNORE_CASE), "")
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+
+        val ytDescription = ytShortDescRegex.find(html)?.groupValues?.get(1)?.let { raw ->
+            raw.replace("\\n", "\n")
+                .replace("\\\"", "\"")
+                .replace("\\\\", "\\")
+                .trim()
+        }?.takeIf { it.length > 20 }
+
+        val ogDesc = ogDescRegex.find(html)?.groupValues?.get(1)?.let(::decodeHtmlEntities)?.trim()
+        val rawBody = when {
+            !ytDescription.isNullOrBlank() -> ytDescription
+            !ogDesc.isNullOrBlank() -> ogDesc
+            else -> htmlTagRegex.replace(html, "\n").let(::decodeHtmlEntities)
+        }
+        val cleanedBody = SocialCaptionExtractor.cleanCaptionNoise(rawBody)
+        val combinedText = if (!pageTitle.isNullOrBlank() && !cleanedBody.contains(pageTitle, ignoreCase = true)) {
+            "$pageTitle\n\n$cleanedBody".trim()
+        } else {
+            cleanedBody.ifBlank { pageTitle.orEmpty() }
+        }
+        return WebExtractionResult.CaptionPreview(
+            extractedText = combinedText,
+            sourceUrl = sourceUrl,
+            pageTitle = pageTitle,
+            imageUrl = extractImageUrlFromHtml(html),
+        )
+    }
+
+    internal fun parseIsoDurationMinutes(iso: String?): Int? {
+        if (iso.isNullOrBlank()) return null
+        val match = isoDurationRegex.find(iso.trim()) ?: return null
+        val hours = match.groupValues[1].toIntOrNull() ?: 0
+        val mins = match.groupValues[2].toIntOrNull() ?: 0
+        val total = hours * 60 + mins
+        return total.takeIf { it > 0 }
+    }
+
+    private fun findRecipeObject(element: JsonElement): JsonObject? = when (element) {
+        is JsonObject -> {
+            if (isRecipeType(element["@type"])) {
+                element
+            } else {
+                element["@graph"]?.let { findRecipeObject(it) }
+            }
+        }
+        is JsonArray -> element.firstNotNullOfOrNull { findRecipeObject(it) }
+        else -> null
+    }
+
+    private fun isRecipeType(typeElement: JsonElement?): Boolean = when (typeElement) {
+        is JsonPrimitive -> typeElement.contentOrNull.equals("Recipe", ignoreCase = true)
+        is JsonArray -> typeElement.any { (it as? JsonPrimitive)?.contentOrNull.equals("Recipe", ignoreCase = true) }
+        else -> false
+    }
+
+    private fun mapRecipeJsonObject(obj: JsonObject, sourceUrl: String): RecipeDraft {
+        val title = obj.stringField("name").orEmpty().let(::decodeHtmlEntities).trim()
+        val description = obj.stringField("description").orEmpty().let(::decodeHtmlEntities).trim()
+        val prepMin = parseIsoDurationMinutes(obj.stringField("prepTime"))
+        val cookMin = parseIsoDurationMinutes(obj.stringField("cookTime"))
+            ?: parseIsoDurationMinutes(obj.stringField("totalTime"))
+        val servings = obj.stringField("recipeYield")?.let { firstIntRegex.find(it)?.value?.toIntOrNull() }
+
+        val rawIngredients = obj.stringListField("recipeIngredient")
+        val parsedIngredients = rawIngredients
+            .map { decodeHtmlEntities(it).trim() }
+            .filter { it.isNotEmpty() }
+            .mapIndexed { idx, raw -> IngredientParser.parse(raw, id = "jsonld_ing_$idx") }
+
+        val steps = extractInstructions(obj["recipeInstructions"])
+        val keywords = obj.stringField("keywords")
+            ?.split(',')
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            .orEmpty()
+            .take(5)
+            .map { kw ->
+                Tag(
+                    id = "tag_${UkrainianSearchNormalizer.normalize(kw)}",
+                    name = kw,
+                    normalizedName = UkrainianSearchNormalizer.normalize(kw),
+                )
+            }
+
+        return CookingOilEstimationPolicy.applyToDraft(
+            RecipeDraft(
+                id = DraftId(UUID.randomUUID().toString()),
+                title = title,
+                description = description,
+                prepTimeMinutes = prepMin,
+                cookTimeMinutes = cookMin,
+                servings = servings ?: 2,
+                sourceType = SourceType.LINK,
+                sourceUrl = sourceUrl,
+                ingredientGroups = if (parsedIngredients.isNotEmpty()) {
+                    IngredientGroupingPolicy.organizeGroups(
+                        listOf(IngredientGroup(title = null, ingredients = parsedIngredients)),
+                    )
+                } else {
+                    emptyList()
+                },
+                steps = steps,
+                tags = keywords,
+                updatedAtEpochMs = System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    private fun extractInstructions(element: JsonElement?): List<Step> {
+        val result = mutableListOf<Step>()
+        fun collect(node: JsonElement?) {
+            when (node) {
+                is JsonPrimitive -> {
+                    val text = node.contentOrNull?.let(::decodeHtmlEntities)?.trim().orEmpty()
+                    if (text.isNotEmpty()) {
+                        result += Step(order = result.size + 1, instruction = text)
+                    }
+                }
+                is JsonArray -> node.forEach(::collect)
+                is JsonObject -> {
+                    val text = node.stringField("text")?.let(::decodeHtmlEntities)?.trim()
+                    val title = node.stringField("name")?.let(::decodeHtmlEntities)?.trim()
+                    if (!text.isNullOrEmpty()) {
+                        result += Step(
+                            order = result.size + 1,
+                            title = title?.takeIf { it != text },
+                            instruction = text,
+                        )
+                    } else {
+                        collect(node["itemListElement"])
+                    }
+                }
+                null -> Unit
+            }
+        }
+        collect(element)
+        return result
+    }
+
+    private fun JsonObject.stringField(key: String): String? = when (val v = this[key]) {
+        is JsonPrimitive -> v.contentOrNull
+        is JsonArray -> (v.firstOrNull() as? JsonPrimitive)?.contentOrNull
+        else -> null
+    }
+
+    private fun JsonObject.stringListField(key: String): List<String> = when (val v = this[key]) {
+        is JsonArray -> v.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+        is JsonPrimitive -> listOfNotNull(v.contentOrNull)
+        else -> emptyList()
+    }
+
+    private fun decodeHtmlEntities(input: String): String = input
+        .replace("&amp;", "&")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&nbsp;", " ")
+        .replace("&ndash;", "–")
+        .replace("&mdash;", "—")
+}
+
+/**
+ * Social & WebView caption extractor helpers:
+ * - JS script that auto-clicks "ще" / "more" / "більше" before reading post/Reel caption text.
+ * - Noise filter stripping login/navigation chrome lines.
+ */
+object SocialCaptionExtractor {
+
+    /**
+     * JavaScript injected into an in-app WebView for Instagram/social pages to expand collapsed
+     * captions ("ще" / "more" / "більше") and extract the primary post text cleanly.
+     */
+    const val SOCIAL_EXPAND_AND_EXTRACT_JS = """
+        (function() {
+            var expandLabels = ['ще', 'більше', 'more', 'see more', 'show more', 'показать ещё'];
+            var clickable = document.querySelectorAll('button, span, div[role="button"], a');
+            for (var i = 0; i < clickable.length; i++) {
+                var txt = (clickable[i].innerText || '').trim().toLowerCase();
+                if (expandLabels.indexOf(txt) !== -1) {
+                    try { clickable[i].click(); } catch (e) {}
+                }
+            }
+            var selectors = [
+                'article h1',
+                'article ul li:first-child span',
+                '[data-testid="post-comment-root"]',
+                'meta[property="og:description"]'
+            ];
+            for (var s = 0; s < selectors.length; s++) {
+                var el = document.querySelector(selectors[s]);
+                if (el) {
+                    var val = el.tagName === 'META' ? el.getAttribute('content') : el.innerText;
+                    if (val && val.trim().length > 25) return val.trim();
+                }
+            }
+            return (document.body && document.body.innerText) ? document.body.innerText.slice(0, 6000) : '';
+        })();
+    """
+
+    private val noisePatterns = listOf(
+        "log in",
+        "sign up",
+        "forgot password",
+        "continue with facebook",
+        "create new account",
+        "увійти",
+        "зареєструватися",
+        "забули пароль",
+        "privacy policy",
+        "terms of service",
+        "cookie",
+        "meta ©",
+        "поділіться цим чудовим рецептом",
+        "поділіться цим рецептом",
+        "share this video",
+        "enjoy the videos and music you love",
+        "watch on youtube",
+        "підписуйтесь на канал",
+        "підпишіться на канал",
+        "ставте лайк",
+    )
+
+    fun cleanCaptionNoise(rawText: String): String {
+        return rawText
+            .lineSequence()
+            .map { it.trim() }
+            .filter { line ->
+                line.isNotEmpty() && noisePatterns.none { noise -> line.lowercase().contains(noise) }
+            }
+            .distinct()
+            .joinToString("\n")
+            .take(5000)
+    }
+}
+
+/**
+ * Pure Kotlin URL sanitization, source detection, and restricted/auth-wall detection
+ * for link/video import diagnostics (JVM unit-testable).
+ */
+object LinkImportDiagnostics {
+
+    private val authWallOnlyMarkers = listOf(
+        "instagram",
+        "log in",
+        "sign in",
+        "create an account",
+        "page isn't available",
+        "sorry, this page isn't available",
+        "увійти",
+    )
+
+    fun detectSourceKind(rawUrl: String): String {
+        val lower = rawUrl.trim().lowercase()
+        return when {
+            lower.contains("instagram.com/reel") || lower.contains("instagram.com/reels") -> "Instagram Reel"
+            lower.contains("instagram.com") -> "Instagram Post"
+            lower.contains("youtube.com") || lower.contains("youtu.be") -> "YouTube"
+            lower.contains("tiktok.com") -> "TikTok"
+            else -> "Web Page"
+        }
+    }
+
+    fun sanitizeUrlForLog(rawUrl: String): String {
+        val trimmed = rawUrl.trim()
+        val parsed = runCatching { URL(trimmed) }.getOrNull() ?: return trimmed.take(120)
+        val path = parsed.path?.take(80).orEmpty()
+        return "${parsed.protocol}://${parsed.host}$path"
+    }
+
+    fun isRestrictedOrEmptyExtraction(extractedText: String, sourceUrl: String): Boolean {
+        val clean = extractedText.trim()
+        if (clean.isEmpty() || clean.equals(sourceUrl.trim(), ignoreCase = true)) return true
+        if (clean.length < 30) {
+            val lower = clean.lowercase()
+            if (authWallOnlyMarkers.any { lower.contains(it) } || clean.length < 18) return true
+        }
+        val lines = clean.lineSequence().map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toList()
+        if (lines.isNotEmpty() && lines.all { line -> authWallOnlyMarkers.any { marker -> line == marker || line.startsWith("$marker ") } }) {
+            return true
+        }
+        return false
+    }
+}
+
+/**
+ * Fetches web pages on device and extracts structured JSON-LD recipes or cleaned caption previews.
+ */
+class WebRecipeExtractor : RemoteExtractor {
+
+    suspend fun fetchAndExtract(url: String): Result<WebExtractionResult> = withContext(Dispatchers.IO) {
+        val sourceKind = LinkImportDiagnostics.detectSourceKind(url)
+        val safeUrl = LinkImportDiagnostics.sanitizeUrlForLog(url)
+        AppEventLogger.log("LINK", "Start $sourceKind import: $safeUrl")
+
+        runCatching {
+            val connection = (URL(url.trim()).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 10_000
+                readTimeout = 12_000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 15) Zbirka/1.0")
+                setRequestProperty("Accept-Language", "uk-UA,uk;q=0.9,en-US;q=0.8,en;q=0.7")
+            }
+
+            val html = try {
+                val code = connection.responseCode
+                AppEventLogger.log("LINK", "$sourceKind HTTP $code ($safeUrl)")
+                require(code in 200..299) { "HTTP $code while loading page." }
+                connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            } finally {
+                connection.disconnect()
+            }
+
+            val imageUrl = JsonLdRecipeParser.extractImageUrlFromHtml(html)
+            val structured = JsonLdRecipeParser.extractFromHtml(html, url)
+            if (structured != null && structured.title.isNotBlank() &&
+                (structured.ingredientGroups.isNotEmpty() || structured.steps.isNotEmpty())
+            ) {
+                val ingCount = structured.ingredientGroups.sumOf { it.ingredients.size }
+                AppEventLogger.log(
+                    "LINK",
+                    "Parsed JSON-LD '${structured.title}' ($ingCount ingredients, ${structured.steps.size} steps, image=${imageUrl != null})",
+                )
+                WebExtractionResult.StructuredDraft(structured, structured.title, imageUrl = imageUrl)
+            } else {
+                val preview = JsonLdRecipeParser.extractPageCaptionPreview(html, url)
+                val restricted = LinkImportDiagnostics.isRestrictedOrEmptyExtraction(preview.extractedText, url)
+                AppEventLogger.log(
+                    "LINK",
+                    "$sourceKind caption preview (${preview.extractedText.length} chars, image=${preview.imageUrl != null}, restricted=$restricted)",
+                )
+                preview
+            }
+        }.onFailure { err ->
+            AppEventLogger.logException("LINK", "$sourceKind fetch failed ($safeUrl)", err)
+        }
+    }
+
+    /**
+     * Downloads a remote dish image URL (from JSON-LD, og:image, Instagram, or video page)
+     * and stores it locally through LocalMediaStorage (<= 1600px long edge).
+     */
+    suspend fun downloadCoverImage(
+        imageUrl: String?,
+        mediaStorage: LocalMediaStorage,
+    ): String? = withContext(Dispatchers.IO) {
+        val cleanUrl = imageUrl?.trim().orEmpty()
+        if (!cleanUrl.startsWith("http://", ignoreCase = true) && !cleanUrl.startsWith("https://", ignoreCase = true)) {
+            return@withContext null
+        }
+        runCatching {
+            val conn = (URL(cleanUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8_000
+                readTimeout = 10_000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 15) Zbirka/1.0")
+            }
+            try {
+                if (conn.responseCode !in 200..299) return@runCatching null
+                val bitmap = conn.inputStream.use { stream -> BitmapFactory.decodeStream(stream) }
+                    ?: return@runCatching null
+                try {
+                    mediaStorage.processAndSaveBitmap(sourceBitmap = bitmap, cropBox = null)
+                } finally {
+                    if (!bitmap.isRecycled) bitmap.recycle()
+                }
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrNull()
+    }
+
+    /**
+     * Searches the web (Wikipedia / Wikimedia Commons) for a dish photo matching [recipeTitle]
+     * and caches it locally through [mediaStorage]. Returns null if offline or no suitable raster photo is found.
+     */
+    suspend fun fetchFallbackCoverImage(
+        recipeTitle: String,
+        languageTag: String,
+        mediaStorage: LocalMediaStorage,
+    ): String? = withContext(Dispatchers.IO) {
+        val cleanTitle = recipeTitle.trim()
+        if (cleanTitle.length < 2) return@withContext null
+
+        val encoded = URLEncoder.encode(cleanTitle, "UTF-8")
+        val prefersUk = languageTag.lowercase().startsWith("uk") || cleanTitle.any { it in '\u0400'..'\u04FF' }
+        val hosts = if (prefersUk) listOf("uk.wikipedia.org", "en.wikipedia.org") else listOf("en.wikipedia.org", "uk.wikipedia.org")
+
+        for (host in hosts) {
+            val apiUrl = "https://$host/w/api.php?action=query&format=json&generator=search" +
+                "&gsrsearch=$encoded&gsrlimit=5&prop=pageimages&piprop=thumbnail&pithumbsize=1200"
+            val body = fetchJsonText(apiUrl) ?: continue
+            val imageUrl = DishImageSearchParser.extractMatchingDishImageUrl(body, cleanTitle)
+            if (imageUrl != null) {
+                val saved = downloadCoverImage(imageUrl, mediaStorage)
+                if (saved != null) return@withContext saved
+            }
+        }
+
+        // Fallback to Wikimedia Commons file search with strict dish-title relevance matching
+        val commonsQuery = URLEncoder.encode("$cleanTitle food", "UTF-8")
+        val commonsUrl = "https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search" +
+            "&gsrnamespace=6&gsrsearch=$commonsQuery&gsrlimit=6&prop=imageinfo&iiprop=url&iiurlwidth=1200"
+        val commonsBody = fetchJsonText(commonsUrl) ?: return@withContext null
+        val commonsImg = DishImageSearchParser.extractMatchingDishImageUrl(commonsBody, cleanTitle) ?: return@withContext null
+        downloadCoverImage(commonsImg, mediaStorage)
+    }
+
+    private fun fetchJsonText(url: String): String? = runCatching {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 6_000
+            readTimeout = 8_000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "ZbirkaRecipeApp/1.0 (https://zbirka.app)")
+        }
+        try {
+            if (conn.responseCode !in 200..299) return@runCatching null
+            conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrNull()
+}
+
+/**
+ * Pure JSON parser for Wikipedia / Wikimedia Commons dish cover image search responses (JVM unit-testable).
+ */
+object DishImageSearchParser {
+
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    private val rasterExtensions = listOf(".jpg", ".jpeg", ".png", ".webp")
+    private val stopWords = setOf(
+        "на", "з", "із", "зі", "та", "і", "й", "у", "в", "до", "для", "під", "по", "від", "за",
+        "with", "and", "on", "in", "of", "the", "a", "an", "for", "style", "recipe", "рецепт",
+    )
+    private val conflictingDishPairs = listOf(
+        setOf("пашот", "poached") to setOf("яєчн", "омлет", "scrambled", "omelette", "omelet", "fried", "глазун"),
+        setOf("омлет", "omelette", "omelet") to setOf("пашот", "poached"),
+        setOf("борщ", "borscht") to setOf("суші", "sushi", "паста", "pasta", "піца", "pizza"),
+        setOf("сирник", "syrnyky") to setOf("млинц", "pancake", "crepe", "вареник", "dumpling"),
+    )
+
+    fun extractFirstRasterImageUrl(rawJson: String): String? {
+        val root = runCatching { json.parseToJsonElement(rawJson) as? JsonObject }.getOrNull() ?: return null
+        val query = root["query"] as? JsonObject ?: return null
+        val pages = query["pages"] as? JsonObject ?: return null
+
+        for ((_, pageElement) in pages) {
+            val page = pageElement as? JsonObject ?: continue
+            val url = extractUrlFromPage(page)
+            if (isValidRasterPhotoUrl(url)) return url
+        }
+        return null
+    }
+
+    /**
+     * Extracts a raster dish photo ONLY when the candidate Wikipedia page title or Commons filename
+     * genuinely matches the recipe title and has no conflicting dish preparation terms.
+     * Returns null when no strong match exists so the UI falls back to the neutral placeholder.
+     */
+    fun extractMatchingDishImageUrl(rawJson: String, recipeTitle: String): String? {
+        val queryTokens = tokenizeSignificant(recipeTitle)
+        if (queryTokens.isEmpty()) return null
+
+        val root = runCatching { json.parseToJsonElement(rawJson) as? JsonObject }.getOrNull() ?: return null
+        val query = root["query"] as? JsonObject ?: return null
+        val pages = query["pages"] as? JsonObject ?: return null
+
+        for ((_, pageElement) in pages) {
+            val page = pageElement as? JsonObject ?: continue
+            val url = extractUrlFromPage(page) ?: continue
+            if (!isValidRasterPhotoUrl(url)) continue
+            val pageTitle = (page["title"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            if (isCandidateRelevantToDish(recipeTitle, pageTitle, url)) {
+                return url
+            }
+        }
+        return null
+    }
+
+    internal fun isCandidateRelevantToDish(
+        recipeTitle: String,
+        candidateTitle: String,
+        candidateUrl: String,
+    ): Boolean {
+        val normRecipe = UkrainianSearchNormalizer.normalize(recipeTitle)
+        val normCandidate = UkrainianSearchNormalizer.normalize("$candidateTitle $candidateUrl")
+
+        // Reject conflicting dish styles (e.g. scrambled eggs for poached egg)
+        for ((wantedGroup, forbiddenGroup) in conflictingDishPairs) {
+            val recipeWants = wantedGroup.any { normRecipe.contains(it) }
+            if (recipeWants && forbiddenGroup.any { normCandidate.contains(it) }) {
+                return false
+            }
+        }
+
+        val queryTokens = tokenizeSignificant(recipeTitle)
+        if (queryTokens.isEmpty()) return false
+
+        // Primary dish tokens (first 2 significant words, e.g. ["яйце", "пашот"] or ["український", "борщ"])
+        val primaryTokens = queryTokens.take(2)
+        val primaryMatches = primaryTokens.count { token ->
+            val stem = token.take(4.coerceAtMost(token.length))
+            normCandidate.contains(stem)
+        }
+        return if (primaryTokens.size >= 2) {
+            primaryMatches == primaryTokens.size
+        } else {
+            primaryMatches >= 1
+        }
+    }
+
+    private fun tokenizeSignificant(text: String): List<String> =
+        UkrainianSearchNormalizer.normalize(text)
+            .split(Regex("[^\\p{L}\\p{N}]+"))
+            .filter { it.length >= 3 && it !in stopWords }
+
+    private fun extractUrlFromPage(page: JsonObject): String? {
+        val thumbSource = (page["thumbnail"] as? JsonObject)
+            ?.get("source")
+            ?.let { (it as? JsonPrimitive)?.contentOrNull }
+        if (!thumbSource.isNullOrBlank()) return thumbSource
+
+        val imageInfo = (page["imageinfo"] as? JsonArray)?.firstOrNull() as? JsonObject
+        return (imageInfo?.get("thumburl") as? JsonPrimitive)?.contentOrNull
+            ?: (imageInfo?.get("url") as? JsonPrimitive)?.contentOrNull
+    }
+
+    internal fun isValidRasterPhotoUrl(url: String?): Boolean {
+        val clean = url?.trim()?.lowercase() ?: return false
+        if (!clean.startsWith("http://") && !clean.startsWith("https://")) return false
+        if (clean.contains(".svg") || clean.contains("flag_of") || clean.contains("map_of")) return false
+        return rasterExtensions.any { clean.contains(it) }
+    }
+}

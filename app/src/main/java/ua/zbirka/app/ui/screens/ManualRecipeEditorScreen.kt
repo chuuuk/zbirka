@@ -1,0 +1,1032 @@
+package ua.zbirka.app.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import kotlinx.coroutines.launch
+import ua.zbirka.app.R
+import ua.zbirka.app.domain.model.Difficulty
+import ua.zbirka.app.domain.model.DraftId
+import ua.zbirka.app.domain.model.Ingredient
+import ua.zbirka.app.domain.model.IngredientGroup
+import ua.zbirka.app.domain.model.Recipe
+import ua.zbirka.app.domain.model.RecipeDraft
+import ua.zbirka.app.domain.model.RecipeId
+import ua.zbirka.app.domain.model.SourceType
+import ua.zbirka.app.domain.model.Step
+import ua.zbirka.app.domain.model.Tag
+import ua.zbirka.app.domain.policy.DraftValidationPolicy
+import ua.zbirka.app.domain.policy.IngredientParser
+import ua.zbirka.app.domain.policy.UkrainianSearchNormalizer
+import androidx.activity.compose.BackHandler
+import ua.zbirka.app.ui.components.AiEdgeGlowOverlay
+import ua.zbirka.app.ui.components.MissingApiKeyCard
+import ua.zbirka.app.ui.components.ZbirkaScreenSurface
+import ua.zbirka.app.ui.components.difficultyLabel
+import ua.zbirka.app.ui.components.formatIngredientQuantity
+import ua.zbirka.app.ui.components.zbirkaMarquee
+import ua.zbirka.app.ui.theme.ZbirkaMotion
+import ua.zbirka.app.ui.theme.ZbirkaTheme
+import java.util.UUID
+
+/**
+ * Pure non-destructive merger that populates structured fields from a Gemini-parsed [RecipeDraft]
+ * into an active manual editor draft without overwriting fields the user already typed.
+ */
+object ManualRecipeAiMerger {
+
+    fun merge(current: RecipeDraft, generated: RecipeDraft): RecipeDraft {
+        val mergedTitle = current.title.trim().ifEmpty { generated.title.trim() }
+        val mergedDescription = current.description.trim().ifEmpty { generated.description.trim() }
+        val mergedPrep = current.prepTimeMinutes ?: generated.prepTimeMinutes
+        val mergedCook = current.cookTimeMinutes ?: generated.cookTimeMinutes
+        val mergedServings = current.servings ?: generated.servings
+        val isMostlyEmpty = current.title.isBlank() &&
+            current.ingredientGroups.all { it.ingredients.isEmpty() } &&
+            current.steps.isEmpty()
+        val mergedDifficulty = if (isMostlyEmpty) generated.difficulty else current.difficulty
+
+        val existingIngredients = current.ingredientGroups.flatMap { it.ingredients }
+        val existingIngredientKeys = existingIngredients
+            .map { UkrainianSearchNormalizer.normalize(it.name) }
+            .filter { it.isNotEmpty() }
+            .toMutableSet()
+        val appendedIngredients = generated.ingredientGroups
+            .flatMap { it.ingredients }
+            .filter { candidate ->
+                val key = UkrainianSearchNormalizer.normalize(candidate.name)
+                key.isEmpty() || existingIngredientKeys.add(key)
+            }
+        val mergedIngredients = existingIngredients + appendedIngredients
+
+        val existingStepKeys = current.steps
+            .map { UkrainianSearchNormalizer.normalize(it.instruction) }
+            .filter { it.isNotEmpty() }
+            .toMutableSet()
+        val appendedSteps = generated.steps.filter { candidate ->
+            val key = UkrainianSearchNormalizer.normalize(candidate.instruction)
+            key.isEmpty() || existingStepKeys.add(key)
+        }
+        val mergedSteps = (current.steps + appendedSteps).mapIndexed { index, step ->
+            step.copy(order = index + 1)
+        }
+
+        val existingTagKeys = current.tags
+            .map { UkrainianSearchNormalizer.normalize(it.name) }
+            .filter { it.isNotEmpty() }
+            .toMutableSet()
+        val appendedTags = generated.tags.filter { candidate ->
+            val key = UkrainianSearchNormalizer.normalize(candidate.name)
+            key.isEmpty() || existingTagKeys.add(key)
+        }
+        val mergedTags = current.tags + appendedTags
+
+        return current.copy(
+            title = mergedTitle,
+            description = mergedDescription,
+            difficulty = mergedDifficulty,
+            prepTimeMinutes = mergedPrep,
+            cookTimeMinutes = mergedCook,
+            servings = mergedServings,
+            coverImagePath = current.coverImagePath ?: generated.coverImagePath,
+            sourceUrl = current.sourceUrl ?: generated.sourceUrl,
+            rawInputText = current.rawInputText ?: generated.rawInputText,
+            ingredientGroups = if (mergedIngredients.isNotEmpty()) {
+                listOf(IngredientGroup(title = null, ingredients = mergedIngredients))
+            } else {
+                emptyList()
+            },
+            steps = mergedSteps,
+            tags = mergedTags,
+        )
+    }
+}
+
+/**
+ * Full manual recipe creator/editor with live local draft autosave,
+ * cover photo picker hook, parsed ingredients, plain-text Gemini recipe builder,
+ * reorderable steps with timers, tags, and linked prep-recipes.
+ */
+@Composable
+fun ManualRecipeEditorScreen(
+    initialDraft: RecipeDraft?,
+    existingRecipes: List<Recipe>,
+    coverImagePath: String?,
+    onPickCoverPhoto: () -> Unit,
+    onAutoSaveDraft: (RecipeDraft) -> Unit,
+    onSaveDraftToLibrary: (RecipeDraft) -> Unit,
+    hasApiKey: Boolean = true,
+    onOpenSettings: () -> Unit = {},
+    onGenerateFromPlainText: (suspend (plainText: String) -> Result<RecipeDraft>)? = null,
+    onOpenAiMenu: () -> Unit = {},
+    onBack: () -> Unit,
+) {
+    val colors = ZbirkaTheme.colors
+    val typography = ZbirkaTheme.typography
+    val spacing = ZbirkaTheme.spacing
+    val sizes = ZbirkaTheme.sizes
+    val shapes = ZbirkaTheme.shapes
+    val scope = rememberCoroutineScope()
+
+    val draftId = remember(initialDraft?.id) { initialDraft?.id ?: DraftId(UUID.randomUUID().toString()) }
+    var title by remember(draftId) { mutableStateOf(initialDraft?.title.orEmpty()) }
+    var description by remember(draftId) { mutableStateOf(initialDraft?.description.orEmpty()) }
+    var prepMinutesText by remember(draftId) { mutableStateOf(initialDraft?.prepTimeMinutes?.toString().orEmpty()) }
+    var cookMinutesText by remember(draftId) { mutableStateOf(initialDraft?.cookTimeMinutes?.toString().orEmpty()) }
+    var servings by remember(draftId) { mutableIntStateOf(initialDraft?.servings ?: 2) }
+    var servingsEdited by remember(draftId) { mutableStateOf(initialDraft?.servings != null) }
+    var difficulty by remember(draftId) { mutableStateOf(initialDraft?.difficulty ?: Difficulty.MEDIUM) }
+    var tagsText by remember(draftId) { mutableStateOf(initialDraft?.tags?.joinToString(", ") { it.name }.orEmpty()) }
+    var ingredients by remember(draftId) {
+        mutableStateOf(initialDraft?.ingredientGroups?.flatMap { it.ingredients }.orEmpty())
+    }
+    var steps by remember(draftId) { mutableStateOf(initialDraft?.steps.orEmpty()) }
+    var linkedRecipeIds by remember(draftId) { mutableStateOf(initialDraft?.linkedRecipeIds.orEmpty()) }
+    var plainRecipeText by remember(draftId) { mutableStateOf(initialDraft?.rawInputText.orEmpty()) }
+
+    var newIngredientRaw by remember { mutableStateOf("") }
+    var newStepText by remember { mutableStateOf("") }
+    var newStepTimerMin by remember { mutableStateOf("") }
+    var showManualStepEntry by remember { mutableStateOf(false) }
+    var linkedRecipesExpanded by remember(draftId) { mutableStateOf(false) }
+
+    var isGenerating by remember { mutableStateOf(false) }
+    var generateError by remember { mutableStateOf<String?>(null) }
+    var showMissingKeyPrompt by remember { mutableStateOf(false) }
+
+    val emptyPlainTextError = stringResource(R.string.editor_plain_text_empty_error)
+    val genericAiError = stringResource(R.string.ai_sparse_extraction_error)
+
+    fun buildCurrentDraft(includeDefaultServings: Boolean = true): RecipeDraft {
+        val parsedTags = tagsText.split(',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinctBy { UkrainianSearchNormalizer.normalize(it) }
+            .map { name ->
+                Tag(
+                    id = "tag_${UkrainianSearchNormalizer.normalize(name)}",
+                    name = name,
+                    normalizedName = UkrainianSearchNormalizer.normalize(name),
+                )
+            }
+        return RecipeDraft(
+            id = draftId,
+            title = title,
+            description = description,
+            difficulty = difficulty,
+            prepTimeMinutes = prepMinutesText.toIntOrNull(),
+            cookTimeMinutes = cookMinutesText.toIntOrNull(),
+            servings = if (includeDefaultServings || servingsEdited) servings else null,
+            coverImagePath = coverImagePath ?: initialDraft?.coverImagePath,
+            sourceType = initialDraft?.sourceType ?: SourceType.MANUAL,
+            sourceUrl = initialDraft?.sourceUrl,
+            rawInputText = plainRecipeText.trim().ifEmpty { null },
+            ingredientGroups = if (ingredients.isNotEmpty()) {
+                listOf(IngredientGroup(title = null, ingredients = ingredients))
+            } else {
+                emptyList()
+            },
+            steps = steps.mapIndexed { idx, s -> s.copy(order = idx + 1) },
+            tags = parsedTags,
+            linkedRecipeIds = linkedRecipeIds,
+            updatedAtEpochMs = System.currentTimeMillis(),
+        )
+    }
+
+    fun triggerPlainTextGeneration() {
+        val raw = plainRecipeText.trim()
+        if (raw.isEmpty()) {
+            generateError = emptyPlainTextError
+            return
+        }
+        if (!hasApiKey) {
+            showMissingKeyPrompt = true
+            generateError = null
+            return
+        }
+        val generator = onGenerateFromPlainText ?: return
+        if (isGenerating) return
+
+        showMissingKeyPrompt = false
+        generateError = null
+        isGenerating = true
+        scope.launch {
+            try {
+                val result = generator(raw)
+                result.onSuccess { generated ->
+                    val merged = ManualRecipeAiMerger.merge(
+                        current = buildCurrentDraft(includeDefaultServings = false),
+                        generated = generated,
+                    )
+                    title = merged.title
+                    description = merged.description
+                    prepMinutesText = merged.prepTimeMinutes?.toString().orEmpty()
+                    cookMinutesText = merged.cookTimeMinutes?.toString().orEmpty()
+                    merged.servings?.let {
+                        servings = it.coerceAtLeast(1)
+                        servingsEdited = true
+                    }
+                    difficulty = merged.difficulty
+                    tagsText = merged.tags.joinToString(", ") { it.name }
+                    ingredients = merged.ingredientGroups.flatMap { it.ingredients }
+                    steps = merged.steps
+                    generateError = null
+                }.onFailure { err ->
+                    generateError = err.message?.takeIf { it.isNotBlank() } ?: genericAiError
+                }
+            } finally {
+                isGenerating = false
+            }
+        }
+    }
+
+    val currentDraft = buildCurrentDraft()
+    val validation = remember(currentDraft) { DraftValidationPolicy.validate(currentDraft) }
+
+    // Automatic local draft autosave whenever meaningful fields change
+    LaunchedEffect(
+        title,
+        description,
+        prepMinutesText,
+        cookMinutesText,
+        servings,
+        difficulty,
+        tagsText,
+        ingredients,
+        steps,
+        linkedRecipeIds,
+        coverImagePath,
+        plainRecipeText,
+    ) {
+        if (validation.shouldAutoSave) {
+            onAutoSaveDraft(currentDraft)
+        }
+    }
+
+    BackHandler {
+        if (validation.shouldAutoSave) {
+            onAutoSaveDraft(buildCurrentDraft())
+        }
+        onBack()
+    }
+
+    ZbirkaScreenSurface {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = spacing.screenHorizontal)
+                    .padding(top = spacing.xs, bottom = spacing.bottomBarClearance),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(sizes.iconControl)
+                            .clip(shapes.iconControl)
+                            .background(colors.surface)
+                            .border(sizes.borderThin, colors.cardBorder, shapes.iconControl)
+                            .clickable {
+                                if (validation.shouldAutoSave) onAutoSaveDraft(buildCurrentDraft())
+                                onBack()
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.action_back),
+                            tint = colors.ink,
+                            modifier = Modifier.size(sizes.iconMd),
+                        )
+                    }
+
+                    Text(
+                        text = stringResource(R.string.create_recipe_title),
+                        style = typography.screenTitle,
+                        color = colors.ink,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier
+                            .weight(1f)
+                            .zbirkaMarquee(),
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .size(sizes.iconControl)
+                            .clip(shapes.iconControl)
+                            .background(colors.bannerBackground)
+                            .border(sizes.borderThin, colors.cardBorder, shapes.iconControl)
+                            .clickable(onClick = onOpenAiMenu),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = stringResource(R.string.action_ai_import),
+                            tint = colors.sparkleIcon,
+                            modifier = Modifier.size(sizes.iconMd),
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(spacing.md))
+
+                // Cover photo picker button
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(sizes.primaryActionHeight)
+                        .clip(shapes.button)
+                        .background(colors.surface)
+                        .border(sizes.borderThin, colors.outline, shapes.button)
+                        .clickable(onClick = onPickCoverPhoto)
+                        .padding(horizontal = spacing.md),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CameraAlt,
+                        contentDescription = null,
+                        tint = colors.accent,
+                        modifier = Modifier.size(sizes.iconMd),
+                    )
+                    Spacer(modifier = Modifier.width(spacing.sm))
+                    Text(
+                        text = stringResource(
+                            if (currentDraft.coverImagePath != null) R.string.editor_cover_change else R.string.editor_cover_pick,
+                        ),
+                        style = typography.bodyMedium,
+                        color = colors.ink,
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(spacing.md))
+
+                FieldHeading(stringResource(R.string.editor_field_title))
+                Spacer(modifier = Modifier.height(spacing.xs))
+                SimpleInputBox(value = title, onValueChange = { title = it }, placeholder = stringResource(R.string.editor_field_title))
+
+                Spacer(modifier = Modifier.height(spacing.sm))
+                FieldHeading(stringResource(R.string.editor_field_description))
+                Spacer(modifier = Modifier.height(spacing.xs))
+                SimpleInputBox(
+                    value = description,
+                    onValueChange = { description = it },
+                    placeholder = stringResource(R.string.editor_field_description),
+                    singleLine = false,
+                )
+
+                Spacer(modifier = Modifier.height(spacing.sm))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        FieldHeading(stringResource(R.string.editor_field_prep_min))
+                        Spacer(modifier = Modifier.height(spacing.xxs))
+                        SimpleInputBox(
+                            value = prepMinutesText,
+                            onValueChange = { prepMinutesText = it.filter(Char::isDigit) },
+                            placeholder = "15",
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        FieldHeading(stringResource(R.string.editor_field_cook_min))
+                        Spacer(modifier = Modifier.height(spacing.xxs))
+                        SimpleInputBox(
+                            value = cookMinutesText,
+                            onValueChange = { cookMinutesText = it.filter(Char::isDigit) },
+                            placeholder = "30",
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(spacing.sm))
+                // Difficulty selector pills
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                ) {
+                    Difficulty.entries.forEach { level ->
+                        val selected = difficulty == level
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(sizes.minTouchTarget)
+                                .clip(shapes.chip)
+                                .background(if (selected) colors.accent else colors.surface)
+                                .then(
+                                    if (selected) Modifier
+                                    else Modifier.border(sizes.borderThin, colors.cardBorder, shapes.chip),
+                                )
+                                .clickable { difficulty = level },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = difficultyLabel(level),
+                                style = typography.chip,
+                                color = if (selected) colors.onAccent else colors.ink,
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(spacing.sm))
+                FieldHeading(stringResource(R.string.editor_field_tags))
+                Spacer(modifier = Modifier.height(spacing.xs))
+                SimpleInputBox(value = tagsText, onValueChange = { tagsText = it }, placeholder = "Супи, Українська")
+
+                // Preparation (Steps + natural-text Gemini builder) section — placed above Ingredients
+                Spacer(modifier = Modifier.height(spacing.lg))
+                Text(
+                    text = stringResource(R.string.section_steps),
+                    style = typography.sectionHeading,
+                    color = colors.ink,
+                )
+                Spacer(modifier = Modifier.height(spacing.xs))
+
+                Column(
+                    modifier = Modifier.animateContentSize(
+                        animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                ) {
+                    steps.forEachIndexed { idx, step ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(shapes.button)
+                                .background(colors.surface)
+                                .padding(spacing.sm),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(sizes.stepBadge)
+                                    .clip(shapes.badge)
+                                    .background(colors.accent),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(text = (idx + 1).toString(), style = typography.stepBadge, color = colors.onAccent)
+                            }
+                            Spacer(modifier = Modifier.width(spacing.sm))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = step.instruction,
+                                    style = typography.body,
+                                    color = colors.ink,
+                                    maxLines = 4,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                val timerSec = step.timerSeconds
+                                if (timerSec != null && timerSec > 0) {
+                                    val timerMin = ((timerSec + 59) / 60).coerceAtLeast(1)
+                                    Spacer(modifier = Modifier.height(spacing.xxs))
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Timer,
+                                            contentDescription = null,
+                                            tint = colors.accent,
+                                            modifier = Modifier.size(sizes.iconSm),
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.meta_minutes, timerMin),
+                                            style = typography.caption,
+                                            color = colors.accent,
+                                        )
+                                    }
+                                }
+                            }
+                            if (idx > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(sizes.minTouchTarget)
+                                        .clickable {
+                                            val list = steps.toMutableList()
+                                            val moved = list.removeAt(idx)
+                                            list.add(idx - 1, moved)
+                                            steps = list
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(Icons.Rounded.ArrowUpward, null, tint = colors.inkMuted, modifier = Modifier.size(sizes.iconSm))
+                                }
+                            }
+                            if (idx < steps.lastIndex) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(sizes.minTouchTarget)
+                                        .clickable {
+                                            val list = steps.toMutableList()
+                                            val moved = list.removeAt(idx)
+                                            list.add(idx + 1, moved)
+                                            steps = list
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(Icons.Rounded.ArrowDownward, null, tint = colors.inkMuted, modifier = Modifier.size(sizes.iconSm))
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(sizes.minTouchTarget)
+                                    .clickable { steps = steps.filterIndexed { i, _ -> i != idx } },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Rounded.Close, null, tint = colors.inkMuted, modifier = Modifier.size(sizes.iconSm))
+                            }
+                        }
+                    }
+
+                    // Spacious plain-text natural recipe builder input
+                    SimpleInputBox(
+                        value = plainRecipeText,
+                        onValueChange = {
+                            plainRecipeText = it
+                            if (generateError != null) generateError = null
+                        },
+                        placeholder = stringResource(R.string.editor_plain_text_hint),
+                        singleLine = false,
+                        minHeight = sizes.chooserTileMinHeight,
+                        enabled = !isGenerating,
+                    )
+
+                    // Prominent Gemini sparkle action: Generate structured recipe from plain text
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(sizes.primaryActionHeight)
+                            .clip(shapes.buttonLarge)
+                            .background(if (isGenerating) colors.surfaceMuted else colors.accent)
+                            .clickable(enabled = !isGenerating) { triggerPlainTextGeneration() }
+                            .padding(horizontal = spacing.md),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (isGenerating) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(sizes.iconSm),
+                                strokeWidth = sizes.borderAccent,
+                                color = colors.accent,
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = colors.onAccent,
+                                modifier = Modifier.size(sizes.iconMd),
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(spacing.xs))
+                        Text(
+                            text = stringResource(
+                                if (isGenerating) R.string.editor_generating_recipe
+                                else R.string.editor_generate_recipe_button,
+                            ),
+                            style = typography.button,
+                            color = if (isGenerating) colors.ink else colors.onAccent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    if (!hasApiKey && showMissingKeyPrompt) {
+                        MissingApiKeyCard(
+                            onOpenSettings = onOpenSettings,
+                            onRetry = { triggerPlainTextGeneration() },
+                        )
+                    }
+
+                    val currentError = generateError
+                    if (currentError != null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(shapes.button)
+                                .background(colors.warningContainer)
+                                .padding(horizontal = spacing.md, vertical = spacing.sm),
+                        ) {
+                            Text(
+                                text = currentError,
+                                style = typography.caption,
+                                color = colors.onWarning,
+                            )
+                        }
+                    }
+
+                    // Optional expandable manual step & timer entry for fine-tuning
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shapes.button)
+                            .clickable { showManualStepEntry = !showManualStepEntry }
+                            .padding(horizontal = spacing.xs, vertical = spacing.xs),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.editor_add_manual_step_toggle),
+                            style = typography.caption,
+                            color = colors.inkMuted,
+                        )
+                        Icon(
+                            imageVector = if (showManualStepEntry) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = colors.inkMuted,
+                            modifier = Modifier.size(sizes.iconSm),
+                        )
+                    }
+
+                    AnimatedVisibility(
+                        visible = showManualStepEntry,
+                        enter = expandVertically(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)) +
+                            fadeIn(tween(ZbirkaMotion.MICRO_TRANSITION_MS)),
+                        exit = shrinkVertically(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)) +
+                            fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS)),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                            SimpleInputBox(
+                                value = newStepText,
+                                onValueChange = { newStepText = it },
+                                placeholder = stringResource(R.string.editor_add_step_hint),
+                                singleLine = false,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(modifier = Modifier.weight(1f)) {
+                                    SimpleInputBox(
+                                        value = newStepTimerMin,
+                                        onValueChange = { newStepTimerMin = it.filter(Char::isDigit) },
+                                        placeholder = stringResource(R.string.editor_step_timer_min),
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .height(sizes.searchBarHeight)
+                                        .clip(shapes.button)
+                                        .background(colors.accent)
+                                        .clickable {
+                                            if (newStepText.isNotBlank()) {
+                                                val sec = newStepTimerMin.toIntOrNull()?.takeIf { it > 0 }?.times(60)
+                                                steps = steps + Step(
+                                                    order = steps.size + 1,
+                                                    instruction = newStepText.trim(),
+                                                    timerSeconds = sec,
+                                                )
+                                                newStepText = ""
+                                                newStepTimerMin = ""
+                                            }
+                                        }
+                                        .padding(horizontal = spacing.md),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.editor_add_step),
+                                        style = typography.chip,
+                                        color = colors.onAccent,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Ingredients section — placed below Preparation
+                Spacer(modifier = Modifier.height(spacing.lg))
+                Text(
+                    text = stringResource(R.string.section_ingredients),
+                    style = typography.sectionHeading,
+                    color = colors.ink,
+                )
+                Spacer(modifier = Modifier.height(spacing.xs))
+
+                Column(
+                    modifier = Modifier.animateContentSize(
+                        animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                ) {
+                    ingredients.forEachIndexed { idx, ing ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(shapes.button)
+                                .background(colors.surface)
+                                .padding(horizontal = spacing.md, vertical = spacing.xs),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = ing.name,
+                                style = typography.body,
+                                color = colors.ink,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = formatIngredientQuantity(ing),
+                                style = typography.cardTitle,
+                                color = colors.ink,
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(sizes.minTouchTarget)
+                                    .clickable { ingredients = ingredients.filterIndexed { i, _ -> i != idx } },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = null,
+                                    tint = colors.inkMuted,
+                                    modifier = Modifier.size(sizes.iconSm),
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            SimpleInputBox(
+                                value = newIngredientRaw,
+                                onValueChange = { newIngredientRaw = it },
+                                placeholder = stringResource(R.string.editor_add_ingredient_hint),
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(sizes.searchBarHeight)
+                                .clip(shapes.button)
+                                .background(colors.accent)
+                                .clickable {
+                                    if (newIngredientRaw.isNotBlank()) {
+                                        val parsed = IngredientParser.parse(
+                                            newIngredientRaw,
+                                            id = "manual_ing_${UUID.randomUUID()}",
+                                        )
+                                        ingredients = ingredients + parsed
+                                        newIngredientRaw = ""
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = stringResource(R.string.editor_add_ingredient),
+                                tint = colors.onAccent,
+                                modifier = Modifier.size(sizes.iconMd),
+                            )
+                        }
+                    }
+                }
+
+                // Linked prep-recipes collapsible accordion (collapsed by default)
+                if (existingRecipes.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(spacing.lg))
+                    val accordionStateLabel = stringResource(
+                        if (linkedRecipesExpanded) R.string.accordion_state_expanded
+                        else R.string.accordion_state_collapsed,
+                    )
+                    val toggleContentDescription = stringResource(
+                        if (linkedRecipesExpanded) R.string.editor_linked_recipes_collapse
+                        else R.string.editor_linked_recipes_expand,
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = sizes.minTouchTarget)
+                            .clip(shapes.button)
+                            .background(colors.surface)
+                            .border(sizes.borderThin, colors.cardBorder, shapes.button)
+                            .semantics { stateDescription = accordionStateLabel }
+                            .clickable { linkedRecipesExpanded = !linkedRecipesExpanded }
+                            .padding(horizontal = spacing.md, vertical = spacing.sm),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.editor_linked_recipes),
+                                style = typography.sectionHeading,
+                                color = colors.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (linkedRecipeIds.isNotEmpty()) {
+                                Text(
+                                    text = "(${linkedRecipeIds.size})",
+                                    style = typography.caption,
+                                    color = colors.accent,
+                                )
+                            }
+                        }
+                        Icon(
+                            imageVector = if (linkedRecipesExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = toggleContentDescription,
+                            tint = colors.inkMuted,
+                            modifier = Modifier.size(sizes.iconMd),
+                        )
+                    }
+
+                    AnimatedVisibility(
+                        visible = linkedRecipesExpanded,
+                        enter = expandVertically(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)) +
+                            fadeIn(tween(ZbirkaMotion.MICRO_TRANSITION_MS)),
+                        exit = shrinkVertically(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)) +
+                            fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS)),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(top = spacing.xs),
+                            verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                        ) {
+                            existingRecipes.take(8).forEach { candidate ->
+                                val isLinked = candidate.id in linkedRecipeIds
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(shapes.button)
+                                        .background(if (isLinked) colors.accent else colors.surface)
+                                        .clickable {
+                                            linkedRecipeIds = if (isLinked) {
+                                                linkedRecipeIds - candidate.id
+                                            } else {
+                                                linkedRecipeIds + candidate.id
+                                            }
+                                        }
+                                        .padding(horizontal = spacing.md, vertical = spacing.sm),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = candidate.title,
+                                        style = typography.bodyMedium,
+                                        color = if (isLinked) colors.onAccent else colors.ink,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (isLinked) {
+                                        Icon(Icons.Rounded.Check, null, tint = colors.onAccent, modifier = Modifier.size(sizes.iconSm))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Sticky bottom Save to Zbirka bar
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(colors.background)
+                    .navigationBarsPadding()
+                    .padding(horizontal = spacing.screenHorizontal, vertical = spacing.sm),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(sizes.primaryActionHeight)
+                        .clip(shapes.buttonLarge)
+                        .background(if (validation.isValidToSave) colors.accent else colors.surfaceMuted)
+                        .clickable(enabled = validation.isValidToSave) {
+                            onSaveDraftToLibrary(currentDraft)
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.editor_save_to_zbirka),
+                        style = typography.button,
+                        color = if (validation.isValidToSave) colors.onAccent else colors.inkMuted,
+                    )
+                }
+            }
+
+            AiEdgeGlowOverlay(active = isGenerating)
+        }
+    }
+}
+
+@Composable
+private fun FieldHeading(text: String) {
+    Text(
+        text = text,
+        style = ZbirkaTheme.typography.overline,
+        color = ZbirkaTheme.colors.inkMuted,
+    )
+}
+
+@Composable
+private fun SimpleInputBox(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    singleLine: Boolean = true,
+    minHeight: Dp? = null,
+    enabled: Boolean = true,
+) {
+    val colors = ZbirkaTheme.colors
+    val typography = ZbirkaTheme.typography
+    val spacing = ZbirkaTheme.spacing
+    val sizes = ZbirkaTheme.sizes
+    val shapes = ZbirkaTheme.shapes
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (singleLine) Modifier.height(sizes.searchBarHeight)
+                else Modifier.heightIn(min = minHeight ?: sizes.menuNotesMinHeight),
+            )
+            .clip(shapes.button)
+            .background(colors.surface)
+            .padding(horizontal = spacing.md, vertical = spacing.sm),
+        contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart,
+    ) {
+        if (value.isEmpty()) {
+            Text(text = placeholder, style = typography.body, color = colors.inkMuted)
+        }
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            enabled = enabled,
+            singleLine = singleLine,
+            textStyle = typography.body.copy(color = colors.ink),
+            cursorBrush = SolidColor(colors.accent),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
