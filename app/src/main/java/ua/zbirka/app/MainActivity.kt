@@ -414,6 +414,7 @@ private fun ZbirkaAppRoot(
     var linkRestrictedFallbackUrl by remember { mutableStateOf<String?>(null) }
     var lastFailedInput by remember { mutableStateOf<(() -> Unit)?>(null) }
     var editorCoverImagePath by remember { mutableStateOf<String?>(null) }
+    var coverExplicitlyRemoved by remember { mutableStateOf(false) }
 
     fun clearPendingImportState() {
         isProcessingAi = false
@@ -988,7 +989,10 @@ private fun ZbirkaAppRoot(
     ) { uri ->
         if (uri != null) {
             container.mediaStorage.importAndProcessImage(sourceUri = uri, cropBox = null)
-                .onSuccess { path -> editorCoverImagePath = path }
+                .onSuccess { path ->
+                    editorCoverImagePath = path
+                    coverExplicitlyRemoved = false
+                }
         }
     }
 
@@ -1136,7 +1140,9 @@ private fun ZbirkaAppRoot(
             )
             if (result is CommitDraftResult.Saved) {
                 val savedRecipe = result.recipe
+                val suppressFallbackCover = coverExplicitlyRemoved
                 editorCoverImagePath = null
+                coverExplicitlyRemoved = false
                 clearPendingImportState()
                 savedConfirmationTitle = savedRecipe.title
                 AppEventLogger.log("RECIPE", "Saved '${savedRecipe.title}' to Zbirka")
@@ -1165,8 +1171,9 @@ private fun ZbirkaAppRoot(
                 }
                 backStack = backStack.popToHome().push(ZbirkaRoute.RecipeDetail(savedRecipe.id))
 
-                // If created without a cover photo and online, fetch & cache a dish photo by title
-                if (savedRecipe.coverImagePath == null &&
+                // If created without a cover photo and online (and user did not explicitly remove cover), fetch & cache a dish photo by title
+                if (!suppressFallbackCover &&
+                    savedRecipe.coverImagePath == null &&
                     savedRecipe.title.isNotBlank() &&
                     container.networkChecker.isOnline()
                 ) {
@@ -1792,6 +1799,10 @@ private fun ZbirkaAppRoot(
                                 existingRecipes = visibleLibraryRecipes,
                                 coverImagePath = editorCoverImagePath,
                                 onPickCoverPhoto = { coverPhotoPicker.launch("image/*") },
+                                onRemoveCoverPhoto = {
+                                    editorCoverImagePath = null
+                                    coverExplicitlyRemoved = true
+                                },
                                 onAutoSaveDraft = { draft ->
                                     scope.launch { container.manageDraftUseCase.autoSaveIfMeaningful(draft) }
                                 },
@@ -1861,7 +1872,10 @@ private fun ZbirkaAppRoot(
                                         }
                                     }
                                 },
-                                onBack = { backStack = backStack.pop() },
+                                onBack = {
+                                    coverExplicitlyRemoved = false
+                                    backStack = backStack.pop()
+                                },
                                 onGenerateTags = { draft ->
                                     val apiKey = container.secretStore.readGeminiApiKey()
                                     if (apiKey == null) {
@@ -1890,8 +1904,13 @@ private fun ZbirkaAppRoot(
                                 onPickGalleryCover = {
                                     runCatching { coverPhotoPicker.launch("image/*") }
                                 },
+                                onRemoveCover = {
+                                    editorCoverImagePath = null
+                                    coverExplicitlyRemoved = true
+                                },
                                 onCancel = {
                                     editorCoverImagePath = null
+                                    coverExplicitlyRemoved = false
                                     clearPendingImportState()
                                     backStack = backStack.popToHome()
                                 },
@@ -1906,7 +1925,10 @@ private fun ZbirkaAppRoot(
                                 settings = settings,
                                 recipeCount = visibleLibraryRecipes.size,
                                 hasApiKey = hasApiKey,
-                                onBack = { backStack = backStack.pop() },
+                                onBack = {
+                                    coverExplicitlyRemoved = false
+                                    backStack = backStack.pop()
+                                },
                                 onUpdateThemeMode = { mode ->
                                     AppEventLogger.log("SETTINGS", "Theme mode -> $mode")
                                     scope.launch { container.settingsRepository.updateSettings { it.copy(themeMode = mode) } }
@@ -1964,7 +1986,10 @@ private fun ZbirkaAppRoot(
                                 customListCount = customLists.size,
                                 hasApiKey = hasApiKey,
                                 isOnline = container.networkChecker.isOnline(),
-                                onBack = { backStack = backStack.pop() },
+                                onBack = {
+                                    coverExplicitlyRemoved = false
+                                    backStack = backStack.pop()
+                                },
                             )
                         }
 
@@ -2035,7 +2060,10 @@ private fun ZbirkaAppRoot(
                                         RecipeDetailScreen(
                                             recipe = pageRecipe,
                                             linkedRecipesResolved = recipesById,
-                                            onBack = { backStack = backStack.pop() },
+                                            onBack = {
+                                    coverExplicitlyRemoved = false
+                                    backStack = backStack.pop()
+                                },
                                             onToggleFavorite = {
                                                 scope.launch { container.recipeRepository.toggleFavorite(pageRecipe.id) }
                                             },
@@ -2172,7 +2200,7 @@ private fun ZbirkaAppRoot(
                                                 targetLanguageTag = activeLanguageTag,
                                                 history = history,
                                                 recipeContext = recipeContext,
-                                            )
+                                            ).map { it.text }
                                         }
                                     }
                                 },
@@ -2217,7 +2245,10 @@ private fun ZbirkaAppRoot(
                                 initialAiPlan = route.initialAiPlan,
                                 autoOpenAiFill = route.autoOpenAiFill,
                                 availableRecipes = allRecipes,
-                                onBack = { backStack = backStack.pop() },
+                                onBack = {
+                                    coverExplicitlyRemoved = false
+                                    backStack = backStack.pop()
+                                },
                                 onRequestDatePicker = { currentIso, onPicked ->
                                     runCatching {
                                         val initial = runCatching { LocalDate.parse(currentIso) }.getOrElse { LocalDate.now() }
@@ -2316,7 +2347,10 @@ private fun ZbirkaAppRoot(
                                     availableRecipes = allRecipes,
                                     recipesById = recipesById,
                                     shoppingItems = shoppingItems,
-                                    onBack = { backStack = backStack.pop() },
+                                    onBack = {
+                                    coverExplicitlyRemoved = false
+                                    backStack = backStack.pop()
+                                },
                                     onUpdateMenu = { updated ->
                                         scope.launch {
                                             container.menuRepository.upsertMenu(updated)
@@ -2369,7 +2403,10 @@ private fun ZbirkaAppRoot(
                             ShoppingListScreen(
                                 title = menu?.title.orEmpty(),
                                 items = shoppingItems,
-                                onBack = { backStack = backStack.pop() },
+                                onBack = {
+                                    coverExplicitlyRemoved = false
+                                    backStack = backStack.pop()
+                                },
                                 onToggleItemChecked = { itemId, isChecked ->
                                     scope.launch {
                                         container.shoppingRepository.toggleItemChecked(itemId, isChecked)
@@ -2433,7 +2470,10 @@ private fun ZbirkaAppRoot(
                             AiCookingChatScreen(
                                 hasApiKey = hasApiKey,
                                 onOpenSettings = { backStack = backStack.push(ZbirkaRoute.Settings) },
-                                onBack = { backStack = backStack.pop() },
+                                onBack = {
+                                    coverExplicitlyRemoved = false
+                                    backStack = backStack.pop()
+                                },
                                 onSaveMessageAsRecipe = { messageText ->
                                     runAiImport(
                                         input = AiImportInput.RawText(text = messageText),

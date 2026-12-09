@@ -50,6 +50,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDecoration
 import ua.zbirka.app.R
 import ua.zbirka.app.domain.model.MeasurementUnit
+import ua.zbirka.app.domain.policy.UnitTokenNormalizer
 import ua.zbirka.app.domain.model.ShoppingItem
 import ua.zbirka.app.domain.policy.MenuSchedulePolicy
 import ua.zbirka.app.ui.components.SwipeToDeleteRow
@@ -499,13 +500,17 @@ private fun formatShoppingItemQuantity(
     item: ShoppingItem,
     unitLabels: Map<MeasurementUnit, String>,
 ): String {
-    if (item.unit == MeasurementUnit.TO_TASTE) {
+    val (effectiveUnit, effectiveCustom) = UnitTokenNormalizer.resolveEffectiveUnit(
+        unit = item.unit,
+        customUnit = item.customUnit,
+    )
+    if (effectiveUnit == MeasurementUnit.TO_TASTE) {
         return unitLabels[MeasurementUnit.TO_TASTE].orEmpty()
     }
-    val unitText = when (item.unit) {
-        MeasurementUnit.CUSTOM -> item.customUnit.orEmpty()
+    val unitText = when (effectiveUnit) {
+        MeasurementUnit.CUSTOM -> effectiveCustom.orEmpty()
         null -> ""
-        else -> unitLabels[item.unit].orEmpty()
+        else -> unitLabels[effectiveUnit].orEmpty()
     }
     return listOf(item.formattedAmount, unitText).filter { it.isNotBlank() }.joinToString(" ")
 }

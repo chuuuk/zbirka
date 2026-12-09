@@ -351,7 +351,7 @@ fun MenusListScreen(
                         Text(
                             text = stringResource(R.string.action_undo),
                             style = typography.button,
-                            color = colors.accent,
+                            color = colors.snackbarAction,
                             modifier = Modifier
                                 .clip(shapes.chip)
                                 .clickable(onClick = onUndoDeleteMenu)

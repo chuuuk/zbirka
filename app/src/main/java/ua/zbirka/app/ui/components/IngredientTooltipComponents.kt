@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.window.Dialog
+import kotlin.random.Random
 import ua.zbirka.app.R
 import ua.zbirka.app.domain.model.IngredientExplanation
 import ua.zbirka.app.domain.policy.UncommonIngredientPolicy
@@ -215,6 +216,16 @@ fun HighlightedStepInstructionText(
 }
 
 /**
+ * Pure helper picking one warm loading phrase per ingredient tooltip request (JVM unit-testable).
+ */
+object IngredientTooltipPhrasePicker {
+    fun pickPhrase(phrases: List<String>, random: Random = Random.Default): String {
+        if (phrases.isEmpty()) return ""
+        return phrases[random.nextInt(phrases.size)]
+    }
+}
+
+/**
  * Compact popup card displaying "What it is" and "Substitutes" for a tapped uncommon ingredient.
  */
 @Composable
@@ -230,6 +241,18 @@ fun IngredientTooltipDialog(
     val spacing = ZbirkaTheme.spacing
     val sizes = ZbirkaTheme.sizes
     val shapes = ZbirkaTheme.shapes
+
+    val loadingPhrases = listOf(
+        stringResource(R.string.ingredient_tooltip_loading_1),
+        stringResource(R.string.ingredient_tooltip_loading_2),
+        stringResource(R.string.ingredient_tooltip_loading_3),
+    )
+    val selectedLoadingPhraseIndex = remember(ingredientName, isLoading) {
+        if (isLoading) Random.Default.nextInt(loadingPhrases.size) else 0
+    }
+    val activeLoadingPhrase = loadingPhrases.getOrElse(selectedLoadingPhraseIndex) {
+        loadingPhrases.first()
+    }
 
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -298,7 +321,7 @@ fun IngredientTooltipDialog(
                         )
                         Spacer(modifier = Modifier.width(spacing.sm))
                         Text(
-                            text = stringResource(R.string.ingredient_tooltip_loading),
+                            text = activeLoadingPhrase,
                             style = typography.caption,
                             color = colors.inkMuted,
                         )

@@ -89,7 +89,8 @@ object ShoppingListMerger : DomainPolicy {
 
         for (contribution in contributions) {
             val scaledRecipe = PortionScaler.scaleRecipe(contribution.recipe, contribution.targetServings)
-            for (ingredient in scaledRecipe.allIngredients) {
+            for (rawIngredient in scaledRecipe.allIngredients) {
+                val ingredient = UnitTokenNormalizer.sanitizeIngredient(rawIngredient)
                 if (ingredient.name.isBlank()) continue
                 if (isHouseholdStapleToSkip(ingredient.normalizedName.ifBlank { ingredient.name })) continue
                 accumulateIngredient(buckets, ingredient, scaledRecipe.id)

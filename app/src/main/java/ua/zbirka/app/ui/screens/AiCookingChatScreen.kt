@@ -56,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
@@ -68,7 +69,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.random.Random
 import ua.zbirka.app.R
+import ua.zbirka.app.data.ai.CookingChatAnswer
 import ua.zbirka.app.data.ai.CookingChatTurn
+import ua.zbirka.app.domain.policy.CookingChatRecipePolicy
 import ua.zbirka.app.ui.components.MissingApiKeyCard
 import ua.zbirka.app.ui.components.StrawberryMascot
 import ua.zbirka.app.ui.components.StrawberryMascotMood
@@ -83,6 +86,7 @@ data class ChatMessage(
     val isUser: Boolean,
     val isError: Boolean = false,
     val retryQuestion: String? = null,
+    val canSaveAsRecipe: Boolean = false,
 )
 
 /**
@@ -166,7 +170,7 @@ fun AiCookingChatScreen(
     onOpenSettings: () -> Unit = {},
     onBack: () -> Unit,
     onSaveMessageAsRecipe: ((String) -> Unit)? = null,
-    onAskQuestion: suspend (question: String, history: List<CookingChatTurn>) -> Result<String>,
+    onAskQuestion: suspend (question: String, history: List<CookingChatTurn>) -> Result<CookingChatAnswer>,
 ) {
     val colors = ZbirkaTheme.colors
     val typography = ZbirkaTheme.typography
@@ -234,7 +238,15 @@ fun AiCookingChatScreen(
             val result = onAskQuestion(clean, priorHistory)
             isThinking = false
             result.onSuccess { answer ->
-                messages = messages + ChatMessage(text = answer, isUser = false)
+                val canSave = CookingChatRecipePolicy.shouldShowSaveAction(
+                    text = answer.text,
+                    modelIsRecipe = answer.isRecipe,
+                )
+                messages = messages + ChatMessage(
+                    text = answer.text,
+                    isUser = false,
+                    canSaveAsRecipe = canSave,
+                )
                 promptPage += 1
             }.onFailure { err ->
                 messages = messages + ChatMessage(
@@ -327,127 +339,149 @@ fun AiCookingChatScreen(
                     }
                 }
 
-                // Scrollable upper content (weight 1f absorbs IME height cleanly without squashing the input bar)
-                LazyColumn(
-                    state = listState,
+                // Scrollable upper content with soft top gradient fade beneath the header/mascot
+                Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
-                    contentPadding = PaddingValues(
-                        horizontal = spacing.screenHorizontal,
-                        vertical = spacing.sm,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(spacing.sm),
                 ) {
-                    if (isEmpty) {
-                        item(key = "welcome_card") {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(shapes.card)
-                                    .background(colors.bannerBackground)
-                                    .border(sizes.borderThin, colors.cardBorder, shapes.card)
-                                    .padding(spacing.lg),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(spacing.sm),
-                            ) {
-                                StrawberryMascot(
-                                    mood = StrawberryMascotMood.WELCOME,
-                                    size = sizes.mascotLg,
-                                    useThemeAccent = true,
-                                )
-                                Text(
-                                    text = stringResource(R.string.ai_chat_welcome_v2),
-                                    style = typography.body,
-                                    color = colors.bannerText,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = spacing.screenHorizontal,
+                            end = spacing.screenHorizontal,
+                            top = sizes.chatTopScrollFadeHeight,
+                            bottom = spacing.sm,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                    ) {
+                        if (isEmpty) {
+                            item(key = "welcome_card") {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(shapes.card)
+                                        .background(colors.bannerBackground)
+                                        .border(sizes.borderThin, colors.cardBorder, shapes.card)
+                                        .padding(spacing.lg),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                                ) {
+                                    StrawberryMascot(
+                                        mood = StrawberryMascotMood.WELCOME,
+                                        size = sizes.mascotLg,
+                                        useThemeAccent = true,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.ai_chat_welcome_v2),
+                                        style = typography.body,
+                                        color = colors.bannerText,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
                             }
                         }
-                    }
 
-                    if (!hasApiKey) {
-                        item(key = "missing_api_key") {
-                            MissingApiKeyCard(onOpenSettings = onOpenSettings)
+                        if (!hasApiKey) {
+                            item(key = "missing_api_key") {
+                                MissingApiKeyCard(onOpenSettings = onOpenSettings)
+                            }
                         }
-                    }
 
-                    items(messages, key = { it.id }) { msg ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = if (msg.isUser) Arrangement.End else Arrangement.Start,
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth(0.88f)
-                                    .clip(shapes.card)
-                                    .background(
-                                        when {
-                                            msg.isUser -> colors.accent
-                                            msg.isError -> colors.warningContainer
-                                            else -> colors.surface
-                                        },
-                                    )
-                                    .padding(spacing.md),
-                                verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                        items(messages, key = { it.id }) { msg ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = if (msg.isUser) Arrangement.End else Arrangement.Start,
                             ) {
-                                Text(
-                                    text = msg.text,
-                                    style = typography.body,
-                                    color = when {
-                                        msg.isUser -> colors.onAccent
-                                        msg.isError -> colors.onWarning
-                                        else -> colors.ink
-                                    },
-                                    softWrap = true,
-                                )
-                                if (msg.isError && !msg.retryQuestion.isNullOrBlank()) {
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(shapes.chip)
-                                            .background(colors.accent)
-                                            .clickable(enabled = !isThinking) {
-                                                sendQuestion(msg.retryQuestion, isRetry = true)
-                                            }
-                                            .padding(horizontal = spacing.md, vertical = spacing.xs),
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.ai_chat_retry),
-                                            style = typography.chip,
-                                            color = colors.onAccent,
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.88f)
+                                        .clip(shapes.card)
+                                        .background(
+                                            when {
+                                                msg.isUser -> colors.accent
+                                                msg.isError -> colors.warningContainer
+                                                else -> colors.surface
+                                            },
                                         )
-                                    }
-                                } else if (!msg.isUser && !msg.isError && onSaveMessageAsRecipe != null && msg.text.length >= 24) {
-                                    Row(
-                                        modifier = Modifier
-                                            .padding(top = spacing.xxs)
-                                            .clip(shapes.chip)
-                                            .background(colors.bannerBackground)
-                                            .border(sizes.borderThin, colors.cardBorder, shapes.chip)
-                                            .clickable(enabled = !isThinking) {
-                                                onSaveMessageAsRecipe(msg.text)
-                                            }
-                                            .padding(horizontal = spacing.sm, vertical = spacing.xs),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.BookmarkAdd,
-                                            contentDescription = null,
-                                            tint = colors.accent,
-                                            modifier = Modifier.size(sizes.iconSm),
-                                        )
-                                        Text(
-                                            text = stringResource(R.string.ai_chat_save_recipe),
-                                            style = typography.caption,
-                                            color = colors.accent,
-                                        )
+                                        .padding(spacing.md),
+                                    verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                                ) {
+                                    Text(
+                                        text = msg.text,
+                                        style = typography.body,
+                                        color = when {
+                                            msg.isUser -> colors.onAccent
+                                            msg.isError -> colors.onWarning
+                                            else -> colors.ink
+                                        },
+                                        softWrap = true,
+                                    )
+                                    if (msg.isError && !msg.retryQuestion.isNullOrBlank()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(shapes.chip)
+                                                .background(colors.accent)
+                                                .clickable(enabled = !isThinking) {
+                                                    sendQuestion(msg.retryQuestion, isRetry = true)
+                                                }
+                                                .padding(horizontal = spacing.md, vertical = spacing.xs),
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.ai_chat_retry),
+                                                style = typography.chip,
+                                                color = colors.onAccent,
+                                            )
+                                        }
+                                    } else if (!msg.isUser && !msg.isError && msg.canSaveAsRecipe && onSaveMessageAsRecipe != null) {
+                                        Row(
+                                            modifier = Modifier
+                                                .padding(top = spacing.xxs)
+                                                .clip(shapes.chip)
+                                                .background(colors.bannerBackground)
+                                                .border(sizes.borderThin, colors.cardBorder, shapes.chip)
+                                                .clickable(enabled = !isThinking) {
+                                                    onSaveMessageAsRecipe(msg.text)
+                                                }
+                                                .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.BookmarkAdd,
+                                                contentDescription = null,
+                                                tint = colors.accent,
+                                                modifier = Modifier.size(sizes.iconSm),
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.ai_chat_save_recipe),
+                                                style = typography.caption,
+                                                color = colors.accent,
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
+
+                    // Smooth top scroll fade scrim so scrolled text dissolves gently beneath the header/mascot
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .height(sizes.chatTopScrollFadeHeight)
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        colors.background,
+                                        colors.background.copy(alpha = 0f),
+                                    ),
+                                ),
+                            ),
+                    )
                 }
 
                 // Dynamic rotating culinary suggestion chips

@@ -29,10 +29,12 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -82,6 +84,7 @@ fun ReviewGateScreen(
     candidateCoverPaths: List<String> = emptyList(),
     galleryOverrideCoverPath: String? = null,
     onPickGalleryCover: (() -> Unit)? = null,
+    onRemoveCover: (() -> Unit)? = null,
     onCancel: () -> Unit,
     onConfirmSave: (RecipeDraft) -> Unit,
 ) {
@@ -94,8 +97,13 @@ fun ReviewGateScreen(
 
     var title by remember(reviewDraft.draft.id) { mutableStateOf(reviewDraft.draft.title) }
     var description by remember(reviewDraft.draft.id) { mutableStateOf(reviewDraft.draft.description) }
-    var selectedCoverPath by remember(reviewDraft.draft.id, galleryOverrideCoverPath) {
+    var selectedCoverPath by remember(reviewDraft.draft.id) {
         mutableStateOf(galleryOverrideCoverPath ?: reviewDraft.draft.coverImagePath)
+    }
+    LaunchedEffect(galleryOverrideCoverPath) {
+        if (galleryOverrideCoverPath != null) {
+            selectedCoverPath = galleryOverrideCoverPath
+        }
     }
     var ingredients by remember(reviewDraft.draft.id) {
         mutableStateOf(reviewDraft.draft.ingredientGroups.flatMap { it.ingredients })
@@ -202,28 +210,60 @@ fun ReviewGateScreen(
                             style = typography.overline,
                             color = colors.inkMuted,
                         )
-                        if (onPickGalleryCover != null) {
-                            Row(
-                                modifier = Modifier
-                                    .clip(shapes.chip)
-                                    .background(colors.surface)
-                                    .border(sizes.borderThin, colors.cardBorder, shapes.chip)
-                                    .clickable(onClick = onPickGalleryCover)
-                                    .padding(horizontal = spacing.sm, vertical = spacing.xxs),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CameraAlt,
-                                    contentDescription = null,
-                                    tint = colors.accent,
-                                    modifier = Modifier.size(sizes.iconSm),
-                                )
-                                Text(
-                                    text = stringResource(R.string.review_cover_pick_gallery),
-                                    style = typography.caption,
-                                    color = colors.ink,
-                                )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (selectedCoverPath != null) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(shapes.chip)
+                                        .background(colors.surfaceMuted)
+                                        .border(sizes.borderThin, colors.cardBorder, shapes.chip)
+                                        .clickable {
+                                            selectedCoverPath = null
+                                            onRemoveCover?.invoke()
+                                        }
+                                        .padding(horizontal = spacing.sm, vertical = spacing.xxs),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = null,
+                                        tint = colors.inkMuted,
+                                        modifier = Modifier.size(sizes.iconSm),
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.editor_cover_remove),
+                                        style = typography.caption,
+                                        color = colors.inkMuted,
+                                    )
+                                }
+                            }
+                            if (onPickGalleryCover != null) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(shapes.chip)
+                                        .background(colors.surface)
+                                        .border(sizes.borderThin, colors.cardBorder, shapes.chip)
+                                        .clickable(onClick = onPickGalleryCover)
+                                        .padding(horizontal = spacing.sm, vertical = spacing.xxs),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CameraAlt,
+                                        contentDescription = null,
+                                        tint = colors.accent,
+                                        modifier = Modifier.size(sizes.iconSm),
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.review_cover_pick_gallery),
+                                        style = typography.caption,
+                                        color = colors.ink,
+                                    )
+                                }
                             }
                         }
                     }

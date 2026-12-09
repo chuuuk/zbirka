@@ -73,13 +73,14 @@ object RecipeTextFormatter {
         customUnit: String?,
         unitLabels: Map<MeasurementUnit, String>,
     ): String {
-        if (unit == MeasurementUnit.TO_TASTE) {
+        val (effectiveUnit, effectiveCustom) = UnitTokenNormalizer.resolveEffectiveUnit(unit, customUnit)
+        if (effectiveUnit == MeasurementUnit.TO_TASTE) {
             return unitLabels[MeasurementUnit.TO_TASTE].orEmpty()
         }
-        val unitText = when (unit) {
-            null -> customUnit?.trim().orEmpty()
-            MeasurementUnit.CUSTOM -> customUnit?.trim().orEmpty()
-            else -> unitLabels[unit].orEmpty()
+        val unitText = when (effectiveUnit) {
+            null -> effectiveCustom.orEmpty()
+            MeasurementUnit.CUSTOM -> effectiveCustom.orEmpty()
+            else -> unitLabels[effectiveUnit].orEmpty()
         }
         if (amount == null) return unitText
         val amountText = if (amount % 1.0 == 0.0) {

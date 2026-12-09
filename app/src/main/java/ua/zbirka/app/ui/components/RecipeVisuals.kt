@@ -26,6 +26,7 @@ import ua.zbirka.app.domain.model.Ingredient
 import ua.zbirka.app.domain.model.MeasurementUnit
 import ua.zbirka.app.domain.model.Recipe
 import ua.zbirka.app.domain.policy.PortionScaler
+import ua.zbirka.app.domain.policy.UnitTokenNormalizer
 import ua.zbirka.app.ui.theme.ZbirkaTheme
 import java.io.File
 import kotlin.math.abs
@@ -85,15 +86,19 @@ fun RecipeCoverArtwork(
 
 @Composable
 fun formatIngredientQuantity(ingredient: Ingredient): String {
-    if (ingredient.unit == MeasurementUnit.TO_TASTE) {
+    val (effectiveUnit, effectiveCustom) = UnitTokenNormalizer.resolveEffectiveUnit(
+        unit = ingredient.unit,
+        customUnit = ingredient.customUnit,
+    )
+    if (effectiveUnit == MeasurementUnit.TO_TASTE) {
         return stringResource(R.string.unit_to_taste)
     }
     val amountText = PortionScaler.formatAmount(
         amount = ingredient.amount,
         amountMax = ingredient.amountMax,
-        unit = ingredient.unit,
+        unit = effectiveUnit,
     )
-    val unitText = when (ingredient.unit) {
+    val unitText = when (effectiveUnit) {
         MeasurementUnit.G -> stringResource(R.string.unit_g)
         MeasurementUnit.KG -> stringResource(R.string.unit_kg)
         MeasurementUnit.ML -> stringResource(R.string.unit_ml)
@@ -104,7 +109,7 @@ fun formatIngredientQuantity(ingredient: Ingredient): String {
         MeasurementUnit.PCS -> stringResource(R.string.unit_pcs)
         MeasurementUnit.PINCH -> stringResource(R.string.unit_pinch)
         MeasurementUnit.TO_TASTE -> stringResource(R.string.unit_to_taste)
-        MeasurementUnit.CUSTOM -> ingredient.customUnit.orEmpty()
+        MeasurementUnit.CUSTOM -> effectiveCustom.orEmpty()
         null -> ""
     }
     return listOf(amountText, unitText).filter { it.isNotBlank() }.joinToString(" ")

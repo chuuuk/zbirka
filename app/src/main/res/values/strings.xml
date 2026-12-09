@@ -162,6 +162,7 @@
     <!-- Manual Recipe Editor -->
     <string name="editor_cover_pick">Choose cover photo</string>
     <string name="editor_cover_change">Change cover photo</string>
+    <string name="editor_cover_remove">Remove cover</string>
     <string name="editor_field_title">Recipe title</string>
     <string name="editor_field_description">Description</string>
     <string name="editor_field_prep_min">Prep (min)</string>
@@ -515,7 +516,10 @@
     <string name="cook_ai_prompt_6">Any quick chef tip for this step?</string>
     <string name="ingredient_tooltip_what_title">What it is</string>
     <string name="ingredient_tooltip_substitutes_title">Substitutes</string>
-    <string name="ingredient_tooltip_loading">Looking up ingredient details…</string>
+    <string name="ingredient_tooltip_loading">Looking up what ingredient this is…</string>
+    <string name="ingredient_tooltip_loading_1">Looking up what ingredient this is…</string>
+    <string name="ingredient_tooltip_loading_2">I’ll tell you what this is in a moment…</string>
+    <string name="ingredient_tooltip_loading_3">Checking what kind of product this is…</string>
     <string name="ingredient_tooltip_offline_fallback">Connect to the internet or add a Gemini key in Settings to load detailed flavor &amp; substitute tips for this ingredient.</string>
     <string name="changelog_1_1_6_title">1.1.6 — Chat Keyboard Fix, Ingredient Tooltips &amp; Recipe Swiping</string>
     <string name="changelog_1_1_6_body">• Fixed Culinary Chat input bar height when the keyboard opens.\n• Added per-query thinking words with smooth cyclic dot animation (without jitter).\n• Renamed the URL import confirmation button to Create.\n• Moved Ask AI with the accent strawberry mascot to the Cook Mode top bar, fixed timer button text clipping, and smoothly hid the AI button while the mini-chat is open.\n• Added interactive dashed tooltips (What it is &amp; Substitutes) for uncommon ingredients with local caching on Recipe and Cook Mode screens.\n• Added horizontal swipe navigation between recipes on the Recipe Detail screen.</string>
@@ -557,6 +561,8 @@
     <string name="recipe_already_at_home_hint">Checked items are already at home and skipped from shopping list</string>
     <string name="shopping_section_to_buy">To buy</string>
     <string name="shopping_section_at_home">Already at home / Bought</string>
+    <string name="changelog_1_1_9_title">1.1.9 — Smarter Chat Save, Smooth Scroll Fade, Unit Fix &amp; UI Polish</string>
+    <string name="changelog_1_1_9_body">• Show Save to Zbirka on Culinary Chat replies only for genuine recipes with ingredients and steps (hiding it on general cooking advice and Q&amp;A).\n• Added a soft top scroll fade beneath the header and mascot in Culinary Chat.\n• Fixed raw to_taste tokens so ingredients always display localized \"to taste\" / \"за смаком\" across recipes, editors, and shopping lists.\n• Added a Remove cover action when creating or editing recipes.\n• Added randomized warm loading phrases during ingredient tooltip lookups.\n• Aligned the Undo action color on deletion snackbars with the active app theme.</string>
     <string name="changelog_1_1_8_title">1.1.8 — Varied Statuses, Organic Copy, Chat Save &amp; Cook Mode Upgrades</string>
     <string name="changelog_1_1_8_body">• Added varied localized status messages during photo, video, and file imports.\n• Refreshed text/link import copy (Paste text or link, Add a recipe, Format) and removed redundant AI labels across UI.\n• Ensured automatic daily Recipe of the Day refresh on local date change.\n• Added one-tap Save to Zbirka on Culinary Chat assistant replies.\n• Added live portion scaling, quick ingredient substitutions, and multiple named timers (+ Timer) inside Cook Mode.\n• Added clean plain-text recipe sharing.\n• Added Already-at-Home ingredient exclusion for shopping lists and persisted view mode, sort order, and active filters across restarts.</string>
 </resources>

@@ -16,30 +16,37 @@ enum class ZbirkaThemeMode {
 enum class ZbirkaAccent(
     val color: Color,
     val onColor: Color,
+    val onInverseColor: Color,
 ) {
     Persimmon(
         color = Color(0xFFD13B15),
         onColor = Color(0xFFFFFFFF),
+        onInverseColor = Color(0xFFFFA085),
     ),
     Blue(
         color = Color(0xFF3358FF),
         onColor = Color(0xFFFFFFFF),
+        onInverseColor = Color(0xFF9EB0FF),
     ),
     Lime(
         color = Color(0xFFD8F36A),
         onColor = Color(0xFF181A17),
+        onInverseColor = Color(0xFFD8F36A),
     ),
     Lavender(
         color = Color(0xFF6A4FCB),
         onColor = Color(0xFFFFFFFF),
+        onInverseColor = Color(0xFFD4C9F3),
     ),
     Mint(
         color = Color(0xFF277A4E),
         onColor = Color(0xFFFFFFFF),
+        onInverseColor = Color(0xFF9FE3BC),
     ),
     Lemon(
         color = Color(0xFFF5D547),
         onColor = Color(0xFF181A17),
+        onInverseColor = Color(0xFFF5D547),
     ),
 }
 
@@ -86,6 +93,7 @@ data class ZbirkaColors(
     val onWarning: Color,
     val accent: Color,
     val onAccent: Color,
+    val snackbarAction: Color,
     val accentOption: ZbirkaAccent,
     val scrim: Color,
     val favorite: Color,
@@ -164,6 +172,7 @@ object ZbirkaPalette {
     val BurgundyBannerText = Color(0xFFFFFFFF)
     val BurgundyTile1 = Color(0xFFEBC5CF)
     val BurgundyTile2 = Color(0xFFE7D3C5)
+    val BurgundySnackbarAction = Color(0xFFF2B8C6)
 
     // 5. Dark theme
     val DarkBackground = Color(0xFF16181D)
@@ -302,6 +311,7 @@ fun zbirkaThemeColors(
             onWarning = ZbirkaPalette.NeutralDarkCard,
             accent = accentOverride?.color ?: ZbirkaPalette.LavenderAccent,
             onAccent = accentOverride?.onColor ?: ZbirkaPalette.LavenderOnAccent,
+            snackbarAction = accentOverride?.onInverseColor ?: ZbirkaPalette.LavenderTile1,
             accentOption = accentOverride ?: ZbirkaAccent.Lavender,
             scrim = ZbirkaPalette.ScrimLight,
             favorite = ZbirkaPalette.FavoriteCoral,
@@ -336,6 +346,7 @@ fun zbirkaThemeColors(
             onWarning = ZbirkaPalette.NeutralDarkCard,
             accent = accentOverride?.color ?: ZbirkaPalette.MintAccent,
             onAccent = accentOverride?.onColor ?: ZbirkaPalette.MintOnAccent,
+            snackbarAction = accentOverride?.onInverseColor ?: ZbirkaAccent.Mint.onInverseColor,
             accentOption = accentOverride ?: ZbirkaAccent.Mint,
             scrim = ZbirkaPalette.ScrimLight,
             favorite = ZbirkaPalette.FavoriteCoral,
@@ -370,6 +381,7 @@ fun zbirkaThemeColors(
             onWarning = ZbirkaPalette.NeutralDarkCard,
             accent = accentOverride?.color ?: ZbirkaPalette.BurgundyAccent,
             onAccent = accentOverride?.onColor ?: ZbirkaPalette.BurgundyOnAccent,
+            snackbarAction = accentOverride?.onInverseColor ?: ZbirkaPalette.BurgundySnackbarAction,
             accentOption = accentOverride ?: ZbirkaAccent.Persimmon,
             scrim = ZbirkaPalette.ScrimLight,
             favorite = ZbirkaPalette.FavoriteCoral,
@@ -405,6 +417,7 @@ fun zbirkaThemeColors(
             onWarning = ZbirkaPalette.NeutralDarkCard,
             accent = accentOverride?.color ?: ZbirkaPalette.OledAccent,
             onAccent = accentOverride?.onColor ?: ZbirkaPalette.OledOnAccent,
+            snackbarAction = accentOverride?.onInverseColor ?: ZbirkaPalette.OledAccent,
             accentOption = accentOverride ?: ZbirkaAccent.Blue,
             scrim = ZbirkaPalette.ScrimDark,
             favorite = ZbirkaPalette.FavoriteCoral,
@@ -443,6 +456,7 @@ fun zbirkaLightColors(accent: ZbirkaAccent? = null): ZbirkaColors = ZbirkaColors
     onWarning = ZbirkaPalette.NeutralDarkCard,
     accent = accent?.color ?: ZbirkaPalette.LightAccent,
     onAccent = accent?.onColor ?: ZbirkaPalette.LightOnAccent,
+    snackbarAction = accent?.onInverseColor ?: ZbirkaAccent.Blue.onInverseColor,
     accentOption = accent ?: ZbirkaAccent.Blue,
     scrim = ZbirkaPalette.ScrimLight,
     favorite = ZbirkaPalette.FavoriteCoral,
@@ -478,6 +492,7 @@ fun zbirkaDarkColors(accent: ZbirkaAccent? = null): ZbirkaColors = ZbirkaColors(
     onWarning = ZbirkaPalette.NeutralDarkCard,
     accent = accent?.color ?: ZbirkaPalette.DarkAccent,
     onAccent = accent?.onColor ?: ZbirkaPalette.DarkOnAccent,
+    snackbarAction = accent?.onInverseColor ?: ZbirkaPalette.DarkAccent,
     accentOption = accent ?: ZbirkaAccent.Blue,
     scrim = ZbirkaPalette.ScrimDark,
     favorite = ZbirkaPalette.FavoriteCoral,

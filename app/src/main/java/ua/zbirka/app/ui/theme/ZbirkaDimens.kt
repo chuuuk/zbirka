@@ -71,6 +71,7 @@ data class ZbirkaSizes(
     val sheetHandleHeight: Dp = 4.dp,
     val progressBarHeight: Dp = 6.dp,
     val scrollEdgeFadeHeight: Dp = 20.dp,
+    val chatTopScrollFadeHeight: Dp = 28.dp,
     val dashedBorderDashLength: Dp = 8.dp,
     val dashedBorderGapLength: Dp = 6.dp,
     val aboutMascotSize: Dp = 56.dp,

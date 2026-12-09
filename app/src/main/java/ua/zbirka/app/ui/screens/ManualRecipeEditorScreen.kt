@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Timer
@@ -180,6 +181,7 @@ fun ManualRecipeEditorScreen(
     existingRecipes: List<Recipe>,
     coverImagePath: String?,
     onPickCoverPhoto: () -> Unit,
+    onRemoveCoverPhoto: () -> Unit = {},
     onAutoSaveDraft: (RecipeDraft) -> Unit,
     onSaveDraftToLibrary: (RecipeDraft) -> Unit,
     hasApiKey: Boolean = true,
@@ -211,6 +213,14 @@ fun ManualRecipeEditorScreen(
     var steps by remember(draftId) { mutableStateOf(initialDraft?.steps.orEmpty()) }
     var linkedRecipeIds by remember(draftId) { mutableStateOf(initialDraft?.linkedRecipeIds.orEmpty()) }
     var plainRecipeText by remember(draftId) { mutableStateOf(initialDraft?.rawInputText.orEmpty()) }
+    var activeCoverImagePath by remember(draftId) {
+        mutableStateOf(coverImagePath ?: initialDraft?.coverImagePath)
+    }
+    LaunchedEffect(coverImagePath) {
+        if (coverImagePath != null) {
+            activeCoverImagePath = coverImagePath
+        }
+    }
 
     var newIngredientRaw by remember { mutableStateOf("") }
     var newStepText by remember { mutableStateOf("") }
@@ -247,7 +257,7 @@ fun ManualRecipeEditorScreen(
             prepTimeMinutes = prepMinutesText.toIntOrNull(),
             cookTimeMinutes = cookMinutesText.toIntOrNull(),
             servings = if (includeDefaultServings || servingsEdited) servings else null,
-            coverImagePath = coverImagePath ?: initialDraft?.coverImagePath,
+            coverImagePath = activeCoverImagePath,
             sourceType = initialDraft?.sourceType ?: SourceType.MANUAL,
             sourceUrl = initialDraft?.sourceUrl,
             rawInputText = plainRecipeText.trim().ifEmpty { null },
@@ -325,7 +335,7 @@ fun ManualRecipeEditorScreen(
         ingredients,
         steps,
         linkedRecipeIds,
-        coverImagePath,
+        activeCoverImagePath,
         plainRecipeText,
     ) {
         if (validation.shouldAutoSave) {
@@ -404,32 +414,67 @@ fun ManualRecipeEditorScreen(
 
                 Spacer(modifier = Modifier.height(spacing.md))
 
-                // Cover photo picker button
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(sizes.primaryActionHeight)
-                        .clip(shapes.button)
-                        .background(colors.surface)
-                        .border(sizes.borderThin, colors.outline, shapes.button)
-                        .clickable(onClick = onPickCoverPhoto)
-                        .padding(horizontal = spacing.md),
-                    verticalAlignment = Alignment.CenterVertically,
+                // Cover photo picker & optional removal action
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(spacing.xs),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.CameraAlt,
-                        contentDescription = null,
-                        tint = colors.accent,
-                        modifier = Modifier.size(sizes.iconMd),
-                    )
-                    Spacer(modifier = Modifier.width(spacing.sm))
-                    Text(
-                        text = stringResource(
-                            if (currentDraft.coverImagePath != null) R.string.editor_cover_change else R.string.editor_cover_pick,
-                        ),
-                        style = typography.bodyMedium,
-                        color = colors.ink,
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(sizes.primaryActionHeight)
+                            .clip(shapes.button)
+                            .background(colors.surface)
+                            .border(sizes.borderThin, colors.outline, shapes.button)
+                            .clickable(onClick = onPickCoverPhoto)
+                            .padding(horizontal = spacing.md),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CameraAlt,
+                            contentDescription = null,
+                            tint = colors.accent,
+                            modifier = Modifier.size(sizes.iconMd),
+                        )
+                        Spacer(modifier = Modifier.width(spacing.sm))
+                        Text(
+                            text = stringResource(
+                                if (activeCoverImagePath != null) R.string.editor_cover_change else R.string.editor_cover_pick,
+                            ),
+                            style = typography.bodyMedium,
+                            color = colors.ink,
+                        )
+                    }
+
+                    if (activeCoverImagePath != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = sizes.minTouchTarget)
+                                .clip(shapes.button)
+                                .background(colors.surfaceMuted)
+                                .border(sizes.borderThin, colors.outline, shapes.button)
+                                .clickable {
+                                    activeCoverImagePath = null
+                                    onRemoveCoverPhoto()
+                                }
+                                .padding(horizontal = spacing.md, vertical = spacing.xs),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = null,
+                                tint = colors.inkMuted,
+                                modifier = Modifier.size(sizes.iconMd),
+                            )
+                            Spacer(modifier = Modifier.width(spacing.sm))
+                            Text(
+                                text = stringResource(R.string.editor_cover_remove),
+                                style = typography.bodyMedium,
+                                color = colors.inkMuted,
+                            )
+                        }
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(spacing.md))

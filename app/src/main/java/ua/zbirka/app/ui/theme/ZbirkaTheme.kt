@@ -50,6 +50,7 @@ fun ZbirkaTheme(
     val animOutline by animateColorAsState(targetColors.outline, themeColorSpec, label = "theme_outline")
     val animAccent by animateColorAsState(targetColors.accent, themeColorSpec, label = "theme_accent")
     val animOnAccent by animateColorAsState(targetColors.onAccent, themeColorSpec, label = "theme_on_accent")
+    val animSnackbarAction by animateColorAsState(targetColors.snackbarAction, themeColorSpec, label = "theme_snackbar_action")
 
     val colors = targetColors.copy(
         background = animBackground,
@@ -64,6 +65,7 @@ fun ZbirkaTheme(
         outline = animOutline,
         accent = animAccent,
         onAccent = animOnAccent,
+        snackbarAction = animSnackbarAction,
     )
     val useDarkTheme = colors.isDark
 
@@ -88,6 +90,9 @@ fun ZbirkaTheme(
             onSurface = colors.ink,
             surfaceVariant = colors.surfaceMuted,
             onSurfaceVariant = colors.inkMuted,
+            inverseSurface = colors.surfaceInverse,
+            inverseOnSurface = colors.inkOnInverse,
+            inversePrimary = colors.snackbarAction,
             outline = colors.outline,
         )
     } else {
@@ -104,6 +109,9 @@ fun ZbirkaTheme(
             onSurface = colors.ink,
             surfaceVariant = colors.surfaceMuted,
             onSurfaceVariant = colors.inkMuted,
+            inverseSurface = colors.surfaceInverse,
+            inverseOnSurface = colors.inkOnInverse,
+            inversePrimary = colors.snackbarAction,
             outline = colors.outline,
         )
     }

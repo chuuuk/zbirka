@@ -20,6 +20,7 @@ import ua.zbirka.app.domain.model.Step
 import ua.zbirka.app.domain.model.Tag
 import ua.zbirka.app.domain.policy.IngredientParser
 import ua.zbirka.app.domain.policy.UkrainianSearchNormalizer
+import ua.zbirka.app.domain.policy.UnitTokenNormalizer
 
 /**
  * Pure mapping layer between Room entities and domain models.
@@ -171,16 +172,18 @@ object ZbirkaMappers {
                     ingredients = groupWithItems.ingredients
                         .sortedBy { it.sortOrder }
                         .map { ing ->
-                            Ingredient(
-                                id = ing.id,
-                                name = ing.name,
-                                normalizedName = ing.normalizedName,
-                                amount = ing.amount,
-                                amountMax = ing.amountMax,
-                                unit = ing.unit?.let { runCatching { MeasurementUnit.valueOf(it) }.getOrNull() },
-                                customUnit = ing.customUnit,
-                                note = ing.note,
-                                originalRaw = ing.originalRaw,
+                            UnitTokenNormalizer.sanitizeIngredient(
+                                Ingredient(
+                                    id = ing.id,
+                                    name = ing.name,
+                                    normalizedName = ing.normalizedName,
+                                    amount = ing.amount,
+                                    amountMax = ing.amountMax,
+                                    unit = ing.unit?.let { runCatching { MeasurementUnit.valueOf(it) }.getOrNull() },
+                                    customUnit = ing.customUnit,
+                                    note = ing.note,
+                                    originalRaw = ing.originalRaw,
+                                ),
                             )
                         },
                 )
@@ -332,25 +335,30 @@ object ZbirkaMappers {
         sortOrder = sortOrder,
     )
 
-    fun toDomain(entity: ShoppingItemEntity): ShoppingItem = ShoppingItem(
-        id = entity.id,
-        scope = runCatching { ShoppingScope.valueOf(entity.scope) }.getOrDefault(ShoppingScope.MENU),
-        scopeId = entity.scopeId,
-        name = entity.name,
-        normalizedName = entity.normalizedName,
-        amount = entity.amount,
-        amountMax = entity.amountMax,
-        unit = entity.unit?.let { runCatching { MeasurementUnit.valueOf(it) }.getOrNull() },
-        customUnit = entity.customUnit,
-        formattedAmount = entity.formattedAmount,
-        note = entity.note,
-        sourceRecipeIds = entity.sourceRecipeIdsCsv
-            .split(',')
-            .filter { it.isNotBlank() }
-            .map { RecipeId(it) }
-            .toSet(),
-        isChecked = entity.isChecked,
-    )
+    fun toDomain(entity: ShoppingItemEntity): ShoppingItem {
+        val rawUnit = entity.unit?.let { runCatching { MeasurementUnit.valueOf(it) }.getOrNull() }
+        val (resolvedUnit, resolvedCustom) = UnitTokenNormalizer.resolveEffectiveUnit(rawUnit, entity.customUnit)
+        val isToTaste = resolvedUnit == MeasurementUnit.TO_TASTE
+        return ShoppingItem(
+            id = entity.id,
+            scope = runCatching { ShoppingScope.valueOf(entity.scope) }.getOrDefault(ShoppingScope.MENU),
+            scopeId = entity.scopeId,
+            name = entity.name,
+            normalizedName = entity.normalizedName,
+            amount = if (isToTaste) null else entity.amount,
+            amountMax = if (isToTaste) null else entity.amountMax,
+            unit = resolvedUnit,
+            customUnit = resolvedCustom,
+            formattedAmount = if (isToTaste) "" else entity.formattedAmount,
+            note = entity.note?.takeUnless { UnitTokenNormalizer.isToTasteToken(it) },
+            sourceRecipeIds = entity.sourceRecipeIdsCsv
+                .split(',')
+                .filter { it.isNotBlank() }
+                .map { RecipeId(it) }
+                .toSet(),
+            isChecked = entity.isChecked,
+        )
+    }
 
     fun toEntity(selection: DailyRecipeSelection): DailyRecipeSelectionEntity = DailyRecipeSelectionEntity(
         singletonId = DailyRecipeSelectionEntity.SINGLETON_ID,
