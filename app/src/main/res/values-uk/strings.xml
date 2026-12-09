@@ -288,6 +288,8 @@
     <string name="duplicate_action_open_existing">Відкрити наявний</string>
     <string name="duplicate_action_update_existing">Оновити наявний</string>
     <string name="duplicate_action_save_copy">Зберегти як копію</string>
+    <string name="changelog_1_1_5_title">Версія 1.1.5</string>
+    <string name="changelog_1_1_5_body">• Виправлено обрізання відповідей та таймаути в Кулінарному чаті: збільшено ліміт токенів, таймаути та додано кнопку повтору\n• Прибрано периметральне підсвічування в Кулінарному чаті — тепер у центрі уваги живий маскот-полуничка з динамічними фразами під час відповіді\n• Відцентровано привітальний банер Кулінарного чату, який ховається після перших повідомлень, залишаючи лише маскота\n• Додано контекстного «ШІ-помічника» («Спитати у ШІ») прямо всередині покрокового режиму готування з бейджем кроку та швидкими підказками</string>
     <string name="changelog_1_1_4_title">Версія 1.1.4</string>
     <string name="changelog_1_1_4_body">• Прибрано проміжний екран із 4 картками: тепер на головній працюють компактні анімовані поповер-меню для «+ Додати рецепт» і кнопки ШІ\n• Об’єднаний системний вибір «Фото або відео» та окреме вікно «Вставити текст (ШІ)»\n• Лаконічна однорядкова підказка «Вставте посилання на рецепт» у діалозі імпорту за посиланням\n• Виправлено перенесення довгих заголовків кроків у режимі готування\n• Більший маскот у банері активного таймера та живіші анімації полунички по всьому застосунку</string>
     <string name="changelog_1_1_3_title">Версія 1.1.3</string>
@@ -498,4 +500,21 @@
     <string name="paste_text_ai_modal_title">Вставити текст рецепта</string>
     <string name="paste_text_ai_modal_hint">Встав або напиши рецепт, інгредієнти чи нотатки…</string>
     <string name="paste_text_ai_modal_action">Сформувати з ШІ</string>
+    <string name="ai_chat_welcome_v2">Підкажу, скільки варити, як змінити кількість продуктів під потрібну кількість порцій, чим замінити інгредієнт і яку температуру обрати для випікання</string>
+    <string name="ai_chat_thinking_1">Думаю…</string>
+    <string name="ai_chat_thinking_2">Обмірковую…</string>
+    <string name="ai_chat_thinking_3">Шукаю…</string>
+    <string name="ai_chat_thinking_4">Уточнюю…</string>
+    <string name="ai_chat_retry">Повторити</string>
+    <string name="cook_ask_ai_button">Спитати у ШІ</string>
+    <string name="cook_ai_panel_title">ШІ-помічник</string>
+    <string name="cook_ai_step_badge">Крок %1$d</string>
+    <string name="cook_ai_more_questions">Інші питання</string>
+    <string name="cook_ai_input_placeholder">Запитай про цей крок або інгредієнти…</string>
+    <string name="cook_ai_prompt_1">Як зрозуміти, що цей етап уже готовий?</string>
+    <string name="cook_ai_prompt_2">Чим можна замінити інгредієнт у цьому кроці?</string>
+    <string name="cook_ai_prompt_3">Який вогонь або температуру краще обрати?</string>
+    <string name="cook_ai_prompt_4">Як виправити консистенцію, якщо щось пішло не так?</string>
+    <string name="cook_ai_prompt_5">Як не пересушити чи не переварити страву?</string>
+    <string name="cook_ai_prompt_6">Яка маленька хитрість покращить цей крок?</string>
 </resources>

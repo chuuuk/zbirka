@@ -278,6 +278,8 @@
     <string name="duplicate_action_open_existing">Open existing</string>
     <string name="duplicate_action_update_existing">Update existing</string>
     <string name="duplicate_action_save_copy">Save as copy</string>
+    <string name="changelog_1_1_5_title">Version 1.1.5</string>
+    <string name="changelog_1_1_5_body">• Fixed truncated responses and timeouts in Culinary Chat with higher output token limits, longer timeouts, and inline retry\n• Removed screen-edge glow in Culinary Chat so the animated strawberry mascot takes center stage with dynamic thinking phrases\n• Centered Culinary Chat welcome banner that smoothly collapses to the animated mascot once chatting begins\n• Added contextual “Ask AI” assistant right inside step-by-step Cooking Mode with step badges and dish-tailored quick questions</string>
     <string name="changelog_1_1_4_title">Version 1.1.4</string>
     <string name="changelog_1_1_4_body">• Replaced the intermediate 4-card screen with sleek left and right animated popover menus on Home (“+ Add recipe” and AI mascot)\n• Unified “Photo or video” system media picker and dedicated “Paste text (AI)” modal\n• Clean single-line “Paste recipe link” hint in the URL import modal\n• Fixed long step title wrapping in step-by-step Cooking Mode\n• Larger animated strawberry mascot in the active timer banner and livelier mascot motion app-wide</string>
     <string name="changelog_1_1_3_title">Version 1.1.3</string>
@@ -488,4 +490,21 @@
     <string name="paste_text_ai_modal_title">Paste recipe text</string>
     <string name="paste_text_ai_modal_hint">Paste or type a recipe, ingredients, or cooking notes…</string>
     <string name="paste_text_ai_modal_action">Create with AI</string>
+    <string name="ai_chat_welcome_v2">I can help with cooking times, scaling ingredients for your servings, ingredient substitutions, and choosing the right baking temperature</string>
+    <string name="ai_chat_thinking_1">Thinking…</string>
+    <string name="ai_chat_thinking_2">Considering…</string>
+    <string name="ai_chat_thinking_3">Checking…</string>
+    <string name="ai_chat_thinking_4">Refining…</string>
+    <string name="ai_chat_retry">Retry</string>
+    <string name="cook_ask_ai_button">Ask AI</string>
+    <string name="cook_ai_panel_title">AI Assistant</string>
+    <string name="cook_ai_step_badge">Step %1$d</string>
+    <string name="cook_ai_more_questions">More questions</string>
+    <string name="cook_ai_input_placeholder">Ask about this step or ingredients…</string>
+    <string name="cook_ai_prompt_1">How can I tell this step is done?</string>
+    <string name="cook_ai_prompt_2">What can I substitute an ingredient with?</string>
+    <string name="cook_ai_prompt_3">What heat level is best right now?</string>
+    <string name="cook_ai_prompt_4">Can I adjust the texture or thickness?</string>
+    <string name="cook_ai_prompt_5">How do I avoid overcooking here?</string>
+    <string name="cook_ai_prompt_6">Any quick chef tip for this step?</string>
 </resources>

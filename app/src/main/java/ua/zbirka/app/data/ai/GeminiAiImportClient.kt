@@ -682,13 +682,19 @@ class GeminiAiImportClient : AiImportClient {
         question: String,
         targetLanguageTag: String = "uk",
         history: List<CookingChatTurn> = emptyList(),
+        recipeContext: String? = null,
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val safeModel = AiModelConfig.sanitizeModelName(modelName)
             val isFollowUp = history.isNotEmpty()
-            AppEventLogger.log("CHAT", "Asking cooking chat via $safeModel ($targetLanguageTag, turns=${history.size + 1})")
+            AppEventLogger.log("CHAT", "Asking cooking chat via $safeModel ($targetLanguageTag, turns=${history.size + 1}, hasContext=${!recipeContext.isNullOrBlank()})")
 
-            val systemText = CookingChatFormatter.buildSystemInstruction(targetLanguageTag, isFollowUp)
+            val baseSystemText = CookingChatFormatter.buildSystemInstruction(targetLanguageTag, isFollowUp)
+            val systemText = if (!recipeContext.isNullOrBlank()) {
+                "$baseSystemText\n\nActive cooking context (use this to give specific, step-tailored answers):\n$recipeContext"
+            } else {
+                baseSystemText
+            }
             val contentsArray = buildJsonArray {
                 history.takeLast(8).forEach { turn ->
                     add(
@@ -724,14 +730,20 @@ class GeminiAiImportClient : AiImportClient {
                     },
                 )
                 put("contents", contentsArray)
-                put("generationConfig", buildJsonObject { put("temperature", 0.3) })
+                put(
+                    "generationConfig",
+                    buildJsonObject {
+                        put("temperature", 0.3)
+                        put("maxOutputTokens", COOKING_CHAT_MAX_OUTPUT_TOKENS)
+                    },
+                )
             }.toString()
 
             val rawAnswer = executeWithRetryAndFallback(
                 apiKey = apiKey,
                 primaryModel = safeModel,
                 requestBody = requestBody,
-                readTimeoutMs = 30_000,
+                readTimeoutMs = COOKING_CHAT_READ_TIMEOUT_MS,
                 logCategory = "CHAT",
             )
             CookingChatFormatter.cleanResponse(rawAnswer, isFollowUp = isFollowUp)
@@ -852,7 +864,7 @@ class GeminiAiImportClient : AiImportClient {
             val endpoint = "$BASE_URL/v1beta/models/${attempt.modelName}:generateContent?key=$apiKey"
             val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 15_000
+                connectTimeout = 20_000
                 readTimeout = readTimeoutMs
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
@@ -982,6 +994,8 @@ class GeminiAiImportClient : AiImportClient {
         private const val TEMPERATURE = 0.2
         const val MAX_PHOTOS = 5
         const val MAX_VIDEO_BYTES = 50L * 1024L * 1024L
+        const val COOKING_CHAT_MAX_OUTPUT_TOKENS = 2048
+        const val COOKING_CHAT_READ_TIMEOUT_MS = 60_000
         private const val MAX_POLL_ATTEMPTS = 20
     }
 }

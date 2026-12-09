@@ -1970,6 +1970,25 @@ private fun ZbirkaAppRoot(
                                 onPauseTimer = { timerId -> CookTimerStore.pauseTimer(baseContext, timerId) },
                                 onResumeTimer = { timerId -> CookTimerStore.resumeTimer(baseContext, timerId) },
                                 onDismissTimer = { timerId -> CookTimerStore.dismissTimer(baseContext, timerId) },
+                                onAskCookingAi = { question, recipeContext, history ->
+                                    if (!container.networkChecker.isOnline()) {
+                                        Result.failure(IllegalStateException(localizedContext.getString(R.string.import_error_offline)))
+                                    } else {
+                                        val apiKey = container.secretStore.readGeminiApiKey()
+                                        if (apiKey == null) {
+                                            Result.failure(IllegalStateException(localizedContext.getString(R.string.settings_ai_key_missing)))
+                                        } else {
+                                            container.geminiAiImportClient.answerCookingQuestion(
+                                                apiKey = apiKey,
+                                                modelName = settings.aiModelName,
+                                                question = question,
+                                                targetLanguageTag = activeLanguageTag,
+                                                history = history,
+                                                recipeContext = recipeContext,
+                                            )
+                                        }
+                                    }
+                                },
                             )
                         }
 

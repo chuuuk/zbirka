@@ -1033,6 +1033,17 @@ fun SettingsScreen(
                                 color = colors.ink,
                             )
                             Text(
+                                text = stringResource(R.string.changelog_1_1_5_title),
+                                style = typography.cardTitle,
+                                color = colors.accent,
+                            )
+                            Text(
+                                text = stringResource(R.string.changelog_1_1_5_body),
+                                style = typography.caption,
+                                color = colors.ink,
+                            )
+                            Spacer(modifier = Modifier.height(spacing.xs))
+                            Text(
                                 text = stringResource(R.string.changelog_1_1_4_title),
                                 style = typography.cardTitle,
                                 color = colors.accent,

@@ -2,13 +2,17 @@ package ua.zbirka.app.ui.screens
 
 import android.app.Activity
 import android.view.WindowManager
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,6 +26,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,21 +35,27 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -53,11 +64,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ua.zbirka.app.R
+import ua.zbirka.app.data.ai.CookingChatTurn
 import ua.zbirka.app.data.media.CookTimer
 import ua.zbirka.app.data.media.CookTimerStatus
 import ua.zbirka.app.domain.model.Recipe
@@ -85,6 +99,7 @@ fun CookModeScreen(
     onPauseTimer: (timerId: String) -> Unit,
     onResumeTimer: (timerId: String) -> Unit,
     onDismissTimer: (timerId: String) -> Unit,
+    onAskCookingAi: (suspend (question: String, recipeContext: String, history: List<CookingChatTurn>) -> Result<String>)? = null,
 ) {
     val context = LocalContext.current
     DisposableEffect(context) {
@@ -110,6 +125,86 @@ fun CookModeScreen(
     val scope = rememberCoroutineScope()
     var showIngredientsSheet by remember { mutableStateOf(false) }
     var showCompletionCard by remember { mutableStateOf(false) }
+    var showAiAssistantPanel by remember { mutableStateOf(false) }
+    var aiMessages by remember { mutableStateOf<List<ChatMessage>>(emptyList()) }
+    var aiInputText by remember { mutableStateOf("") }
+    var isAiThinking by remember { mutableStateOf(false) }
+    var aiPromptPage by remember { mutableIntStateOf(0) }
+    var aiThinkingIndex by remember { mutableIntStateOf(0) }
+
+    val cookAiPrompts = listOf(
+        stringResource(R.string.cook_ai_prompt_1),
+        stringResource(R.string.cook_ai_prompt_2),
+        stringResource(R.string.cook_ai_prompt_3),
+        stringResource(R.string.cook_ai_prompt_4),
+        stringResource(R.string.cook_ai_prompt_5),
+        stringResource(R.string.cook_ai_prompt_6),
+    )
+    val cookThinkingPhrases = listOf(
+        stringResource(R.string.ai_chat_thinking_1),
+        stringResource(R.string.ai_chat_thinking_2),
+        stringResource(R.string.ai_chat_thinking_3),
+        stringResource(R.string.ai_chat_thinking_4),
+    )
+
+    LaunchedEffect(isAiThinking) {
+        if (!isAiThinking) {
+            aiThinkingIndex = 0
+            return@LaunchedEffect
+        }
+        while (isAiThinking) {
+            delay(1_400L)
+            aiThinkingIndex = (aiThinkingIndex + 1) % cookThinkingPhrases.size
+        }
+    }
+
+    fun buildCurrentStepContext(): String {
+        val currentIdx = pagerState.currentPage.coerceIn(0, steps.lastIndex)
+        val activeStep = steps[currentIdx]
+        val ingredientsSummary = recipe.allIngredients.joinToString(", ") { ing ->
+            listOfNotNull(
+                ing.name.takeIf { it.isNotBlank() },
+                ing.amount?.let { amt -> if (amt % 1.0 == 0.0) amt.toInt().toString() else amt.toString() },
+            ).joinToString(" ")
+        }
+        return buildString {
+            appendLine("Recipe: ${recipe.title}")
+            if (ingredientsSummary.isNotBlank()) appendLine("Ingredients: $ingredientsSummary")
+            appendLine("Current Step ${currentIdx + 1}/${steps.size}: ${activeStep.title.orEmpty()} ${activeStep.instruction}".trim())
+        }.trim()
+    }
+
+    fun sendCookAiQuestion(rawQuestion: String, isRetry: Boolean = false) {
+        val ask = onAskCookingAi ?: return
+        val clean = rawQuestion.trim()
+        if (clean.isEmpty() || isAiThinking) return
+        val priorHistory = aiMessages
+            .filter { !it.isError }
+            .map { CookingChatTurn(isUser = it.isUser, text = it.text) }
+        aiInputText = ""
+        aiMessages = if (isRetry) {
+            aiMessages.filterNot { it.isError && it.retryQuestion == clean }
+        } else {
+            aiMessages + ChatMessage(text = clean, isUser = true)
+        }
+        val contextText = buildCurrentStepContext()
+        scope.launch {
+            isAiThinking = true
+            val result = ask(clean, contextText, priorHistory)
+            isAiThinking = false
+            result.onSuccess { answer ->
+                aiMessages = aiMessages + ChatMessage(text = answer, isUser = false)
+                aiPromptPage += 1
+            }.onFailure { err ->
+                aiMessages = aiMessages + ChatMessage(
+                    text = err.message ?: "Unable to answer right now.",
+                    isUser = false,
+                    isError = true,
+                    retryQuestion = clean,
+                )
+            }
+        }
+    }
 
     ZbirkaScreenSurface {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -278,42 +373,334 @@ fun CookModeScreen(
                         }
 
                         val timerSeconds = step.timerSeconds
-                        if (timerSeconds != null && timerSeconds > 0 && ActiveCookingTimerPolicy.shouldShowTimer(step)) {
+                        val showTimerButton = timerSeconds != null && timerSeconds > 0 && ActiveCookingTimerPolicy.shouldShowTimer(step)
+                        if (showTimerButton || onAskCookingAi != null) {
                             Spacer(modifier = Modifier.height(spacing.lg))
-                            val timerLabel = step.title?.takeIf { it.isNotBlank() }
-                                ?: "${recipe.title} · #${page + 1}"
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(sizes.primaryActionHeight)
-                                    .clip(shapes.buttonLarge)
-                                    .background(colors.bannerBackground)
-                                    .border(sizes.borderThin, colors.cardBorder, shapes.buttonLarge)
-                                    .clickable { onStartTimer(timerLabel, timerSeconds) },
-                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Timer,
-                                    contentDescription = null,
-                                    tint = colors.accent,
-                                    modifier = Modifier.size(sizes.iconMd),
-                                )
-                                Spacer(modifier = Modifier.width(spacing.xs))
-                                Text(
-                                    text = stringResource(
-                                        R.string.cook_mode_start_timer,
-                                        formatShortTimerLabel(timerSeconds),
-                                    ),
-                                    style = typography.button,
-                                    color = colors.bannerText,
-                                )
+                                if (showTimerButton && timerSeconds != null) {
+                                    val timerLabel = step.title?.takeIf { it.isNotBlank() }
+                                        ?: "${recipe.title} · #${page + 1}"
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(sizes.primaryActionHeight)
+                                            .clip(shapes.buttonLarge)
+                                            .background(colors.bannerBackground)
+                                            .border(sizes.borderThin, colors.cardBorder, shapes.buttonLarge)
+                                            .clickable { onStartTimer(timerLabel, timerSeconds) }
+                                            .padding(horizontal = spacing.sm),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Timer,
+                                            contentDescription = null,
+                                            tint = colors.accent,
+                                            modifier = Modifier.size(sizes.iconMd),
+                                        )
+                                        Spacer(modifier = Modifier.width(spacing.xs))
+                                        Text(
+                                            text = stringResource(
+                                                R.string.cook_mode_start_timer,
+                                                formatShortTimerLabel(timerSeconds),
+                                            ),
+                                            style = typography.button,
+                                            color = colors.bannerText,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+
+                                if (onAskCookingAi != null) {
+                                    Row(
+                                        modifier = Modifier
+                                            .then(if (showTimerButton) Modifier else Modifier.fillMaxWidth())
+                                            .height(sizes.primaryActionHeight)
+                                            .clip(shapes.buttonLarge)
+                                            .background(colors.surfaceMuted)
+                                            .border(sizes.borderThin, colors.cardBorder, shapes.buttonLarge)
+                                            .clickable { showAiAssistantPanel = !showAiAssistantPanel }
+                                            .padding(horizontal = spacing.md),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        StrawberryMascot(
+                                            mood = StrawberryMascotMood.CURIOUS,
+                                            size = sizes.mascotXs,
+                                            useThemeAccent = true,
+                                            showHalo = false,
+                                        )
+                                        Spacer(modifier = Modifier.width(spacing.xs))
+                                        Text(
+                                            text = stringResource(R.string.cook_ask_ai_button),
+                                            style = typography.button,
+                                            color = colors.ink,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(spacing.md))
+                Spacer(modifier = Modifier.height(spacing.sm))
+
+                // Embedded contextual AI Assistant panel (preserves active timers & current step)
+                AnimatedVisibility(
+                    visible = showAiAssistantPanel && onAskCookingAi != null,
+                    enter = expandVertically(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing)) +
+                        fadeIn(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing)),
+                    exit = shrinkVertically(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)) +
+                        fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)),
+                ) {
+                    val visibleCookPrompts = remember(cookAiPrompts, aiPromptPage) {
+                        CookingPromptRotator.slicePrompts(cookAiPrompts, aiPromptPage, batchSize = 3)
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = spacing.sm)
+                            .clip(shapes.card)
+                            .background(colors.surface)
+                            .border(sizes.borderThin, colors.cardBorder, shapes.card)
+                            .padding(spacing.md),
+                        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                    ) {
+                        // Panel header: mascot + title + Step N badge + close X
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                        ) {
+                            StrawberryMascot(
+                                mood = if (isAiThinking) StrawberryMascotMood.CELEBRATE else StrawberryMascotMood.CURIOUS,
+                                size = sizes.mascotSm,
+                                useThemeAccent = true,
+                            )
+                            Text(
+                                text = stringResource(R.string.cook_ai_panel_title),
+                                style = typography.cardTitle,
+                                color = colors.ink,
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(shapes.chip)
+                                    .background(colors.bannerBackground)
+                                    .padding(horizontal = spacing.sm, vertical = spacing.xxs),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.cook_ai_step_badge, pagerState.currentPage + 1),
+                                    style = typography.caption,
+                                    color = colors.accent,
+                                )
+                            }
+                            Spacer(modifier = Modifier.weight(1f))
+                            Box(
+                                modifier = Modifier
+                                    .size(sizes.stepBadge)
+                                    .clip(CircleShape)
+                                    .clickable { showAiAssistantPanel = false },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.action_close),
+                                    tint = colors.inkMuted,
+                                    modifier = Modifier.size(sizes.iconSm),
+                                )
+                            }
+                        }
+
+                        // Dynamic thinking status phrase
+                        AnimatedVisibility(
+                            visible = isAiThinking,
+                            enter = fadeIn(tween(ZbirkaMotion.MICRO_TRANSITION_MS)),
+                            exit = fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS)),
+                        ) {
+                            AnimatedContent(
+                                targetState = cookThinkingPhrases[aiThinkingIndex],
+                                transitionSpec = {
+                                    fadeIn(tween(ZbirkaMotion.MICRO_TRANSITION_MS)) togetherWith
+                                        fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS))
+                                },
+                                label = "cook_ai_thinking_phrase",
+                            ) { phrase ->
+                                Text(
+                                    text = phrase,
+                                    style = typography.caption,
+                                    color = colors.accent,
+                                )
+                            }
+                        }
+
+                        // Compact scrollable conversation replies
+                        if (aiMessages.isNotEmpty()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = sizes.dialogNotesMaxHeight)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                            ) {
+                                aiMessages.forEach { msg ->
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(shapes.iconControl)
+                                            .background(
+                                                when {
+                                                    msg.isUser -> colors.accent.copy(alpha = 0.14f)
+                                                    msg.isError -> colors.warningContainer
+                                                    else -> colors.background
+                                                },
+                                            )
+                                            .padding(spacing.sm),
+                                        verticalArrangement = Arrangement.spacedBy(spacing.xxs),
+                                    ) {
+                                        Text(
+                                            text = msg.text,
+                                            style = typography.caption,
+                                            color = if (msg.isError) colors.onWarning else colors.ink,
+                                            softWrap = true,
+                                        )
+                                        if (msg.isError && !msg.retryQuestion.isNullOrBlank()) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(shapes.chip)
+                                                    .background(colors.accent)
+                                                    .clickable(enabled = !isAiThinking) {
+                                                        sendCookAiQuestion(msg.retryQuestion, isRetry = true)
+                                                    }
+                                                    .padding(horizontal = spacing.sm, vertical = spacing.xxs),
+                                            ) {
+                                                Text(
+                                                    text = stringResource(R.string.ai_chat_retry),
+                                                    style = typography.caption,
+                                                    color = colors.onAccent,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Contextual quick-question chips + "More questions" refresh
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .heightIn(min = sizes.stepBadge)
+                                    .clip(shapes.chip)
+                                    .background(colors.surfaceMuted)
+                                    .clickable { aiPromptPage += 1 }
+                                    .padding(horizontal = spacing.sm, vertical = spacing.xxs),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = null,
+                                    tint = colors.ink,
+                                    modifier = Modifier.size(sizes.iconSm),
+                                )
+                                Spacer(modifier = Modifier.width(spacing.xxs))
+                                Text(
+                                    text = stringResource(R.string.cook_ai_more_questions),
+                                    style = typography.caption,
+                                    color = colors.ink,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+
+                            visibleCookPrompts.forEach { prompt ->
+                                Box(
+                                    modifier = Modifier
+                                        .heightIn(min = sizes.stepBadge)
+                                        .clip(shapes.chip)
+                                        .background(colors.background)
+                                        .border(sizes.borderThin, colors.outline, shapes.chip)
+                                        .clickable(enabled = !isAiThinking) { sendCookAiQuestion(prompt) }
+                                        .padding(horizontal = spacing.sm, vertical = spacing.xxs),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = prompt,
+                                        style = typography.caption,
+                                        color = colors.ink,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
+                        }
+
+                        // Inline question input + send
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = sizes.minTouchTarget)
+                                    .clip(shapes.button)
+                                    .background(colors.background)
+                                    .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (aiInputText.isEmpty()) {
+                                    Text(
+                                        text = stringResource(R.string.cook_ai_input_placeholder),
+                                        style = typography.caption,
+                                        color = colors.inkMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                BasicTextField(
+                                    value = aiInputText,
+                                    onValueChange = { aiInputText = it },
+                                    singleLine = true,
+                                    textStyle = typography.caption.copy(color = colors.ink),
+                                    cursorBrush = SolidColor(colors.accent),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .size(sizes.minTouchTarget)
+                                    .clip(CircleShape)
+                                    .background(if (aiInputText.isNotBlank() && !isAiThinking) colors.accent else colors.surfaceMuted)
+                                    .clickable(enabled = aiInputText.isNotBlank() && !isAiThinking) {
+                                        sendCookAiQuestion(aiInputText)
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Send,
+                                    contentDescription = stringResource(R.string.ai_chat_send),
+                                    tint = if (aiInputText.isNotBlank() && !isAiThinking) colors.onAccent else colors.inkMuted,
+                                    modifier = Modifier.size(sizes.iconSm),
+                                )
+                            }
+                        }
+                    }
+                }
 
                 // Bottom Previous / Next / Finish buttons
                 Row(
