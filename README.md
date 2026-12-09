@@ -17,7 +17,7 @@
   <img src="https://img.shields.io/badge/Kotlin-2.0%2B-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
   <img src="https://img.shields.io/badge/AI-Google%20Gemini-1C4AFF?style=flat-square&logo=googlegemini&logoColor=white" alt="Gemini AI" />
-  <img src="https://img.shields.io/badge/Release-1.1.5-3358FF?style=flat-square" alt="Release 1.1.5" />
+  <img src="https://img.shields.io/badge/Release-1.1.6-3358FF?style=flat-square" alt="Release 1.1.6" />
 </p>
 
 ---
@@ -44,7 +44,7 @@
 ## ✨ Features
 
 ### 🧠 Smart AI Recipe Import, Frame Picker & Review Gate
-- Two streamlined Home popovers (**`+ Add recipe`** for *Create manually* / *Paste text (AI)*, and the **sparkle-strawberry AI button** for *Culinary chat*, *By voice*, unified *Photo or video*, and *From link*) plus direct **Android Share Sheet** intake.
+- Two streamlined Home popovers (**`+ Add recipe`** for *Create manually* / *Paste text (AI)*, and the **accent-colored strawberry mascot AI button** for *Culinary chat*, *By voice*, unified *Photo or video*, and *From link*) plus direct **Android Share Sheet** intake.
 - Supports **recipe websites (JSON-LD)**, **YouTube videos**, **Instagram Reels**, **photos**, **local videos**, **pasted text**, and **voice dictation** — with a **manual stop-frame cover picker carousel** for video imports, clean play-icon-free Instagram covers, and **AI tag auto-generation** inside the editor.
 - Always routes AI extractions through a mandatory **Review Gate** and smart **duplicate recipe detection** (*Open existing* / *Update existing* / *Save as copy*) before saving.
 
@@ -55,9 +55,9 @@
 ### 🗂️ Structured Dish Component Grouping
 - Automatically organizes multi-part dishes into clean component sections (e.g., *Marinade*, *Sauce*, *Breading*, *Filling*, *Dough*) while keeping simple single-list recipes clean and clutter-free.
 
-### ⚖️ Live Portion Scaling & Smart Multi-Timer Cook Mode
-- Interactive servings stepper recalculates weights, volumes, and piece counts in real time with friendly fractions (`¼`, `⅓`, `½`, `⅔`, `¾`) and practical kitchen rounding.
-- Distraction-free **Cook Mode** keeps the screen awake, wraps long step headings cleanly, shows timer triggers strictly for **active thermal cooking steps** (skipping pure prep/chopping/marinating), and runs **parallel foreground cooking timers** in a centered active timer banner with ongoing notifications.
+### ⚖️ Live Portion Scaling, Recipe Swiping, Ingredient Tooltips & Smart Cook Mode
+- Swipe horizontally between recipes right from the Recipe Detail screen, use the interactive servings stepper to recalculate quantities in real time with friendly fractions (`¼`, `⅓`, `½`, `⅔`, `¾`), and tap dashed-underlined specialty ingredients for instant cached **What it is** & **Substitutes** tooltips.
+- Distraction-free **Cook Mode** keeps the screen awake, features a top-bar **Ask AI** accent strawberry mascot button for the embedded contextual **AI Assistant** mini-chat, highlights uncommon ingredients inline, and runs **parallel foreground cooking timers** for active thermal cooking steps.
 
 ### 📅 Weekly & Occasion Menu + Drinks Planner
 - Plan upcoming dinners, holidays, or weekly menus with customizable courses (*Starters*, *Mains*, *Desserts*, *Drinks*, or custom sections), guest counts, dish reordering, occasion notes, and one-tap menu duplication from past events.

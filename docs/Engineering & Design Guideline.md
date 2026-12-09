@@ -2,13 +2,12 @@
 
 ## Visual Identity & Themes
 
-### Logo and App Icon
-- **Canvas & Safe Zone**: 108×108 adaptive icon canvas on a solid warm-paper `#F4F3EF` background, with the symbol bounding box at ~58 of 108 units centred inside the safe zone for generous breathing room.
-- **Foreground Shapes**: Uppercase Cyrillic letter «З» (Unbounded Bold converted to outlines) and one large four-point sparkle both filled in `#3355FF`; the large sparkle touches the top-right of the letter so they read as a single silhouette. One small four-point sparkle in ink `#1B1D16` sits to the right, close to the large sparkle.
-- **Monochrome Layer**: The exact same three shapes rendered in a single colour for Android 13+ themed icons.
-- **Splash Screen**: Uses the Android 12+ `SplashScreen` API with `windowSplashScreenAnimatedIcon` pointing to `@drawable/ic_launcher_foreground` on a plain `#F4F3EF` `windowSplashScreenBackground`, matched in-app by `ZbirkaSplashOverlay` at the same size with a fade-only exit (no scale jump, no outer card, no outline).
-- **Palette**: `#F4F3EF` (background), `#3355FF` (letter «З» and large sparkle), `#1B1D16` (small sparkle).
-- **Asset Rule**: Icon assets are copied verbatim from `refs/icon-v4/`; they are never regenerated, redrawn, traced, resized, recolored, or repositioned. Play Store 512 px listing asset lives at `docs/store/ic_launcher_512.png`.
+### Logo, Mascot, and App Icon
+- **Canvas & Safe Zone**: 108×108 adaptive icon canvas on a solid warm-paper `#F4F3EF` background, with the strawberry mascot bounding box centred inside the safe zone for generous breathing room.
+- **Brand Mascot & AI Action Trigger**: Zbirka uses its original blue strawberry mascot as both the launcher/brand emblem and the unified **accent-colored strawberry mascot button** for AI actions across the app (no sparkle-star AI button).
+- **Monochrome Layer**: Clean single-colour silhouette for Android 13+ themed icons.
+- **Splash Screen**: Uses the Android 12+ `SplashScreen` API with `windowSplashScreenAnimatedIcon` pointing to `@drawable/ic_launcher_foreground` on a plain `#F4F3EF` `windowSplashScreenBackground`, matched in-app by `ZbirkaSplashOverlay` at the same size with a smooth exit.
+- **Asset Rule**: Existing launcher and mascot icon assets are preserved verbatim; they are never regenerated or replaced with external raster drawings. Play Store 512 px listing asset lives at `docs/store/ic_launcher_512.png`.
 
 - **Theme Modes**: Six core themes (**Light**, **Lavender**, **Mint**, **Burgundy**, **Dark**, **OLED**) plus harmonious **System** (`Як у системі`) mapping, with no Material You `dynamicColorScheme`, ensuring `>= 4.5:1` text contrast across all states.
 - **Typography Scale**:
@@ -22,12 +21,12 @@
    - Segmented switch between `Recipes` and `Menus`.
    - Offline instant search (Room FTS prefix matching with Ukrainian apostrophe normalization, `ґ`/`г` leniency, diacritic insensitivity, multi-term AND, tags, and ingredient queries).
    - Horizontally scrollable filter chips (`All`, `Favorites`, user tags), sort selector (`Recent`, `A–Z`, `Time`, `Favorites first`), and persisted `Grid` (2-column cards with eye quick-preview button / long-press) vs. `List` (76dp thumbnail row with metadata, single tag, favorite toggle) switcher.
-   - Bottom action area with primary `New recipe` action and secondary AI action.
+   - Bottom action area with primary `+ Add recipe` action and secondary accent-colored strawberry mascot AI button.
 2. **Quick Preview Sheet**:
-   - Triggered via card eye icon or long-press over a dimmed list; opens to ~50% screen height, clipping overflowing bottom content behind a smooth gradient fade above pinned `Open recipe` + `Cook` actions; swiping up on the sheet transitions directly into full `Recipe Detail`.
+   - Triggered via card eye icon or long-press over a dimmed list; opens to ~50% screen height above pinned `Open recipe` + `Cook` actions; swiping up on the sheet transitions directly into full `Recipe Detail`.
 3. **Recipe Detail & Cook Mode**:
-   - Recipe Detail: overlapping rounded content sheet over cover, tags, title, 3 stat cards (time, servings, difficulty), description, interactive servings stepper (`-`/`+`) that rescales quantities with friendly fractions/rounding, checkable ingredients (grouped by section), numbered steps with optional timers, many-to-many linked prep-recipes, and `Cook` + `Add to shopping list` actions.
-   - Cook Mode: step-by-step full-screen view with wake-lock, swipe/button navigation, ingredient sheet access, and parallel foreground timers with notifications + alarm/sound/vibration that survive screen exits and support multi-dish menu cooking.
+   - Recipe Detail: horizontal swipe navigation between recipes in the active list context, overlapping rounded content sheet over cover, tags, title, 3 stat cards (time, servings, difficulty), description, interactive servings stepper (`-`/`+`) that rescales quantities with friendly fractions/rounding, checkable ingredients (grouped by section) with interactive uncommon-ingredient tooltips, numbered steps with optional timers, many-to-many linked prep-recipes, and `Edit` + `Cook` actions.
+   - Cook Mode: step-by-step full-screen view with wake-lock, swipe/button navigation, top-bar `Ask AI` accent strawberry mascot button for the embedded contextual AI assistant, inline uncommon-ingredient tooltips, and parallel foreground timers with notifications + alarm/sound/vibration that survive screen exits.
 4. **Create Recipe, Drafts, AI Import & Review Gate**:
    - Entry chooser (`Manual`, `From photo`, `From video`, `From link`), quick paste field, AI disclosure & review explanation, and `Resume draft` row with automatic local draft persistence plus Android Share Sheet intake (`text`, `URL`, `image`, `video`).
    - Full-resolution cropping before downscaling (`<= 1600px`), web/JSON-LD parsing and caption extraction (auto-expanding collapsed sections, prioritizing post/description text over chrome/login noise, with editable preview before AI call).

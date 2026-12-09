@@ -112,6 +112,7 @@ import ua.zbirka.app.domain.model.AppSettings
 import ua.zbirka.app.domain.model.CustomList
 import ua.zbirka.app.domain.model.CustomListId
 import ua.zbirka.app.domain.model.DraftId
+import ua.zbirka.app.domain.model.IngredientExplanation
 import ua.zbirka.app.domain.model.Menu
 import ua.zbirka.app.domain.model.MenuId
 import ua.zbirka.app.domain.model.Recipe
@@ -1434,7 +1435,12 @@ private fun ZbirkaAppRoot(
                                                     }
                                                 },
                                                 onOpenRecipe = { recipe ->
-                                                    backStack = backStack.push(ZbirkaRoute.RecipeDetail(recipe.id))
+                                                    backStack = backStack.push(
+                                                        ZbirkaRoute.RecipeDetail(
+                                                            recipeId = recipe.id,
+                                                            orderedRecipeIds = filteredRecipes.map { it.id },
+                                                        ),
+                                                    )
                                                 },
                                                 onResumeRecipeDraft = { draft ->
                                                     editorCoverImagePath = draft.coverImagePath
@@ -1844,117 +1850,179 @@ private fun ZbirkaAppRoot(
                         }
 
                         is ZbirkaRoute.RecipeDetail -> {
-                            val recipe = recipesById[route.recipeId]
-                            if (recipe == null) {
+                            val resolveIngredientTooltip: suspend (String, String) -> Result<IngredientExplanation> = { ingredientName, recipeTitle ->
+                                val cached = container.ingredientTooltipCache.get(ingredientName, activeLanguageTag)
+                                if (cached != null) {
+                                    Result.success(cached)
+                                } else if (!container.networkChecker.isOnline()) {
+                                    Result.failure(
+                                        IllegalStateException(
+                                            localizedContext.getString(R.string.ingredient_tooltip_offline_fallback),
+                                        ),
+                                    )
+                                } else {
+                                    val apiKey = container.secretStore.readGeminiApiKey()
+                                    if (apiKey == null) {
+                                        Result.failure(
+                                            IllegalStateException(
+                                                localizedContext.getString(R.string.ingredient_tooltip_offline_fallback),
+                                            ),
+                                        )
+                                    } else {
+                                        container.geminiAiImportClient.explainIngredient(
+                                            apiKey = apiKey,
+                                            modelName = settings.aiModelName,
+                                            ingredientName = ingredientName,
+                                            recipeTitle = recipeTitle,
+                                            targetLanguageTag = activeLanguageTag,
+                                        ).onSuccess { explanation ->
+                                            container.ingredientTooltipCache.put(activeLanguageTag, explanation)
+                                        }
+                                    }
+                                }
+                            }
+
+                            val pagerRecipeIds = remember(route.recipeId, route.orderedRecipeIds, recipesById) {
+                                val validOrdered = route.orderedRecipeIds.filter { it in recipesById }
+                                if (validOrdered.isNotEmpty() && route.recipeId in validOrdered) {
+                                    validOrdered
+                                } else if (route.recipeId in recipesById) {
+                                    listOf(route.recipeId)
+                                } else {
+                                    emptyList()
+                                }
+                            }
+
+                            if (pagerRecipeIds.isEmpty()) {
                                 LaunchedEffect(route.recipeId) { backStack = backStack.pop() }
                             } else {
-                                RecipeDetailScreen(
-                                    recipe = recipe,
-                                    linkedRecipesResolved = recipesById,
-                                    onBack = { backStack = backStack.pop() },
-                                    onToggleFavorite = {
-                                        scope.launch { container.recipeRepository.toggleFavorite(recipe.id) }
-                                    },
-                                    onStartCookMode = { scaledRecipe ->
-                                        backStack = backStack.push(ZbirkaRoute.CookMode(scaledRecipe))
-                                    },
-                                    onAddToShoppingList = { scaledRecipe ->
-                                        scope.launch {
-                                            val existing = container.shoppingRepository
-                                                .observeShoppingItems(ShoppingScope.RECIPE, "global")
-                                                .first()
-                                            val incoming = ShoppingListMerger.merge(
-                                                contributions = listOf(
-                                                    ShoppingListMerger.RecipeContribution(
-                                                        recipe = scaledRecipe,
-                                                        targetServings = scaledRecipe.servings,
-                                                    ),
-                                                ),
-                                                scope = ShoppingScope.RECIPE,
-                                                scopeId = "global",
-                                            )
-                                            val merged = ShoppingListMerger.mergeIntoExisting(
-                                                existing = existing,
-                                                incoming = incoming,
-                                                scope = ShoppingScope.RECIPE,
-                                                scopeId = "global",
-                                            )
-                                            container.shoppingRepository.replaceShoppingItems(
-                                                scope = ShoppingScope.RECIPE,
-                                                scopeId = "global",
-                                                items = merged,
-                                            )
-                                            AppEventLogger.log(
-                                                "SHOPPING",
-                                                "Added ${incoming.size} ingredients from '${scaledRecipe.title}' (${scaledRecipe.servings} servings)",
-                                            )
-                                        }
-                                    },
-                                    onOpenShoppingList = {
-                                        backStack = backStack.push(ZbirkaRoute.ShoppingList())
-                                    },
-                                    onManageListsForRecipe = {
-                                        assignListsRecipeId = recipe.id
-                                        showCustomListsSheet = true
-                                    },
-                                    onDeleteRecipe = { toDelete ->
-                                        scope.launch {
-                                            container.recipeRepository.deleteRecipe(toDelete.id)
-                                            AppEventLogger.log("RECIPE", "Deleted '${toDelete.title}'")
-                                            backStack = backStack.pop()
-                                        }
-                                    },
-                                    onGenerateRecipeWithAi = { targetRecipe ->
-                                        val prompt = "Create a complete, authentic recipe for \"${targetRecipe.title}\" for ${targetRecipe.servings.coerceAtLeast(1)} servings with exact metric ingredients, short description, and step-by-step instructions."
-                                        runAiImport(
-                                            input = AiImportInput.RawText(prompt),
-                                            retryAction = {
+                                val initialPage = remember(route.recipeId, pagerRecipeIds) {
+                                    pagerRecipeIds.indexOf(route.recipeId).coerceAtLeast(0)
+                                }
+                                val detailPagerState = rememberPagerState(
+                                    initialPage = initialPage,
+                                    pageCount = { pagerRecipeIds.size },
+                                )
+                                HorizontalPager(
+                                    state = detailPagerState,
+                                    key = { idx -> pagerRecipeIds[idx].value },
+                                    beyondViewportPageCount = 1,
+                                    userScrollEnabled = pagerRecipeIds.size > 1,
+                                    modifier = Modifier.fillMaxSize(),
+                                ) { pageIndex ->
+                                    val pageRecipeId = pagerRecipeIds[pageIndex]
+                                    val pageRecipe = recipesById[pageRecipeId]
+                                    if (pageRecipe != null) {
+                                        RecipeDetailScreen(
+                                            recipe = pageRecipe,
+                                            linkedRecipesResolved = recipesById,
+                                            onBack = { backStack = backStack.pop() },
+                                            onToggleFavorite = {
+                                                scope.launch { container.recipeRepository.toggleFavorite(pageRecipe.id) }
+                                            },
+                                            onStartCookMode = { scaledRecipe ->
+                                                backStack = backStack.push(ZbirkaRoute.CookMode(scaledRecipe))
+                                            },
+                                            onAddToShoppingList = { scaledRecipe ->
+                                                scope.launch {
+                                                    val existing = container.shoppingRepository
+                                                        .observeShoppingItems(ShoppingScope.RECIPE, "global")
+                                                        .first()
+                                                    val incoming = ShoppingListMerger.merge(
+                                                        contributions = listOf(
+                                                            ShoppingListMerger.RecipeContribution(
+                                                                recipe = scaledRecipe,
+                                                                targetServings = scaledRecipe.servings,
+                                                            ),
+                                                        ),
+                                                        scope = ShoppingScope.RECIPE,
+                                                        scopeId = "global",
+                                                    )
+                                                    val merged = ShoppingListMerger.mergeIntoExisting(
+                                                        existing = existing,
+                                                        incoming = incoming,
+                                                        scope = ShoppingScope.RECIPE,
+                                                        scopeId = "global",
+                                                    )
+                                                    container.shoppingRepository.replaceShoppingItems(
+                                                        scope = ShoppingScope.RECIPE,
+                                                        scopeId = "global",
+                                                        items = merged,
+                                                    )
+                                                    AppEventLogger.log(
+                                                        "SHOPPING",
+                                                        "Added ${incoming.size} ingredients from '${scaledRecipe.title}' (${scaledRecipe.servings} servings)",
+                                                    )
+                                                }
+                                            },
+                                            onOpenShoppingList = {
+                                                backStack = backStack.push(ZbirkaRoute.ShoppingList())
+                                            },
+                                            onManageListsForRecipe = {
+                                                assignListsRecipeId = pageRecipe.id
+                                                showCustomListsSheet = true
+                                            },
+                                            onDeleteRecipe = { toDelete ->
+                                                scope.launch {
+                                                    container.recipeRepository.deleteRecipe(toDelete.id)
+                                                    AppEventLogger.log("RECIPE", "Deleted '${toDelete.title}'")
+                                                    backStack = backStack.pop()
+                                                }
+                                            },
+                                            onGenerateRecipeWithAi = { targetRecipe ->
+                                                val prompt = "Create a complete, authentic recipe for \"${targetRecipe.title}\" for ${targetRecipe.servings.coerceAtLeast(1)} servings with exact metric ingredients, short description, and step-by-step instructions."
                                                 runAiImport(
                                                     input = AiImportInput.RawText(prompt),
-                                                    retryAction = {},
+                                                    retryAction = {
+                                                        runAiImport(
+                                                            input = AiImportInput.RawText(prompt),
+                                                            retryAction = {},
+                                                            existingRecipeId = targetRecipe.id,
+                                                        )
+                                                    },
                                                     existingRecipeId = targetRecipe.id,
                                                 )
                                             },
-                                            existingRecipeId = targetRecipe.id,
+                                            onFillRecipeManually = { targetRecipe ->
+                                                editorCoverImagePath = targetRecipe.coverImagePath
+                                                val prefilledDraft = RecipeDraft(
+                                                    id = DraftId(UUID.randomUUID().toString()),
+                                                    title = targetRecipe.title,
+                                                    description = targetRecipe.description,
+                                                    type = targetRecipe.type,
+                                                    difficulty = targetRecipe.difficulty,
+                                                    prepTimeMinutes = targetRecipe.prepTimeMinutes,
+                                                    cookTimeMinutes = targetRecipe.cookTimeMinutes,
+                                                    servings = targetRecipe.servings.coerceAtLeast(1),
+                                                    coverImagePath = targetRecipe.coverImagePath,
+                                                    sourceType = targetRecipe.sourceType,
+                                                    sourceUrl = targetRecipe.sourceUrl,
+                                                    ingredientGroups = targetRecipe.ingredientGroups,
+                                                    steps = targetRecipe.steps,
+                                                    tags = targetRecipe.tags,
+                                                    linkedRecipeIds = targetRecipe.linkedRecipes.map { it.linkedRecipeId },
+                                                    updatedAtEpochMs = System.currentTimeMillis(),
+                                                )
+                                                backStack = backStack.push(
+                                                    ZbirkaRoute.ManualEditor(
+                                                        draft = prefilledDraft,
+                                                        existingRecipeId = targetRecipe.id,
+                                                    ),
+                                                )
+                                            },
+                                            onStartStepTimer = { label, seconds ->
+                                                AppEventLogger.log("TIMER", "Started '$label' (${seconds}s)")
+                                                CookTimerStore.startTimer(baseContext, label, seconds)
+                                            },
+                                            onOpenLinkedRecipe = { linkedId ->
+                                                if (linkedId in recipesById) {
+                                                    backStack = backStack.push(ZbirkaRoute.RecipeDetail(linkedId))
+                                                }
+                                            },
+                                            onResolveIngredientTooltip = resolveIngredientTooltip,
                                         )
-                                    },
-                                    onFillRecipeManually = { targetRecipe ->
-                                        editorCoverImagePath = targetRecipe.coverImagePath
-                                        val prefilledDraft = RecipeDraft(
-                                            id = DraftId(UUID.randomUUID().toString()),
-                                            title = targetRecipe.title,
-                                            description = targetRecipe.description,
-                                            type = targetRecipe.type,
-                                            difficulty = targetRecipe.difficulty,
-                                            prepTimeMinutes = targetRecipe.prepTimeMinutes,
-                                            cookTimeMinutes = targetRecipe.cookTimeMinutes,
-                                            servings = targetRecipe.servings.coerceAtLeast(1),
-                                            coverImagePath = targetRecipe.coverImagePath,
-                                            sourceType = targetRecipe.sourceType,
-                                            sourceUrl = targetRecipe.sourceUrl,
-                                            ingredientGroups = targetRecipe.ingredientGroups,
-                                            steps = targetRecipe.steps,
-                                            tags = targetRecipe.tags,
-                                            linkedRecipeIds = targetRecipe.linkedRecipes.map { it.linkedRecipeId },
-                                            updatedAtEpochMs = System.currentTimeMillis(),
-                                        )
-                                        backStack = backStack.push(
-                                            ZbirkaRoute.ManualEditor(
-                                                draft = prefilledDraft,
-                                                existingRecipeId = targetRecipe.id,
-                                            ),
-                                        )
-                                    },
-                                    onStartStepTimer = { label, seconds ->
-                                        AppEventLogger.log("TIMER", "Started '$label' (${seconds}s)")
-                                        CookTimerStore.startTimer(baseContext, label, seconds)
-                                    },
-                                    onOpenLinkedRecipe = { linkedId ->
-                                        if (linkedId in recipesById) {
-                                            backStack = backStack.push(ZbirkaRoute.RecipeDetail(linkedId))
-                                        }
-                                    },
-                                )
+                                    }
+                                }
                             }
                         }
 
@@ -1986,6 +2054,37 @@ private fun ZbirkaAppRoot(
                                                 history = history,
                                                 recipeContext = recipeContext,
                                             )
+                                        }
+                                    }
+                                },
+                                onResolveIngredientTooltip = { ingredientName, recipeTitle ->
+                                    val cached = container.ingredientTooltipCache.get(ingredientName, activeLanguageTag)
+                                    if (cached != null) {
+                                        Result.success(cached)
+                                    } else if (!container.networkChecker.isOnline()) {
+                                        Result.failure(
+                                            IllegalStateException(
+                                                localizedContext.getString(R.string.ingredient_tooltip_offline_fallback),
+                                            ),
+                                        )
+                                    } else {
+                                        val apiKey = container.secretStore.readGeminiApiKey()
+                                        if (apiKey == null) {
+                                            Result.failure(
+                                                IllegalStateException(
+                                                    localizedContext.getString(R.string.ingredient_tooltip_offline_fallback),
+                                                ),
+                                            )
+                                        } else {
+                                            container.geminiAiImportClient.explainIngredient(
+                                                apiKey = apiKey,
+                                                modelName = settings.aiModelName,
+                                                ingredientName = ingredientName,
+                                                recipeTitle = recipeTitle,
+                                                targetLanguageTag = activeLanguageTag,
+                                            ).onSuccess { explanation ->
+                                                container.ingredientTooltipCache.put(activeLanguageTag, explanation)
+                                            }
                                         }
                                     }
                                 },
@@ -2265,7 +2364,12 @@ private fun ZbirkaAppRoot(
                             onDismiss = { quickPreviewRecipe = null },
                             onOpenRecipe = { recipe ->
                                 quickPreviewRecipe = null
-                                backStack = backStack.push(ZbirkaRoute.RecipeDetail(recipe.id))
+                                backStack = backStack.push(
+                                    ZbirkaRoute.RecipeDetail(
+                                        recipeId = recipe.id,
+                                        orderedRecipeIds = filteredRecipes.map { it.id },
+                                    ),
+                                )
                             },
                             onStartCookMode = { recipe ->
                                 quickPreviewRecipe = null

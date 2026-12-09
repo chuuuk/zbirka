@@ -3,6 +3,7 @@ package ua.zbirka.app.data.repository
 import android.content.Context
 import ua.zbirka.app.data.ai.AiImportRepositoryImpl
 import ua.zbirka.app.data.ai.GeminiAiImportClient
+import ua.zbirka.app.data.ai.IngredientTooltipCache
 import ua.zbirka.app.data.ai.KeystoreSecretStore
 import ua.zbirka.app.data.local.SettingsDataStore
 import ua.zbirka.app.data.local.db.ZbirkaDatabase
@@ -60,6 +61,7 @@ class ZbirkaAppContainer(context: Context) {
     val appUpdateRepository: AppUpdateRepository by lazy { GitHubReleaseUpdateChecker(networkChecker) }
     val checkForAppUpdateUseCase: CheckForAppUpdateUseCase by lazy { CheckForAppUpdateUseCase(appUpdateRepository) }
     val geminiAiImportClient: GeminiAiImportClient by lazy { GeminiAiImportClient() }
+    val ingredientTooltipCache: IngredientTooltipCache by lazy { IngredientTooltipCache(appContext) }
     val aiImportRepository: AiImportRepository by lazy {
         AiImportRepositoryImpl(
             secretStore = secretStore,

@@ -54,7 +54,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,10 +66,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import ua.zbirka.app.R
+import ua.zbirka.app.domain.model.IngredientExplanation
 import ua.zbirka.app.domain.model.Recipe
 import ua.zbirka.app.domain.model.RecipeId
 import ua.zbirka.app.domain.policy.IngredientGroupingPolicy
 import ua.zbirka.app.domain.policy.PortionScaler
+import ua.zbirka.app.domain.policy.UncommonIngredientPolicy
+import ua.zbirka.app.ui.components.DashedIngredientNameText
+import ua.zbirka.app.ui.components.HighlightedStepInstructionText
+import ua.zbirka.app.ui.components.IngredientTooltipDialog
 import ua.zbirka.app.ui.components.RecipeCoverArtwork
 import ua.zbirka.app.ui.components.StrawberryMascot
 import ua.zbirka.app.ui.components.StrawberryMascotMood
@@ -101,8 +108,10 @@ fun RecipeDetailScreen(
     onEditRecipe: ((Recipe) -> Unit)? = onFillRecipeManually,
     onStartStepTimer: (label: String, seconds: Int) -> Unit,
     onOpenLinkedRecipe: (RecipeId) -> Unit,
+    onResolveIngredientTooltip: (suspend (ingredientName: String, recipeTitle: String) -> Result<IngredientExplanation>)? = null,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val colors = ZbirkaTheme.colors
     val typography = ZbirkaTheme.typography
     val spacing = ZbirkaTheme.spacing
@@ -120,6 +129,35 @@ fun RecipeDetailScreen(
     var showSourceConfirmDialog by remember(recipe.id) { mutableStateOf(false) }
     val sourceUrl = remember(recipe.sourceUrl) {
         recipe.sourceUrl?.trim()?.takeIf { it.isNotEmpty() }
+    }
+    val highlightedIngredients = remember(recipe) {
+        UncommonIngredientPolicy.selectHighlightableIngredients(recipe.allIngredients, maxCount = 3)
+    }
+    val highlightedLower = remember(highlightedIngredients) {
+        highlightedIngredients.map { it.lowercase() }.toSet()
+    }
+    var activeTooltipIngredient by remember(recipe.id) { mutableStateOf<String?>(null) }
+    var tooltipExplanation by remember(recipe.id) { mutableStateOf<IngredientExplanation?>(null) }
+    var tooltipLoading by remember(recipe.id) { mutableStateOf(false) }
+    var tooltipError by remember(recipe.id) { mutableStateOf<String?>(null) }
+
+    fun openIngredientTooltip(ingredientName: String) {
+        val resolver = onResolveIngredientTooltip ?: return
+        activeTooltipIngredient = ingredientName
+        tooltipExplanation = null
+        tooltipError = null
+        tooltipLoading = true
+        scope.launch {
+            val result = resolver(ingredientName, recipe.title)
+            if (activeTooltipIngredient == ingredientName) {
+                tooltipLoading = false
+                result.onSuccess { explanation ->
+                    tooltipExplanation = explanation
+                }.onFailure { err ->
+                    tooltipError = err.message
+                }
+            }
+        }
     }
 
     ZbirkaScreenSurface {
@@ -485,12 +523,12 @@ fun RecipeDetailScreen(
 
                                     Spacer(modifier = Modifier.width(spacing.sm))
 
-                                    Text(
+                                    DashedIngredientNameText(
                                         text = ingredient.name,
-                                        style = typography.body.copy(
-                                            textDecoration = if (isChecked) TextDecoration.LineThrough else TextDecoration.None,
-                                        ),
-                                        color = if (isChecked) colors.inkMuted else colors.ink,
+                                        isChecked = isChecked,
+                                        isHighlighted = onResolveIngredientTooltip != null &&
+                                            ingredient.name.trim().lowercase() in highlightedLower,
+                                        onTooltipClick = { openIngredientTooltip(ingredient.name) },
                                         modifier = Modifier.weight(1f),
                                     )
 
@@ -599,10 +637,16 @@ fun RecipeDetailScreen(
                                             )
                                             Spacer(modifier = Modifier.height(spacing.xxs))
                                         }
-                                        Text(
-                                            text = step.instruction,
+                                        HighlightedStepInstructionText(
+                                            instruction = step.instruction,
+                                            highlightedIngredients = if (onResolveIngredientTooltip != null) {
+                                                highlightedIngredients
+                                            } else {
+                                                emptyList()
+                                            },
                                             style = typography.body,
                                             color = colors.ink,
+                                            onIngredientClick = { openIngredientTooltip(it) },
                                         )
 
                                         val timerSec = step.timerSeconds
@@ -864,6 +908,17 @@ fun RecipeDetailScreen(
                             )
                         }
                     },
+                )
+            }
+
+            val tooltipName = activeTooltipIngredient
+            if (tooltipName != null) {
+                IngredientTooltipDialog(
+                    ingredientName = tooltipName,
+                    isLoading = tooltipLoading,
+                    explanation = tooltipExplanation,
+                    errorMessage = tooltipError,
+                    onDismiss = { activeTooltipIngredient = null },
                 )
             }
 

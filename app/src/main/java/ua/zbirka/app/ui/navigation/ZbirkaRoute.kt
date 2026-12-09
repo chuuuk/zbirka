@@ -13,7 +13,10 @@ import ua.zbirka.app.domain.model.ShoppingScope
  */
 sealed interface ZbirkaRoute {
     data object Home : ZbirkaRoute
-    data class RecipeDetail(val recipeId: RecipeId) : ZbirkaRoute
+    data class RecipeDetail(
+        val recipeId: RecipeId,
+        val orderedRecipeIds: List<RecipeId> = emptyList(),
+    ) : ZbirkaRoute
     data class CookMode(val recipe: Recipe) : ZbirkaRoute
     data class MenuDetail(val menuId: MenuId) : ZbirkaRoute
     data class MenuEditor(

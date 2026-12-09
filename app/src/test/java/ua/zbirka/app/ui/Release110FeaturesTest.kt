@@ -167,10 +167,12 @@ class Release110FeaturesTest {
         assertTrue(enXml.contains("name=\"ai_import_loading_video\""))
         assertTrue(ukXml.contains("name=\"ai_import_loading_video\""))
 
-        assertTrue(File("../README.md").readText().contains("Release-1.1.5"))
-        assertTrue(File("../README.uk.md").readText().contains("1.1.5"))
-        assertTrue(enXml.contains("name=\"changelog_1_1_5_title\""))
-        assertTrue(ukXml.contains("name=\"changelog_1_1_5_title\""))
+        assertTrue(File("../README.md").readText().contains("Release-1.1.6"))
+        assertTrue(File("../README.uk.md").readText().contains("1.1.6"))
+        assertTrue(enXml.contains("name=\"changelog_1_1_6_title\""))
+        assertTrue(ukXml.contains("name=\"changelog_1_1_6_title\""))
+        assertTrue(ukXml.contains("<string name=\"link_modal_import\">Створити</string>"))
+        assertTrue(enXml.contains("<string name=\"link_modal_import\">Create</string>"))
         assertTrue(enXml.contains("name=\"cook_ask_ai_button\""))
         assertTrue(ukXml.contains("name=\"cook_ask_ai_button\""))
         assertTrue(ukXml.contains("<string name=\"link_modal_hint\">Вставте посилання на рецепт</string>"))
@@ -178,6 +180,14 @@ class Release110FeaturesTest {
         assertTrue(File("src/main/java/ua/zbirka/app/ui/components/AiActionSheet.kt").readText().contains("fun AddRecipeActionSheet"))
         // Verify Culinary Chat has no perimeter glow overlay
         assertFalse(File("src/main/java/ua/zbirka/app/ui/screens/AiCookingChatScreen.kt").readText().contains("AiEdgeGlowOverlay"))
+
+        // Verify uncommon ingredient policy is pure Kotlin and tooltip UI follows token discipline
+        val uncommonPolicyKt = File("src/main/java/ua/zbirka/app/domain/policy/UncommonIngredientPolicy.kt").readText()
+        assertFalse(uncommonPolicyKt.contains("import android."))
+        assertFalse(uncommonPolicyKt.contains("import androidx."))
+        val tooltipUiKt = File("src/main/java/ua/zbirka/app/ui/components/IngredientTooltipComponents.kt").readText()
+        assertFalse(Regex("\\b\\d+\\.dp\\b").containsMatchIn(tooltipUiKt))
+        assertFalse(Regex("Color\\(0x").containsMatchIn(tooltipUiKt))
 
         // Verify StrawberryMascot uses exact existing icon asset and provides SparkleStrawberryIcon
         assertTrue(StrawberryMascotSpec.USES_EXISTING_ICON_ASSET)

@@ -409,7 +409,7 @@
     <string name="menu_holiday_autumn">Autumn Dinner</string>
     <string name="link_modal_title">Import from link</string>
     <string name="link_modal_hint">Paste recipe link</string>
-    <string name="link_modal_import">Import</string>
+    <string name="link_modal_import">Create</string>
     <string name="link_import_loading">Fetching recipe from link…</string>
     <string name="link_restricted_title">Could not read link automatically</string>
     <string name="link_restricted_body">This page (such as an Instagram Reel or private post) requires login or does not expose recipe text in link metadata. Paste the recipe caption below to parse it with AI, or retry.</string>
@@ -491,10 +491,16 @@
     <string name="paste_text_ai_modal_hint">Paste or type a recipe, ingredients, or cooking notes…</string>
     <string name="paste_text_ai_modal_action">Create with AI</string>
     <string name="ai_chat_welcome_v2">I can help with cooking times, scaling ingredients for your servings, ingredient substitutions, and choosing the right baking temperature</string>
-    <string name="ai_chat_thinking_1">Thinking…</string>
-    <string name="ai_chat_thinking_2">Considering…</string>
-    <string name="ai_chat_thinking_3">Checking…</string>
-    <string name="ai_chat_thinking_4">Refining…</string>
+    <string name="ai_chat_thinking_1">Thinking</string>
+    <string name="ai_chat_thinking_2">Pondering</string>
+    <string name="ai_chat_thinking_3">Searching</string>
+    <string name="ai_chat_thinking_4">Refining</string>
+    <string name="ai_chat_thinking_5">Verifying</string>
+    <string name="ai_chat_thinking_6">Weighing</string>
+    <string name="ai_chat_thinking_7">Checking</string>
+    <string name="ai_chat_thinking_8">Selecting</string>
+    <string name="ai_chat_thinking_9">Recalling</string>
+    <string name="ai_chat_thinking_10">Analyzing</string>
     <string name="ai_chat_retry">Retry</string>
     <string name="cook_ask_ai_button">Ask AI</string>
     <string name="cook_ai_panel_title">AI Assistant</string>
@@ -507,4 +513,10 @@
     <string name="cook_ai_prompt_4">Can I adjust the texture or thickness?</string>
     <string name="cook_ai_prompt_5">How do I avoid overcooking here?</string>
     <string name="cook_ai_prompt_6">Any quick chef tip for this step?</string>
+    <string name="ingredient_tooltip_what_title">What it is</string>
+    <string name="ingredient_tooltip_substitutes_title">Substitutes</string>
+    <string name="ingredient_tooltip_loading">Looking up ingredient details…</string>
+    <string name="ingredient_tooltip_offline_fallback">Connect to the internet or add a Gemini key in Settings to load detailed flavor &amp; substitute tips for this ingredient.</string>
+    <string name="changelog_1_1_6_title">1.1.6 — Chat Keyboard Fix, Ingredient Tooltips &amp; Recipe Swiping</string>
+    <string name="changelog_1_1_6_body">• Fixed Culinary Chat input bar height when the keyboard opens.\n• Added per-query thinking words with smooth cyclic dot animation (without jitter).\n• Renamed the URL import confirmation button to Create.\n• Moved Ask AI with the accent strawberry mascot to the Cook Mode top bar, fixed timer button text clipping, and smoothly hid the AI button while the mini-chat is open.\n• Added interactive dashed tooltips (What it is &amp; Substitutes) for uncommon ingredients with local caching on Recipe and Cook Mode screens.\n• Added horizontal swipe navigation between recipes on the Recipe Detail screen.</string>
 </resources>

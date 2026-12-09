@@ -1,6 +1,5 @@
 package ua.zbirka.app.ui.screens
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -9,7 +8,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,6 +19,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -56,11 +55,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.random.Random
 import ua.zbirka.app.R
 import ua.zbirka.app.data.ai.CookingChatTurn
 import ua.zbirka.app.ui.components.MissingApiKeyCard
@@ -92,9 +97,66 @@ object CookingPromptRotator {
 }
 
 /**
+ * Pure helper picking one thinking word per AI request without repeating the immediately preceding word.
+ */
+object ThinkingWordPicker {
+    fun pickNextIndex(poolSize: Int, previousIndex: Int, random: Random = Random.Default): Int {
+        if (poolSize <= 1) return 0
+        val candidates = (0 until poolSize).filter { it != previousIndex }
+        return candidates[random.nextInt(candidates.size)]
+    }
+}
+
+/**
+ * Renders a fixed thinking word with smoothly cycling dots (`Word` -> `Word.` -> `Word..` -> `Word...`)
+ * while reserving the full 3-dot width using transparent trailing dots to prevent layout jitter.
+ */
+@Composable
+fun ThinkingDotsText(
+    word: String,
+    active: Boolean,
+    style: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    var dotCount by remember(word, active) { mutableIntStateOf(0) }
+    LaunchedEffect(word, active) {
+        if (!active) {
+            dotCount = 0
+            return@LaunchedEffect
+        }
+        while (active) {
+            delay(420L)
+            dotCount = (dotCount + 1) % 4
+        }
+    }
+    val annotated = remember(word, dotCount, color) {
+        buildAnnotatedString {
+            append(word)
+            append(".".repeat(dotCount))
+            val hiddenDots = 3 - dotCount
+            if (hiddenDots > 0) {
+                withStyle(SpanStyle(color = color.copy(alpha = 0f))) {
+                    append(".".repeat(hiddenDots))
+                }
+            }
+        }
+    }
+    Text(
+        text = annotated,
+        style = style,
+        color = color,
+        textAlign = TextAlign.Center,
+        maxLines = 1,
+        softWrap = false,
+        modifier = modifier,
+    )
+}
+
+/**
  * Interactive Gemini Cooking Chat screen with centered animated strawberry mascot header,
- * collapsible welcome banner, dynamic cycling thinking phrases (no perimeter edge glow),
- * full multi-sentence answers without truncation, inline retry on transient errors,
+ * collapsible welcome banner, per-request thinking word with cyclic dot animation (no perimeter glow),
+ * keyboard-safe input bar, full multi-sentence answers without truncation, inline retry on transient errors,
  * and rotating culinary suggestion chips.
  */
 @Composable
@@ -120,29 +182,24 @@ fun AiCookingChatScreen(
         stringResource(R.string.ai_chat_prompt_5),
         stringResource(R.string.ai_chat_prompt_6),
     )
-    val thinkingPhrases = listOf(
+    val thinkingWords = listOf(
         stringResource(R.string.ai_chat_thinking_1),
         stringResource(R.string.ai_chat_thinking_2),
         stringResource(R.string.ai_chat_thinking_3),
         stringResource(R.string.ai_chat_thinking_4),
+        stringResource(R.string.ai_chat_thinking_5),
+        stringResource(R.string.ai_chat_thinking_6),
+        stringResource(R.string.ai_chat_thinking_7),
+        stringResource(R.string.ai_chat_thinking_8),
+        stringResource(R.string.ai_chat_thinking_9),
+        stringResource(R.string.ai_chat_thinking_10),
     )
 
     var promptPage by remember { mutableIntStateOf(0) }
     var messages by remember { mutableStateOf<List<ChatMessage>>(emptyList()) }
     var inputText by remember { mutableStateOf("") }
     var isThinking by remember { mutableStateOf(false) }
-    var thinkingPhraseIndex by remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(isThinking) {
-        if (!isThinking) {
-            thinkingPhraseIndex = 0
-            return@LaunchedEffect
-        }
-        while (isThinking) {
-            delay(1_400L)
-            thinkingPhraseIndex = (thinkingPhraseIndex + 1) % thinkingPhrases.size
-        }
-    }
+    var currentThinkingWordIndex by remember { mutableIntStateOf(-1) }
 
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) {
@@ -161,6 +218,10 @@ fun AiCookingChatScreen(
             .filter { !it.isError }
             .map { CookingChatTurn(isUser = it.isUser, text = it.text) }
         inputText = ""
+        currentThinkingWordIndex = ThinkingWordPicker.pickNextIndex(
+            poolSize = thinkingWords.size,
+            previousIndex = currentThinkingWordIndex,
+        )
         messages = if (isRetry) {
             messages.filterNot { it.isError && it.retryQuestion == clean }
         } else {
@@ -184,9 +245,14 @@ fun AiCookingChatScreen(
         }
     }
 
+    val isEmpty = messages.isEmpty()
+    val activeThinkingWord = thinkingWords.getOrElse(currentThinkingWordIndex.coerceAtLeast(0)) {
+        thinkingWords.first()
+    }
+
     ZbirkaScreenSurface {
         Box(modifier = Modifier.fillMaxSize()) {
-            // Single unified bottom inset (IME union NavBars) with adjustNothing prevents input jumping/bouncing
+            // Single unified bottom inset (IME union NavBars) with adjustNothing keeps input anchored cleanly
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -223,83 +289,43 @@ fun AiCookingChatScreen(
                     )
                 }
 
-                // Centered animated strawberry mascot hero + collapsible welcome card + dynamic thinking status
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = spacing.screenHorizontal)
-                        .animateContentSize(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing)),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                // Compact centered mascot header + per-request thinking indicator once conversation begins
+                AnimatedVisibility(
+                    visible = !isEmpty,
+                    enter = expandVertically(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing)) +
+                        fadeIn(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing)),
+                    exit = shrinkVertically(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)) +
+                        fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)),
                 ) {
-                    val isEmpty = messages.isEmpty()
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .let { base ->
-                                if (isEmpty) {
-                                    base
-                                        .clip(shapes.card)
-                                        .background(colors.bannerBackground)
-                                        .border(sizes.borderThin, colors.cardBorder, shapes.card)
-                                        .padding(spacing.lg)
-                                } else {
-                                    base.padding(vertical = spacing.xs)
-                                }
-                            },
+                            .padding(horizontal = spacing.screenHorizontal, vertical = spacing.xs)
+                            .animateContentSize(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(spacing.xxs),
                     ) {
                         StrawberryMascot(
-                            mood = when {
-                                isThinking -> StrawberryMascotMood.CELEBRATE
-                                isEmpty -> StrawberryMascotMood.WELCOME
-                                else -> StrawberryMascotMood.CURIOUS
-                            },
-                            size = if (isEmpty) sizes.mascotLg else sizes.mascotMd,
+                            mood = if (isThinking) StrawberryMascotMood.CELEBRATE else StrawberryMascotMood.CURIOUS,
+                            size = sizes.mascotMd,
                             useThemeAccent = true,
                         )
-
-                        AnimatedVisibility(
-                            visible = isEmpty,
-                            enter = expandVertically(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing)) +
-                                fadeIn(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing)),
-                            exit = shrinkVertically(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)) +
-                                fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.ai_chat_welcome_v2),
-                                style = typography.body,
-                                color = colors.bannerText,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-
                         AnimatedVisibility(
                             visible = isThinking,
                             enter = fadeIn(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)),
                             exit = fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)),
                         ) {
-                            AnimatedContent(
-                                targetState = thinkingPhrases[thinkingPhraseIndex],
-                                transitionSpec = {
-                                    fadeIn(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)) togetherWith
-                                        fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing))
-                                },
-                                label = "chat_thinking_phrase",
-                            ) { phrase ->
-                                Text(
-                                    text = phrase,
-                                    style = typography.chip,
-                                    color = colors.accent,
-                                    textAlign = TextAlign.Center,
-                                )
-                            }
+                            ThinkingDotsText(
+                                word = activeThinkingWord,
+                                active = isThinking,
+                                style = typography.chip,
+                                color = colors.accent,
+                            )
                         }
                     }
                 }
 
-                // Messages list (no artificial maxLines or height caps — full answers always render cleanly)
+                // Scrollable upper content (weight 1f absorbs IME height cleanly without squashing the input bar)
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
@@ -311,8 +337,36 @@ fun AiCookingChatScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(spacing.sm),
                 ) {
+                    if (isEmpty) {
+                        item(key = "welcome_card") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(shapes.card)
+                                    .background(colors.bannerBackground)
+                                    .border(sizes.borderThin, colors.cardBorder, shapes.card)
+                                    .padding(spacing.lg),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                            ) {
+                                StrawberryMascot(
+                                    mood = StrawberryMascotMood.WELCOME,
+                                    size = sizes.mascotLg,
+                                    useThemeAccent = true,
+                                )
+                                Text(
+                                    text = stringResource(R.string.ai_chat_welcome_v2),
+                                    style = typography.body,
+                                    color = colors.bannerText,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                    }
+
                     if (!hasApiKey) {
-                        item {
+                        item(key = "missing_api_key") {
                             MissingApiKeyCard(onOpenSettings = onOpenSettings)
                         }
                     }
@@ -424,10 +478,11 @@ fun AiCookingChatScreen(
                     }
                 }
 
-                // Bottom question input bar
+                // Bottom question input bar (protected minimum height so IME never flattens it)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .defaultMinSize(minHeight = sizes.primaryActionHeight)
                         .padding(horizontal = spacing.screenHorizontal, vertical = spacing.sm),
                     horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                     verticalAlignment = Alignment.CenterVertically,
@@ -435,7 +490,8 @@ fun AiCookingChatScreen(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = sizes.searchBarHeight)
+                            .defaultMinSize(minHeight = sizes.searchBarHeight)
+                            .heightIn(min = sizes.searchBarHeight, max = sizes.chatInputMaxHeight)
                             .clip(shapes.card)
                             .background(colors.surface)
                             .padding(horizontal = spacing.md, vertical = spacing.sm),

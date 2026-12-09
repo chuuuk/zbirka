@@ -85,6 +85,10 @@ data class ZbirkaSizes(
     val aiBannerHeight: Dp = 52.dp,
     val aiBannerElevation: Dp = 8.dp,
     val framePickerThumbSize: Dp = 84.dp,
+    val chatInputMaxHeight: Dp = 132.dp,
+    val tooltipDashLength: Dp = 4.dp,
+    val tooltipDashGap: Dp = 3.dp,
+    val tooltipStrokeWidth: Dp = 1.5.dp,
 )
 
 @Immutable

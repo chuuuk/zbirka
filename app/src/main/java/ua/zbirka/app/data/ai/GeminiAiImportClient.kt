@@ -24,6 +24,7 @@ import ua.zbirka.app.domain.model.DraftId
 import ua.zbirka.app.domain.model.ImportConflict
 import ua.zbirka.app.domain.model.ImportConflictTarget
 import ua.zbirka.app.domain.model.Ingredient
+import ua.zbirka.app.domain.model.IngredientExplanation
 import ua.zbirka.app.domain.model.IngredientGroup
 import ua.zbirka.app.domain.model.MeasurementUnit
 import ua.zbirka.app.domain.model.RecipeDraft
@@ -794,7 +795,7 @@ class GeminiAiImportClient : AiImportClient {
                 .removeSuffix("```")
                 .trim()
             val root = runCatching {
-                Json { ignoreUnknownKeys = true }.parseToJsonElement(cleaned) as? JsonObject
+                json.parseToJsonElement(cleaned) as? JsonObject
             }.getOrNull()
             val parsedTags: List<String> = (root?.get("tags") as? JsonArray)
                 ?.mapNotNull { elem -> (elem as? JsonPrimitive)?.contentOrNull?.trim()?.removePrefix("#") }
@@ -811,6 +812,55 @@ class GeminiAiImportClient : AiImportClient {
             require(parsedTags.isNotEmpty()) { "No tags returned." }
             AppEventLogger.log("AI", "Suggested ${parsedTags.size} tags for '${draft.title.ifBlank { "draft" }}'")
             parsedTags
+        }
+    }
+
+    /**
+     * Fetches a concise, plain-language explanation ("What it is") and practical substitutes
+     * ("Substitutes") for an uncommon/specialty ingredient in the active app language.
+     */
+    suspend fun explainIngredient(
+        apiKey: String,
+        modelName: String,
+        ingredientName: String,
+        recipeTitle: String,
+        targetLanguageTag: String,
+    ): Result<IngredientExplanation> = withContext(Dispatchers.IO) {
+        runCatching {
+            val safeModel = AiModelConfig.sanitizeModelName(modelName)
+            val isUkrainian = targetLanguageTag.startsWith("uk", ignoreCase = true)
+            val languageName = if (isUkrainian) "Ukrainian" else "English"
+            val dishContext = if (recipeTitle.isNotBlank()) " in the dish \"$recipeTitle\"" else ""
+            val prompt = """
+                Explain the culinary ingredient "$ingredientName"$dishContext for a home cook in $languageName.
+                Return ONLY a JSON object with two concise fields:
+                {"whatItIs": "1-2 plain sentences explaining what it is and its flavor or role.", "substitutes": "1-2 practical home-kitchen substitutes with brief proportion or flavor notes."}
+                Do not use markdown formatting or bullet symbols.
+            """.trimIndent()
+
+            val parts = buildJsonArray {
+                add(buildJsonObject { put("text", prompt) })
+            }
+            val raw = callGenerateContent(apiKey, safeModel, parts)
+            val cleaned = raw.trim()
+                .removePrefix("```json")
+                .removePrefix("```")
+                .removeSuffix("```")
+                .trim()
+            val root = runCatching {
+                json.parseToJsonElement(cleaned) as? JsonObject
+            }.getOrNull()
+            val whatItIs = (root?.get("whatItIs") as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            val substitutes = (root?.get("substitutes") as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            require(whatItIs.isNotBlank() && substitutes.isNotBlank()) {
+                "Incomplete ingredient explanation response."
+            }
+            AppEventLogger.log("AI", "Explained uncommon ingredient '$ingredientName'")
+            IngredientExplanation(
+                ingredientName = ingredientName,
+                whatItIs = whatItIs,
+                substitutes = substitutes,
+            )
         }
     }
 

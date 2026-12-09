@@ -419,7 +419,7 @@
     <string name="menu_holiday_autumn">Осіння вечеря</string>
     <string name="link_modal_title">Імпорт за посиланням</string>
     <string name="link_modal_hint">Вставте посилання на рецепт</string>
-    <string name="link_modal_import">Імпортувати</string>
+    <string name="link_modal_import">Створити</string>
     <string name="link_import_loading">Завантажуємо рецепт за посиланням…</string>
     <string name="link_restricted_title">Не вдалося прочитати посилання автоматично</string>
     <string name="link_restricted_body">Ця сторінка (наприклад, Instagram Reels або закритий пост) вимагає входу або не віддає текст рецепта. Вставте опис рецепта нижче для розбору через ШІ або спробуйте ще раз.</string>
@@ -501,10 +501,16 @@
     <string name="paste_text_ai_modal_hint">Встав або напиши рецепт, інгредієнти чи нотатки…</string>
     <string name="paste_text_ai_modal_action">Сформувати з ШІ</string>
     <string name="ai_chat_welcome_v2">Підкажу, скільки варити, як змінити кількість продуктів під потрібну кількість порцій, чим замінити інгредієнт і яку температуру обрати для випікання</string>
-    <string name="ai_chat_thinking_1">Думаю…</string>
-    <string name="ai_chat_thinking_2">Обмірковую…</string>
-    <string name="ai_chat_thinking_3">Шукаю…</string>
-    <string name="ai_chat_thinking_4">Уточнюю…</string>
+    <string name="ai_chat_thinking_1">Думаю</string>
+    <string name="ai_chat_thinking_2">Обмірковую</string>
+    <string name="ai_chat_thinking_3">Шукаю</string>
+    <string name="ai_chat_thinking_4">Уточнюю</string>
+    <string name="ai_chat_thinking_5">Звіряю</string>
+    <string name="ai_chat_thinking_6">Прикидаю</string>
+    <string name="ai_chat_thinking_7">Перевіряю</string>
+    <string name="ai_chat_thinking_8">Підбираю</string>
+    <string name="ai_chat_thinking_9">Згадую</string>
+    <string name="ai_chat_thinking_10">Аналізую</string>
     <string name="ai_chat_retry">Повторити</string>
     <string name="cook_ask_ai_button">Спитати у ШІ</string>
     <string name="cook_ai_panel_title">ШІ-помічник</string>
@@ -517,4 +523,10 @@
     <string name="cook_ai_prompt_4">Як виправити консистенцію, якщо щось пішло не так?</string>
     <string name="cook_ai_prompt_5">Як не пересушити чи не переварити страву?</string>
     <string name="cook_ai_prompt_6">Яка маленька хитрість покращить цей крок?</string>
+    <string name="ingredient_tooltip_what_title">Що це</string>
+    <string name="ingredient_tooltip_substitutes_title">Чим замінити</string>
+    <string name="ingredient_tooltip_loading">Шукаємо підказку про інгредієнт…</string>
+    <string name="ingredient_tooltip_offline_fallback">Підключи інтернет або додай ключ Gemini в Налаштуваннях, щоб завантажити опис і заміни для цього інгредієнта.</string>
+    <string name="changelog_1_1_6_title">1.1.6 — Клавіатура в чаті, підказки інгредієнтів і свайп рецептів</string>
+    <string name="changelog_1_1_6_body">• Виправлено висоту поля вводу в Кулінарному чаті при відкритті клавіатури.\n• Додано вибір одного слова на кожен запит із плавною циклічною анімацією крапок без зсуву тексту.\n• Перейменовано кнопку підтвердження імпорту за посиланням на «Створити».\n• Перенесено кнопку «Спитати у ШІ» з акцентною полуничкою у верхню панель приготування, виправлено обрізання тексту таймера та додано плавне приховування кнопки ШІ при відкритому міні-чаті.\n• Додано інтерактивні підказки («Що це» та «Чим замінити») для рідкісних інгредієнтів із локальним кешуванням.\n• Додано горизонтальний свайп між рецептами прямо на екрані рецепта.</string>
 </resources>
