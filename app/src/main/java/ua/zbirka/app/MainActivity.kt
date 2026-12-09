@@ -1,14 +1,18 @@
 package ua.zbirka.app
 
+import android.Manifest
 import android.app.Activity
 import android.app.DatePickerDialog
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.speech.RecognizerIntent
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.activity.SystemBarStyle
@@ -115,6 +119,7 @@ import ua.zbirka.app.domain.model.DraftId
 import ua.zbirka.app.domain.model.IngredientExplanation
 import ua.zbirka.app.domain.model.Menu
 import ua.zbirka.app.domain.model.MenuId
+import ua.zbirka.app.domain.model.NotARecipeException
 import ua.zbirka.app.domain.model.Recipe
 import ua.zbirka.app.domain.model.RecipeDraft
 import ua.zbirka.app.domain.model.RecipeFilter
@@ -151,7 +156,9 @@ import ua.zbirka.app.ui.navigation.ShareIntakeParser
 import ua.zbirka.app.ui.navigation.SharedIntakePayload
 import ua.zbirka.app.ui.navigation.ZbirkaBackStack
 import ua.zbirka.app.ui.navigation.ZbirkaRoute
+import ua.zbirka.app.ui.components.NonRecipeErrorOverlay
 import ua.zbirka.app.ui.screens.AiCookingChatScreen
+import ua.zbirka.app.ui.screens.ThinkingWordPicker
 import ua.zbirka.app.ui.screens.CookModeScreen
 import ua.zbirka.app.ui.screens.CreateRecipeScreen
 import ua.zbirka.app.ui.screens.EngineeringMenuScreen
@@ -507,6 +514,22 @@ private fun ZbirkaAppRoot(
         }
     }
 
+    var showNonRecipeError by remember { mutableStateOf(false) }
+    var nonRecipePhraseIndex by remember { mutableStateOf(-1) }
+
+    fun handleImportFailure(err: Throwable) {
+        val isNotRecipe = err is NotARecipeException || err.cause is NotARecipeException
+        if (isNotRecipe) {
+            nonRecipePhraseIndex = ThinkingWordPicker.pickNextIndex(
+                poolSize = 12,
+                previousIndex = nonRecipePhraseIndex,
+            )
+            showNonRecipeError = true
+        } else {
+            aiErrorMessage = ImportErrorMapper.toUserMessage(localizedContext, err)
+        }
+    }
+
     fun copyUriToTempFile(uri: Uri, prefix: String, extension: String): File? = runCatching {
         val outFile = File(baseContext.cacheDir, "${prefix}_${UUID.randomUUID()}.$extension")
         baseContext.contentResolver.openInputStream(uri)?.use { input ->
@@ -598,7 +621,7 @@ private fun ZbirkaAppRoot(
                     )
                     failedImportExtractedText = extractedTextForFallback
                     failedImportSourceUrl = sourceUrlForFallback
-                    aiErrorMessage = ImportErrorMapper.toUserMessage(localizedContext, err)
+                    handleImportFailure(err)
                 }
             } catch (ce: CancellationException) {
                 isProcessingAi = false
@@ -613,7 +636,7 @@ private fun ZbirkaAppRoot(
                 )
                 failedImportExtractedText = extractedTextForFallback
                 failedImportSourceUrl = sourceUrlForFallback
-                aiErrorMessage = ImportErrorMapper.toUserMessage(localizedContext, t)
+                handleImportFailure(t)
             }
         }
     }
@@ -766,7 +789,7 @@ private fun ZbirkaAppRoot(
                 }
             }.onFailure { err ->
                 AppEventLogger.logException("AI", "Photo import failed (model=${settings.aiModelName})", err)
-                aiErrorMessage = ImportErrorMapper.toUserMessage(localizedContext, err)
+                handleImportFailure(err)
             }
             tempFiles.forEach { it.delete() }
         }
@@ -821,7 +844,7 @@ private fun ZbirkaAppRoot(
                     )
                 }.onFailure { err ->
                     AppEventLogger.logException("LINK", "Video import failed (model=${settings.aiModelName})", err)
-                    aiErrorMessage = ImportErrorMapper.toUserMessage(localizedContext, err)
+                    handleImportFailure(err)
                 }
             } catch (ce: CancellationException) {
                 isProcessingAi = false
@@ -830,7 +853,7 @@ private fun ZbirkaAppRoot(
             } catch (t: Throwable) {
                 isProcessingAi = false
                 AppEventLogger.logException("LINK", "Unexpected error during video import", t)
-                aiErrorMessage = ImportErrorMapper.toUserMessage(localizedContext, t)
+                handleImportFailure(t)
             } finally {
                 tempFile?.delete()
             }
@@ -876,7 +899,7 @@ private fun ZbirkaAppRoot(
                 AppEventLogger.logException("AI", "Voice import failed (model=${settings.aiModelName})", err)
                 failedImportExtractedText = clean
                 failedImportSourceUrl = null
-                aiErrorMessage = ImportErrorMapper.toUserMessage(localizedContext, err)
+                handleImportFailure(err)
             }
         }
     }
@@ -905,6 +928,46 @@ private fun ZbirkaAppRoot(
         contract = ActivityResultContracts.GetContent(),
     ) { uri ->
         if (uri != null) processVideoUri(uri)
+    }
+
+    var pendingCameraPhotoUri by remember { mutableStateOf<Uri?>(null) }
+
+    val takePictureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture(),
+    ) { success ->
+        val capturedUri = pendingCameraPhotoUri
+        pendingCameraPhotoUri = null
+        if (success && capturedUri != null) {
+            processPhotoUris(listOf(capturedUri))
+        }
+    }
+
+    fun launchCameraCapture() {
+        runCatching {
+            val cameraDir = File(baseContext.cacheDir, "camera").apply { mkdirs() }
+            val photoFile = File(cameraDir, "recipe_capture_${System.currentTimeMillis()}.jpg")
+            val contentUri = FileProvider.getUriForFile(
+                baseContext,
+                "${baseContext.packageName}.fileprovider",
+                photoFile,
+            )
+            pendingCameraPhotoUri = contentUri
+            takePictureLauncher.launch(contentUri)
+        }.onFailure { err ->
+            pendingCameraPhotoUri = null
+            AppEventLogger.logException("MEDIA", "Camera capture failed to launch", err)
+            aiErrorMessage = localizedContext.getString(R.string.camera_permission_denied)
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            launchCameraCapture()
+        } else {
+            aiErrorMessage = localizedContext.getString(R.string.camera_permission_denied)
+        }
     }
 
     val visualMediaImportPicker = rememberLauncherForActivityResult(
@@ -1091,12 +1154,14 @@ private fun ZbirkaAppRoot(
     }
 
     BackHandler(
-        enabled = showAiActionSheet ||
+        enabled = showNonRecipeError ||
+            showAiActionSheet ||
             showCustomListsSheet ||
             quickPreviewRecipe != null ||
             backStack.canNavigateBack,
     ) {
         when {
+            showNonRecipeError -> showNonRecipeError = false
             showAiActionSheet -> showAiActionSheet = false
             showCustomListsSheet -> {
                 showCustomListsSheet = false
@@ -2439,6 +2504,19 @@ private fun ZbirkaAppRoot(
                                     showPasteTextAiDialog = true
                                 }
                         },
+                        onTakePhotoImport = {
+                            showAiActionSheet = false
+                            aiErrorMessage = null
+                            val hasCameraPerm = ContextCompat.checkSelfPermission(
+                                baseContext,
+                                Manifest.permission.CAMERA,
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (hasCameraPerm) {
+                                launchCameraCapture()
+                            } else {
+                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                            }
+                        },
                         onPhotoOrVideoImport = {
                             showAiActionSheet = false
                             aiErrorMessage = null
@@ -2455,6 +2533,22 @@ private fun ZbirkaAppRoot(
                             showAiActionSheet = false
                             aiErrorMessage = null
                             showLinkImportDialog = true
+                        },
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = showNonRecipeError,
+                    enter = fadeIn(tween(ZbirkaMotion.DIALOG_TRANSITION_MS, easing = FastOutSlowInEasing)),
+                    exit = fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)),
+                ) {
+                    NonRecipeErrorOverlay(
+                        phraseIndex = nonRecipePhraseIndex,
+                        canRetry = lastFailedInput != null,
+                        onBack = { showNonRecipeError = false },
+                        onRetry = {
+                            showNonRecipeError = false
+                            lastFailedInput?.invoke()
                         },
                     )
                 }

@@ -17,7 +17,7 @@
   <img src="https://img.shields.io/badge/Kotlin-2.0%2B-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
   <img src="https://img.shields.io/badge/AI-Google%20Gemini-1C4AFF?style=flat-square&logo=googlegemini&logoColor=white" alt="Gemini AI" />
-  <img src="https://img.shields.io/badge/Release-1.1.6-3358FF?style=flat-square" alt="Release 1.1.6" />
+  <img src="https://img.shields.io/badge/Release-1.1.7-3358FF?style=flat-square" alt="Release 1.1.7" />
 </p>
 
 ---
@@ -44,8 +44,8 @@
 ## ✨ Features
 
 ### 🧠 Smart AI Recipe Import, Frame Picker & Review Gate
-- Two streamlined Home popovers (**`+ Add recipe`** for *Create manually* / *Paste text (AI)*, and the **accent-colored strawberry mascot AI button** for *Culinary chat*, *By voice*, unified *Photo or video*, and *From link*) plus direct **Android Share Sheet** intake.
-- Supports **recipe websites (JSON-LD)**, **YouTube videos**, **Instagram Reels**, **photos**, **local videos**, **pasted text**, and **voice dictation** — with a **manual stop-frame cover picker carousel** for video imports, clean play-icon-free Instagram covers, and **AI tag auto-generation** inside the editor.
+- Two streamlined Home popovers (**`+ Add recipe`** for *Create manually* / *Paste text (AI)*, and the **accent-colored strawberry mascot AI button** for *Culinary chat*, *By voice*, *Take photo* via camera, unified *Photo or video*, and *From link*) plus direct **Android Share Sheet** intake.
+- Supports **recipe websites (JSON-LD)**, **YouTube videos**, **Instagram Reels**, **camera & gallery photos**, **local videos**, **pasted text**, and **voice dictation** — with a **manual stop-frame cover picker carousel** for video imports, clean play-icon-free Instagram covers, **AI tag auto-generation**, and strict **anti-hallucination detection** that shows a friendly animated error screen instead of inventing fake recipes.
 - Always routes AI extractions through a mandatory **Review Gate** and smart **duplicate recipe detection** (*Open existing* / *Update existing* / *Save as copy*) before saving.
 
 ### 🍓 Animated Strawberry Mascot & Theme-Accent AI Glow

@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -114,6 +115,7 @@ fun AiActionSheet(
     onDismiss: () -> Unit,
     onOpenCookingChat: () -> Unit,
     onVoiceImport: () -> Unit,
+    onTakePhotoImport: () -> Unit = {},
     onPhotoOrVideoImport: () -> Unit,
     onLinkImport: () -> Unit,
 ) {
@@ -174,6 +176,11 @@ fun AiActionSheet(
                     label = stringResource(R.string.create_tile_voice),
                     icon = Icons.Rounded.Mic,
                     onClick = onVoiceImport,
+                )
+                PopoverActionButton(
+                    label = stringResource(R.string.ai_popover_take_photo),
+                    icon = Icons.Rounded.PhotoCamera,
+                    onClick = onTakePhotoImport,
                 )
                 PopoverActionButton(
                     label = stringResource(R.string.ai_popover_photo_or_video),

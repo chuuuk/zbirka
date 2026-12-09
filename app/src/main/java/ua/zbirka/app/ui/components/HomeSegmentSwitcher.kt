@@ -19,8 +19,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Book
-import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -187,7 +187,7 @@ fun HomeSegmentSwitcher(
             )
             SegmentTabItem(
                 label = stringResource(R.string.tab_menus),
-                icon = Icons.Rounded.CalendarMonth,
+                icon = Icons.AutoMirrored.Rounded.MenuBook,
                 contentColor = menusContentColor,
                 onClick = { onSelectSegment(HomeSegment.MENUS) },
                 modifier = Modifier.weight(1f),

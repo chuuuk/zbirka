@@ -434,9 +434,17 @@ fun ManualRecipeEditorScreen(
 
                 Spacer(modifier = Modifier.height(spacing.md))
 
-                FieldHeading(stringResource(R.string.editor_field_title))
+                Text(
+                    text = stringResource(R.string.editor_field_title_heading),
+                    style = typography.sectionHeading,
+                    color = colors.ink,
+                )
                 Spacer(modifier = Modifier.height(spacing.xs))
-                SimpleInputBox(value = title, onValueChange = { title = it }, placeholder = stringResource(R.string.editor_field_title))
+                SimpleInputBox(
+                    value = title,
+                    onValueChange = { title = it },
+                    placeholder = stringResource(R.string.editor_field_title_placeholder),
+                )
 
                 // Preparation (Steps + natural-text Gemini builder) section — directly below Recipe title
                 Spacer(modifier = Modifier.height(spacing.md))

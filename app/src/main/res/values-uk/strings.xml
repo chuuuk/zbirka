@@ -46,7 +46,7 @@
     <string name="unit_tbsp">ст. л.</string>
     <string name="unit_cup">скл.</string>
     <string name="unit_pcs">шт</string>
-    <string name="unit_pinch">щіпка</string>
+    <string name="unit_pinch">дрібка</string>
     <string name="unit_to_taste">за смаком</string>
 
     <!-- Quick Preview & Detail -->
@@ -498,7 +498,7 @@
     <string name="add_popover_paste_text_ai">Вставити текст (ШІ)</string>
     <string name="ai_popover_photo_or_video">Фото або відео</string>
     <string name="paste_text_ai_modal_title">Вставити текст рецепта</string>
-    <string name="paste_text_ai_modal_hint">Встав або напиши рецепт, інгредієнти чи нотатки…</string>
+    <string name="paste_text_ai_modal_hint">Встав або напиши рецепт, інгредієнти, нотатки чи посилання…</string>
     <string name="paste_text_ai_modal_action">Сформувати з ШІ</string>
     <string name="ai_chat_welcome_v2">Підкажу, скільки варити, як змінити кількість продуктів під потрібну кількість порцій, чим замінити інгредієнт і яку температуру обрати для випікання</string>
     <string name="ai_chat_thinking_1">Думаю</string>
@@ -529,4 +529,24 @@
     <string name="ingredient_tooltip_offline_fallback">Підключи інтернет або додай ключ Gemini в Налаштуваннях, щоб завантажити опис і заміни для цього інгредієнта.</string>
     <string name="changelog_1_1_6_title">1.1.6 — Клавіатура в чаті, підказки інгредієнтів і свайп рецептів</string>
     <string name="changelog_1_1_6_body">• Виправлено висоту поля вводу в Кулінарному чаті при відкритті клавіатури.\n• Додано вибір одного слова на кожен запит із плавною циклічною анімацією крапок без зсуву тексту.\n• Перейменовано кнопку підтвердження імпорту за посиланням на «Створити».\n• Перенесено кнопку «Спитати у ШІ» з акцентною полуничкою у верхню панель приготування, виправлено обрізання тексту таймера та додано плавне приховування кнопки ШІ при відкритому міні-чаті.\n• Додано інтерактивні підказки («Що це» та «Чим замінити») для рідкісних інгредієнтів із локальним кешуванням.\n• Додано горизонтальний свайп між рецептами прямо на екрані рецепта.</string>
+    <string name="editor_field_title_heading">Назва</string>
+    <string name="editor_field_title_placeholder">Введіть назву рецепту</string>
+    <string name="ai_popover_take_photo">Сфотографувати</string>
+    <string name="camera_permission_denied">Надай доступ до камери, щоб сфотографувати рецепт.</string>
+    <string name="non_recipe_error_1">Упс, здається тут немає рецепту</string>
+    <string name="non_recipe_error_2">Ой дідько, здається це не рецепт</string>
+    <string name="non_recipe_error_3">Ох, але ж тут немає рецепту</string>
+    <string name="non_recipe_error_4">Халепа, не вдалось розпізнати рецепт</string>
+    <string name="non_recipe_error_5">Йой, сталась халепа, але я не розпізнав рецепт</string>
+    <string name="non_recipe_error_6">Хм... Здається я не можу зрозуміти рецепт</string>
+    <string name="non_recipe_error_7">Ой йой, здається тут щось не те...</string>
+    <string name="non_recipe_error_8">Ех, схоже, це зовсім не про готування</string>
+    <string name="non_recipe_error_9">Ой, тут навіть дрібки рецепту не знайшлось</string>
+    <string name="non_recipe_error_10">Гм, це цікаво, але на страву не схоже</string>
+    <string name="non_recipe_error_11">Отакої... Здається, це не з нашої кухні</string>
+    <string name="non_recipe_error_12">Ой лишенько, рецепту тут так і не видно</string>
+    <string name="non_recipe_action_back">Назад</string>
+    <string name="non_recipe_action_retry">Спробувати ще раз</string>
+    <string name="changelog_1_1_7_title">1.1.7 — Плавніші анімації маскота, камера, «дрібка» та захист від галюцинацій</string>
+    <string name="changelog_1_1_7_body">• Оновлено анімації маскота-полунички з різноманітними м’якими рухами, паузами між циклами та підтримкою системного режиму зменшення анімацій.\n• Виправлено краї та фон модального вікна «Смачного!» у режимі готування.\n• Замінено іконку вкладки «Меню» на книжку меню (MenuBook).\n• Прибрано дублювання підпису поля назви при створенні рецепта («Назва» + підказка «Введіть назву рецепту»).\n• Замінено «щіпка» на природне українське «дрібка».\n• Додано дію «Сфотографувати» у швидке меню ШІ для фотографування рецептів прямо з камери.\n• Уточнено підказку у полі «Вставити текст рецепта» із згадкою про посилання.\n• Додано захист від вигадування рецептів і приязний анімований екран помилки, якщо у файлі чи тексті немає рецепта.</string>
 </resources>

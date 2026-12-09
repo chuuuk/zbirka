@@ -488,7 +488,7 @@
     <string name="add_popover_paste_text_ai">Paste text (AI)</string>
     <string name="ai_popover_photo_or_video">Photo or video</string>
     <string name="paste_text_ai_modal_title">Paste recipe text</string>
-    <string name="paste_text_ai_modal_hint">Paste or type a recipe, ingredients, or cooking notes…</string>
+    <string name="paste_text_ai_modal_hint">Paste or type a recipe, ingredients, notes, or a link…</string>
     <string name="paste_text_ai_modal_action">Create with AI</string>
     <string name="ai_chat_welcome_v2">I can help with cooking times, scaling ingredients for your servings, ingredient substitutions, and choosing the right baking temperature</string>
     <string name="ai_chat_thinking_1">Thinking</string>
@@ -519,4 +519,24 @@
     <string name="ingredient_tooltip_offline_fallback">Connect to the internet or add a Gemini key in Settings to load detailed flavor &amp; substitute tips for this ingredient.</string>
     <string name="changelog_1_1_6_title">1.1.6 — Chat Keyboard Fix, Ingredient Tooltips &amp; Recipe Swiping</string>
     <string name="changelog_1_1_6_body">• Fixed Culinary Chat input bar height when the keyboard opens.\n• Added per-query thinking words with smooth cyclic dot animation (without jitter).\n• Renamed the URL import confirmation button to Create.\n• Moved Ask AI with the accent strawberry mascot to the Cook Mode top bar, fixed timer button text clipping, and smoothly hid the AI button while the mini-chat is open.\n• Added interactive dashed tooltips (What it is &amp; Substitutes) for uncommon ingredients with local caching on Recipe and Cook Mode screens.\n• Added horizontal swipe navigation between recipes on the Recipe Detail screen.</string>
+    <string name="editor_field_title_heading">Title</string>
+    <string name="editor_field_title_placeholder">Enter recipe title</string>
+    <string name="ai_popover_take_photo">Take photo</string>
+    <string name="camera_permission_denied">Grant camera permission to photograph a recipe.</string>
+    <string name="non_recipe_error_1">Oops, looks like there\'s no recipe here</string>
+    <string name="non_recipe_error_2">Oh dear, this doesn\'t seem to be a recipe</string>
+    <string name="non_recipe_error_3">Well, there\'s no recipe to be found here</string>
+    <string name="non_recipe_error_4">Oh snap, I couldn\'t spot a recipe in this</string>
+    <string name="non_recipe_error_5">Whoops, something went sideways — no recipe here</string>
+    <string name="non_recipe_error_6">Hmm... I can\'t quite make out a recipe here</string>
+    <string name="non_recipe_error_7">Uh-oh, looks like this isn\'t quite right...</string>
+    <string name="non_recipe_error_8">Well, this doesn\'t look like cooking at all</string>
+    <string name="non_recipe_error_9">Oops, not even a pinch of a recipe in here</string>
+    <string name="non_recipe_error_10">Hmm, interesting — just not a dish I can cook</string>
+    <string name="non_recipe_error_11">Oh boy... this seems to be from another kitchen</string>
+    <string name="non_recipe_error_12">Yikes, still no sign of a recipe here</string>
+    <string name="non_recipe_action_back">Back</string>
+    <string name="non_recipe_action_retry">Try again</string>
+    <string name="changelog_1_1_7_title">1.1.7 — Gentler Mascot Motion, Camera Capture &amp; Non-Recipe Guard</string>
+    <string name="changelog_1_1_7_body">• Refined strawberry mascot animations with varied gentle motion, natural pauses, and system reduced-motion support.\n• Smoothed edge rendering on the Bon Appétit modal in Cook Mode.\n• Replaced the Menus tab calendar icon with MenuBook.\n• Cleaned up the recipe title field header and placeholder in the editor.\n• Normalized Ukrainian pinch unit wording to «дрібка».\n• Added Take photo to the quick-action AI menu with clean camera permission handling.\n• Updated the Paste recipe text placeholder to mention links.\n• Added strict anti-hallucination recipe guards and an animated error screen when non-recipe content is submitted.</string>
 </resources>

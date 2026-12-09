@@ -27,6 +27,7 @@ import ua.zbirka.app.domain.model.Ingredient
 import ua.zbirka.app.domain.model.IngredientExplanation
 import ua.zbirka.app.domain.model.IngredientGroup
 import ua.zbirka.app.domain.model.MeasurementUnit
+import ua.zbirka.app.domain.model.NotARecipeException
 import ua.zbirka.app.domain.model.RecipeDraft
 import ua.zbirka.app.domain.model.ReviewDraft
 import ua.zbirka.app.domain.model.SourceType
@@ -256,6 +257,12 @@ object GeminiResponseParser {
         val cleaned = stripMarkdownFences(rawModelText)
         val dto = json.decodeFromString<GeminiRecipeResponseDto>(cleaned)
 
+        if (dto.contentKind.equals("NOT_A_RECIPE", ignoreCase = true) ||
+            dto.contentKind.equals("UNRECOGNIZED", ignoreCase = true)
+        ) {
+            throw NotARecipeException()
+        }
+
         val isMenu = dto.contentKind.equals("MENU", ignoreCase = true) &&
             dto.detectedMenu != null &&
             dto.detectedMenu.totalDishes > 0
@@ -429,11 +436,13 @@ class GeminiAiImportClient : AiImportClient {
             Translate and naturally adapt ALL user-facing text (title, description, ingredient names, notes, step titles, step instructions, tags, and conflict messages) strictly into natural, idiomatic $targetLang.
             Adapt foreign or compound dish titles into authentic, natural culinary phrasing rather than awkward transliterations or literal word-for-word hybrids (for example, in Ukrainian adapt "DONUT SUSHIS" naturally to "Суші-пончики" rather than "Суші-донеци", and use proper meat cut terms such as "бараняча лопатка", "каре ягняти", or "корма з баранини").
             Ensure descriptions and tags read like a real native cookbook in $targetLang.
-            Convert imperial/US units (oz, lb, fl oz, cups, pt, qt, °F) into metric units (g, kg, ml, l, °C). Keep tsp, tbsp, pcs, pinch, to_taste only when idiomatic.
+            Convert imperial/US units (oz, lb, fl oz, cups, pt, qt, °F) into metric units (g, kg, ml, l, °C). Keep tsp, tbsp, pcs, pinch, to_taste only when idiomatic. In Ukrainian, ALWAYS write "дрібка" (never "щіпка") when referring to a pinch.
             For cooking oil used in deep-frying, oil submersion, or generous frying (e.g., heating oil to 175–180 °C, frying in batches until golden, or deep-frying), NEVER assign "to_taste"; infer and populate a realistic metric volume in "ml" (e.g., 400–800 ml for deep-frying or 100–250 ml for generous/shallow frying) based on servings, while always preserving any explicit oil quantity stated in the source text.
-            First classify whether the input is a single recipe ("RECIPE") or a multi-dish occasion/restaurant menu ("MENU").
+            STRICT ANTI-HALLUCINATION RULE:
+            First classify whether the input genuinely contains a food recipe/cooking content ("RECIPE"), a multi-dish occasion/restaurant menu ("MENU"), or is NOT a recipe/cooking content ("NOT_A_RECIPE").
+            If the input (photo, video, link, voice transcript, or text) is NOT a recipe, NOT cooking content, and NOT a food menu (e.g., random objects, selfies, landscapes, memes, unreadable blur, gibberish, or unrelated text), DO NOT invent, guess, or hallucinate fake ingredients, steps, or dishes. Return contentKind = "NOT_A_RECIPE", title = "", ingredients = [], steps = [].
             Return strictly valid JSON with keys:
-            contentKind ("RECIPE"|"MENU"),
+            contentKind ("RECIPE"|"MENU"|"NOT_A_RECIPE"),
             title (string), description (string), servings (int), prepTimeMinutes (int), cookTimeMinutes (int),
             difficulty ("EASY"|"MEDIUM"|"HARD"), tags (string[]),
             ingredients ([{name, group, amount, unit, note, confidence: "HIGH"|"LOW", conflictNote}]),
@@ -544,6 +553,11 @@ class GeminiAiImportClient : AiImportClient {
                     sourceSummary = sourceSummary,
                 )
 
+                val firstErr = firstParsed.exceptionOrNull()
+                if (firstErr is NotARecipeException) {
+                    throw firstErr
+                }
+
                 var resolved = if (firstParsed.isSuccess) {
                     firstParsed.getOrThrow()
                 } else {
@@ -594,7 +608,7 @@ class GeminiAiImportClient : AiImportClient {
                 }
 
                 if (resolved.isSparseEmptyRecipe) {
-                    throw SparseExtractionException(
+                    throw NotARecipeException(
                         "Could not extract ingredients or steps from this source.",
                     )
                 }

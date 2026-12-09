@@ -5,8 +5,8 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
-val appVersionName = "1.1.6"
-val appVersionCode = 8
+val appVersionName = "1.1.7"
+val appVersionCode = 9
 
 android {
     namespace = "ua.zbirka.app"

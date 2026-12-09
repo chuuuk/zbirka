@@ -5,7 +5,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import ua.zbirka.app.data.ai.GeminiResponseParser
 import ua.zbirka.app.domain.model.Ingredient
+import ua.zbirka.app.domain.model.NotARecipeException
+import ua.zbirka.app.domain.model.SourceType
 import ua.zbirka.app.ui.screens.ThinkingWordPicker
 import kotlin.random.Random
 
@@ -49,5 +52,13 @@ class UncommonIngredientPolicyTest {
             assertNotEquals(previous, next)
             previous = next
         }
+    }
+
+    @Test
+    fun geminiResponseParserRejectsNonRecipePayloadWithNotARecipeException() {
+        val raw = """{"contentKind":"NOT_A_RECIPE","title":"","ingredients":[],"steps":[]}"""
+        val result = GeminiResponseParser.parse(rawModelText = raw, sourceType = SourceType.PHOTO)
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull() is NotARecipeException)
     }
 }
