@@ -19,6 +19,7 @@ import ua.zbirka.app.domain.model.ShoppingScope
 import ua.zbirka.app.domain.model.Tag
 import ua.zbirka.app.domain.policy.DuplicateDetectionPolicy
 import ua.zbirka.app.domain.policy.DuplicateMatchReason
+import ua.zbirka.app.domain.policy.ReleaseNotesFormatter
 import java.io.File
 
 class Release110FeaturesTest {
@@ -163,7 +164,53 @@ class Release110FeaturesTest {
         assertTrue(enXml.contains("name=\"ai_import_loading_video\""))
         assertTrue(ukXml.contains("name=\"ai_import_loading_video\""))
 
-        assertTrue(File("../README.md").readText().contains("Release-1.1.0"))
-        assertTrue(File("../README.uk.md").readText().contains("1.1.0"))
+        assertTrue(File("../README.md").readText().contains("Release-1.1.1"))
+        assertTrue(File("../README.uk.md").readText().contains("1.1.1"))
+
+        val manifest = File("src/main/AndroidManifest.xml").readText()
+        assertTrue(manifest.contains("android.permission.REQUEST_INSTALL_PACKAGES"))
+        assertTrue(manifest.contains("androidx.core.content.FileProvider"))
+        assertTrue(File("src/main/res/xml/file_paths.xml").readText().contains("updates/"))
+
+        val formatterKt = File("src/main/java/ua/zbirka/app/domain/policy/ReleaseNotesFormatter.kt").readText()
+        assertFalse(formatterKt.contains("import android."))
+        assertFalse(formatterKt.contains("import androidx."))
+    }
+
+    @Test
+    fun releaseNotesFormatterExtractsActiveLanguageAndStripsMarkdown() {
+        val bilingual = """
+            ## 🇺🇦 Українська — Що нового у Збірці v1.1.1
+
+            - **Пряме оновлення:** завантаження APK в застосунку.
+            - Чисті нотатки без `Markdown`.
+
+            ---
+
+            ## 🇬🇧 English — What's New in Zbirka v1.1.1
+
+            - **In-app OTA update:** direct APK download and installer launch.
+            - Clean release notes without `Markdown`.
+
+            ---
+
+            ### 📦 Installation
+            Download **`zbirka-1.1.1-release.apk`** below.
+        """.trimIndent()
+
+        val uk = ReleaseNotesFormatter.formatForLanguage(bilingual, "uk")
+        assertTrue(uk.contains("• Пряме оновлення: завантаження APK в застосунку."))
+        assertTrue(uk.contains("• Чисті нотатки без Markdown."))
+        assertFalse(uk.contains("##"))
+        assertFalse(uk.contains("**"))
+        assertFalse(uk.contains("In-app OTA update"))
+
+        val en = ReleaseNotesFormatter.formatForLanguage(bilingual, "en")
+        assertTrue(en.contains("• In-app OTA update: direct APK download and installer launch."))
+        assertTrue(en.contains("• Clean release notes without Markdown."))
+        assertFalse(en.contains("##"))
+        assertFalse(en.contains("**"))
+        assertFalse(en.contains("Пряме оновлення"))
+        assertFalse(en.contains("Installation"))
     }
 }

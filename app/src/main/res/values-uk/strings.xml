@@ -217,6 +217,12 @@
     <string name="update_dialog_subtitle">Нова версія Збірки (%1$s) вже доступна на GitHub.</string>
     <string name="update_action_update">Оновити</string>
     <string name="update_action_later">Пізніше</string>
+    <string name="update_downloading">Завантаження оновлення…</string>
+    <string name="update_downloading_percent">Завантаження оновлення… %1$d%%</string>
+    <string name="update_permission_needed">Дозволь встановлення оновлень із цього джерела в налаштуваннях Android, щоб Збірка могла оновлюватися напряму.</string>
+    <string name="update_open_settings">Відкрити налаштування</string>
+    <string name="update_download_failed">Не вдалося завантажити оновлення. Перевір з’єднання та спробуй ще раз.</string>
+    <string name="update_action_retry">Повторити</string>
     <string name="cd_clear_search">Очистити пошук</string>
     <string name="cd_move_up">Перемістити вгору</string>
     <string name="cd_move_down">Перемістити вниз</string>
@@ -282,8 +288,8 @@
     <string name="duplicate_action_open_existing">Відкрити наявний</string>
     <string name="duplicate_action_update_existing">Оновити наявний</string>
     <string name="duplicate_action_save_copy">Зберегти як копію</string>
-    <string name="changelog_1_1_0_title">Версія 1.1.0</string>
-    <string name="changelog_1_1_0_body">• Насичене ШІ-підсвічування по периметру в акцентному кольорі активної теми\n• Анімований маскот-полуничка у порожніх станах, під час ШІ-імпорту, в Кулінарному чаті, нотатках та після завершення готування\n• Автоматичний кадр-обкладинка з відеоімпорту та чисті обкладинки з Instagram без іконки Play\n• Захист від дублікатів рецептів, тегів і позицій у списку покупок\n• Вищий і чіткіший швидкий перегляд та повноекранне затемнення для оверлеїв\n• Плавні анімації фільтрів/сортування та збереження позиції прокрутки списку</string>
+    <string name="changelog_1_1_0_title">Версія 1.1.1</string>
+    <string name="changelog_1_1_0_body">• Завантаження оновлень напряму в застосунку з індикатором прогресу та миттєвим запуском системного інсталятора Android\n• Чисте форматування нотаток релізу мовою застосунку без сирого Markdown\n• Автоматичне очищення старих кешованих APK-файлів при запуску\n• Усі покращення v1.1.0: насичене ШІ-підсвічування в кольорі теми, анімований маскот-полуничка, автообкладинка з відео, захист від дублікатів і плавні переходи</string>
     <string name="engineering_menu_title">Інженерне меню</string>
     <string name="engineering_tab_changelog">Зміни</string>
     <string name="engineering_tab_logs">Логи</string>

@@ -71,6 +71,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.res.pluralStringResource
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import ua.zbirka.app.data.remote.ApkDownloadState
+import ua.zbirka.app.data.remote.AppUpdateInstaller
 import ua.zbirka.app.data.remote.LinkImportDiagnostics
 import ua.zbirka.app.ui.components.MissingApiKeyCard
 import androidx.compose.ui.Alignment
@@ -179,6 +182,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         AppEventLogger.installCrashHandler(applicationContext)
+        AppUpdateInstaller.cleanupCachedApks(applicationContext)
         AppEventLogger.log("APP", "Zbirka launched (v${BuildConfig.VERSION_NAME})")
         runCatching { handleIncomingShareIntent(intent) }
             .onFailure { AppEventLogger.logException("SHARE", "Failed to parse launch intent", it) }
@@ -406,7 +410,62 @@ private fun ZbirkaAppRoot(
     }
     var splashState by remember { mutableStateOf(SplashLaunchState()) }
     var availableUpdateRelease by remember { mutableStateOf<AppReleaseInfo?>(null) }
+    var apkDownloadState by remember { mutableStateOf<ApkDownloadState>(ApkDownloadState.Idle) }
+    var activeDownloadJob by remember { mutableStateOf<Job?>(null) }
     var showHomeApiKeyDialog by remember { mutableStateOf(false) }
+
+    fun startInAppUpdate(release: AppReleaseInfo) {
+        val apkUrl = release.downloadUrl
+        if (apkUrl.isNullOrBlank()) {
+            availableUpdateRelease = null
+            apkDownloadState = ApkDownloadState.Idle
+            runCatching {
+                baseContext.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.htmlUrl)))
+            }
+            return
+        }
+        if (!AppUpdateInstaller.canInstallPackages(baseContext)) {
+            apkDownloadState = ApkDownloadState.NeedsInstallPermission
+            return
+        }
+        activeDownloadJob?.cancel()
+        apkDownloadState = ApkDownloadState.Downloading(progressPercent = 0, downloadedBytes = 0L, totalBytes = -1L)
+        activeDownloadJob = scope.launch {
+            val result = AppUpdateInstaller.downloadApk(
+                context = baseContext,
+                downloadUrl = apkUrl,
+                versionName = release.versionName,
+                onProgress = { percent, downloaded, total ->
+                    apkDownloadState = ApkDownloadState.Downloading(percent, downloaded, total)
+                },
+            )
+            result.onSuccess { apkFile ->
+                AppUpdateInstaller.launchSystemInstaller(baseContext, apkFile)
+                    .onSuccess {
+                        availableUpdateRelease = null
+                        apkDownloadState = ApkDownloadState.Idle
+                    }
+                    .onFailure { err ->
+                        apkDownloadState = ApkDownloadState.Error(err.message ?: "Install failed")
+                    }
+            }.onFailure { err ->
+                if (err is CancellationException) {
+                    apkDownloadState = ApkDownloadState.Idle
+                } else {
+                    apkDownloadState = ApkDownloadState.Error(err.message ?: "Download failed")
+                }
+            }
+        }
+    }
+
+    val unknownSourcesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) {
+        val pending = availableUpdateRelease
+        if (pending != null && AppUpdateInstaller.canInstallPackages(baseContext)) {
+            startInAppUpdate(pending)
+        }
+    }
 
     LaunchedEffect(persistedSettings) {
         if (persistedSettings != null) {
@@ -2552,16 +2611,30 @@ private fun ZbirkaAppRoot(
                 if (pendingUpdate != null) {
                     AppUpdateDialog(
                         release = pendingUpdate,
-                        onDismiss = { availableUpdateRelease = null },
-                        onUpdateClick = { targetUrl ->
+                        languageTag = activeLanguageTag,
+                        downloadState = apkDownloadState,
+                        onDismiss = {
+                            activeDownloadJob?.cancel()
+                            activeDownloadJob = null
+                            apkDownloadState = ApkDownloadState.Idle
                             availableUpdateRelease = null
+                        },
+                        onStartUpdate = {
+                            startInAppUpdate(pendingUpdate)
+                        },
+                        onOpenInstallSettings = {
                             runCatching {
-                                baseContext.startActivity(
-                                    Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)),
+                                unknownSourcesLauncher.launch(
+                                    AppUpdateInstaller.createUnknownSourcesSettingsIntent(baseContext),
                                 )
                             }.onFailure { err ->
-                                AppEventLogger.logException("UPDATE", "Failed to open release URL", err)
+                                AppEventLogger.logException("UPDATE", "Failed to open unknown sources settings", err)
                             }
+                        },
+                        onCancelDownload = {
+                            activeDownloadJob?.cancel()
+                            activeDownloadJob = null
+                            apkDownloadState = ApkDownloadState.Idle
                         },
                     )
                 }

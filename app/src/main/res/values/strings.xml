@@ -217,6 +217,12 @@
     <string name="update_dialog_subtitle">A new version of Zbirka (%1$s) is ready on GitHub.</string>
     <string name="update_action_update">Update</string>
     <string name="update_action_later">Later</string>
+    <string name="update_downloading">Downloading update…</string>
+    <string name="update_downloading_percent">Downloading update… %1$d%%</string>
+    <string name="update_permission_needed">Allow installing updates from this source in Android settings so Zbirka can install updates directly.</string>
+    <string name="update_open_settings">Open settings</string>
+    <string name="update_download_failed">Could not download the update. Please check your connection and try again.</string>
+    <string name="update_action_retry">Retry</string>
     <string name="cd_clear_search">Clear search</string>
     <string name="cd_move_up">Move up</string>
     <string name="cd_move_down">Move down</string>
@@ -272,8 +278,8 @@
     <string name="duplicate_action_open_existing">Open existing</string>
     <string name="duplicate_action_update_existing">Update existing</string>
     <string name="duplicate_action_save_copy">Save as copy</string>
-    <string name="changelog_1_1_0_title">Version 1.1.0</string>
-    <string name="changelog_1_1_0_body">• Vivid theme-accent AI perimeter glow across all six themes\n• Animated strawberry mascot in empty states, AI import, Culinary Chat, tips, and cooking completion\n• Automatic cover photo extraction for video imports and clean Instagram covers\n• Smart duplicate recipe, tag, and shopping item prevention\n• Taller, crisper Quick-Preview sheet and full-screen dimming scrims\n• Smooth filter/sort animations and preserved scroll position when returning from a recipe</string>
+    <string name="changelog_1_1_0_title">Version 1.1.1</string>
+    <string name="changelog_1_1_0_body">• In-app OTA APK download with live progress bar and direct Android package installer launch\n• Clean, language-matched release notes formatting without raw Markdown symbols\n• Automatic cleanup of cached update APKs on startup\n• Plus all v1.1.0 improvements: vivid theme-accent AI glow, animated strawberry mascot, video cover extraction, duplicate prevention, and smooth scroll/swipe polish</string>
     <string name="engineering_menu_title">Engineering Menu</string>
     <string name="engineering_tab_changelog">Changelog</string>
     <string name="engineering_tab_logs">App Logs</string>
