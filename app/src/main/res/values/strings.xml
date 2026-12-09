@@ -278,6 +278,8 @@
     <string name="duplicate_action_open_existing">Open existing</string>
     <string name="duplicate_action_update_existing">Update existing</string>
     <string name="duplicate_action_save_copy">Save as copy</string>
+    <string name="changelog_1_1_2_title">Version 1.1.2</string>
+    <string name="changelog_1_1_2_body">• Restored the exact original strawberry mascot artwork across Culinary Chat, AI import banner, empty states, recipe notes, and cooking completion with gentle Compose animations and theme-matched contrast framing</string>
     <string name="changelog_1_1_0_title">Version 1.1.1</string>
     <string name="changelog_1_1_0_body">• In-app OTA APK download with live progress bar and direct Android package installer launch\n• Clean, language-matched release notes formatting without raw Markdown symbols\n• Automatic cleanup of cached update APKs on startup\n• Plus all v1.1.0 improvements: vivid theme-accent AI glow, animated strawberry mascot, video cover extraction, duplicate prevention, and smooth scroll/swipe polish</string>
     <string name="engineering_menu_title">Engineering Menu</string>

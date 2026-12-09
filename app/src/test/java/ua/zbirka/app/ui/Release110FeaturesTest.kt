@@ -20,6 +20,7 @@ import ua.zbirka.app.domain.model.Tag
 import ua.zbirka.app.domain.policy.DuplicateDetectionPolicy
 import ua.zbirka.app.domain.policy.DuplicateMatchReason
 import ua.zbirka.app.domain.policy.ReleaseNotesFormatter
+import ua.zbirka.app.ui.components.StrawberryMascotSpec
 import java.io.File
 
 class Release110FeaturesTest {
@@ -164,8 +165,19 @@ class Release110FeaturesTest {
         assertTrue(enXml.contains("name=\"ai_import_loading_video\""))
         assertTrue(ukXml.contains("name=\"ai_import_loading_video\""))
 
-        assertTrue(File("../README.md").readText().contains("Release-1.1.1"))
-        assertTrue(File("../README.uk.md").readText().contains("1.1.1"))
+        assertTrue(File("../README.md").readText().contains("Release-1.1.2"))
+        assertTrue(File("../README.uk.md").readText().contains("1.1.2"))
+        assertTrue(enXml.contains("name=\"changelog_1_1_2_title\""))
+        assertTrue(ukXml.contains("name=\"changelog_1_1_2_title\""))
+
+        // Verify StrawberryMascot uses exact existing icon asset without custom Canvas redraw
+        assertTrue(StrawberryMascotSpec.USES_EXISTING_ICON_ASSET)
+        assertFalse(StrawberryMascotSpec.USES_CUSTOM_CANVAS_REDRAW)
+        val mascotKt = File("src/main/java/ua/zbirka/app/ui/components/StrawberryMascot.kt").readText()
+        assertTrue(mascotKt.contains("painterResource"))
+        assertTrue(mascotKt.contains("ic_launcher_foreground"))
+        assertTrue(mascotKt.contains("ic_launcher_monochrome"))
+        assertFalse(mascotKt.contains("Canvas("))
 
         val manifest = File("src/main/AndroidManifest.xml").readText()
         assertTrue(manifest.contains("android.permission.REQUEST_INSTALL_PACKAGES"))
