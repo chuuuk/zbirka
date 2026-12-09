@@ -78,6 +78,7 @@ data class ZbirkaSizes(
     val dialogNotesMaxHeight: Dp = 180.dp,
     val dropdownElevation: Dp = 12.dp,
     val mascotXs: Dp = 28.dp,
+    val mascotTimer: Dp = 38.dp,
     val mascotSm: Dp = 34.dp,
     val mascotMd: Dp = 64.dp,
     val mascotLg: Dp = 88.dp,

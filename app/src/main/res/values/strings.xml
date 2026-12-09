@@ -278,6 +278,8 @@
     <string name="duplicate_action_open_existing">Open existing</string>
     <string name="duplicate_action_update_existing">Update existing</string>
     <string name="duplicate_action_save_copy">Save as copy</string>
+    <string name="changelog_1_1_4_title">Version 1.1.4</string>
+    <string name="changelog_1_1_4_body">• Replaced the intermediate 4-card screen with sleek left and right animated popover menus on Home (“+ Add recipe” and AI mascot)\n• Unified “Photo or video” system media picker and dedicated “Paste text (AI)” modal\n• Clean single-line “Paste recipe link” hint in the URL import modal\n• Fixed long step title wrapping in step-by-step Cooking Mode\n• Larger animated strawberry mascot in the active timer banner and livelier mascot motion app-wide</string>
     <string name="changelog_1_1_3_title">Version 1.1.3</string>
     <string name="changelog_1_1_3_body">• Brighter, higher-contrast mascot badges across all six themes and a new sparkle-strawberry AI icon\n• Fixed re-opening already processed share-intent links when relaunching the app\n• Manual cover frame picker carousel for video imports on the review screen\n• Reordered recipe editor with Preparation right under Title, an “Enter manually” dashed divider, full Linked Recipes heading, and AI tag auto-generation\n• Centered Cook Mode timer banner with in-bounds mascot and smart timers shown only for active cooking steps\n• New “+ Add recipe” home action and “Creating your recipe…” status banner with stronger theme-colored glow</string>
     <string name="changelog_1_1_2_title">Version 1.1.2</string>
@@ -404,7 +406,7 @@
     <string name="menu_holiday_summer">Summer Picnic</string>
     <string name="menu_holiday_autumn">Autumn Dinner</string>
     <string name="link_modal_title">Import from link</string>
-    <string name="link_modal_hint">Paste recipe or video URL</string>
+    <string name="link_modal_hint">Paste recipe link</string>
     <string name="link_modal_import">Import</string>
     <string name="link_import_loading">Fetching recipe from link…</string>
     <string name="link_restricted_title">Could not read link automatically</string>
@@ -480,4 +482,10 @@
     <string name="review_cover_frames_title">Choose cover frame</string>
     <string name="review_cover_pick_gallery">From gallery</string>
     <string name="action_add_recipe">Add recipe</string>
+    <string name="add_popover_manual">Create manually</string>
+    <string name="add_popover_paste_text_ai">Paste text (AI)</string>
+    <string name="ai_popover_photo_or_video">Photo or video</string>
+    <string name="paste_text_ai_modal_title">Paste recipe text</string>
+    <string name="paste_text_ai_modal_hint">Paste or type a recipe, ingredients, or cooking notes…</string>
+    <string name="paste_text_ai_modal_action">Create with AI</string>
 </resources>

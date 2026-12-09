@@ -75,10 +75,10 @@ fun StrawberryMascot(
         animationSpec = infiniteRepeatable(
             animation = tween(
                 durationMillis = when (mood) {
-                    StrawberryMascotMood.CELEBRATE -> 540
-                    StrawberryMascotMood.THINKING -> 950
-                    StrawberryMascotMood.SOUS_CHEF -> 1800
-                    else -> 1450
+                    StrawberryMascotMood.CELEBRATE -> 460
+                    StrawberryMascotMood.THINKING -> 760
+                    StrawberryMascotMood.SOUS_CHEF -> 1200
+                    else -> 1050
                 },
                 easing = FastOutSlowInEasing,
             ),
@@ -89,25 +89,25 @@ fun StrawberryMascot(
 
     val tiltDegrees by transition.animateFloat(
         initialValue = when (mood) {
-            StrawberryMascotMood.THINKING -> -6f
-            StrawberryMascotMood.CELEBRATE -> -7f
-            StrawberryMascotMood.CURIOUS -> -3.5f
-            StrawberryMascotMood.WELCOME -> -2.5f
-            StrawberryMascotMood.SOUS_CHEF -> -1.5f
+            StrawberryMascotMood.THINKING -> -8.5f
+            StrawberryMascotMood.CELEBRATE -> -10f
+            StrawberryMascotMood.CURIOUS -> -5.5f
+            StrawberryMascotMood.WELCOME -> -5f
+            StrawberryMascotMood.SOUS_CHEF -> -3.5f
         },
         targetValue = when (mood) {
-            StrawberryMascotMood.THINKING -> 6f
-            StrawberryMascotMood.CELEBRATE -> 7f
-            StrawberryMascotMood.CURIOUS -> 3.5f
-            StrawberryMascotMood.WELCOME -> 2.5f
-            StrawberryMascotMood.SOUS_CHEF -> 1.5f
+            StrawberryMascotMood.THINKING -> 8.5f
+            StrawberryMascotMood.CELEBRATE -> 10f
+            StrawberryMascotMood.CURIOUS -> 5.5f
+            StrawberryMascotMood.WELCOME -> 5f
+            StrawberryMascotMood.SOUS_CHEF -> 3.5f
         },
         animationSpec = infiniteRepeatable(
             animation = tween(
                 durationMillis = when (mood) {
-                    StrawberryMascotMood.THINKING -> 1150
-                    StrawberryMascotMood.CELEBRATE -> 660
-                    else -> 2000
+                    StrawberryMascotMood.THINKING -> 920
+                    StrawberryMascotMood.CELEBRATE -> 540
+                    else -> 1400
                 },
                 easing = FastOutSlowInEasing,
             ),
@@ -117,16 +117,16 @@ fun StrawberryMascot(
     )
 
     val breathScale by transition.animateFloat(
-        initialValue = 1f,
+        initialValue = 0.96f,
         targetValue = when (mood) {
-            StrawberryMascotMood.CELEBRATE -> 1.08f
-            StrawberryMascotMood.THINKING -> 1.04f
-            StrawberryMascotMood.SOUS_CHEF -> 1.02f
-            else -> 1.035f
+            StrawberryMascotMood.CELEBRATE -> 1.10f
+            StrawberryMascotMood.THINKING -> 1.06f
+            StrawberryMascotMood.SOUS_CHEF -> 1.04f
+            else -> 1.055f
         },
         animationSpec = infiniteRepeatable(
             animation = tween(
-                durationMillis = if (mood == StrawberryMascotMood.CELEBRATE) 540 else 1350,
+                durationMillis = if (mood == StrawberryMascotMood.CELEBRATE) 460 else 1020,
                 easing = FastOutSlowInEasing,
             ),
             repeatMode = RepeatMode.Reverse,
@@ -135,10 +135,10 @@ fun StrawberryMascot(
     )
 
     val bobAmplitudePx = when (mood) {
-        StrawberryMascotMood.CELEBRATE -> 5.5f
-        StrawberryMascotMood.THINKING -> 3f
-        StrawberryMascotMood.SOUS_CHEF -> 1.2f
-        else -> 2.8f
+        StrawberryMascotMood.CELEBRATE -> 7f
+        StrawberryMascotMood.THINKING -> 4.5f
+        StrawberryMascotMood.SOUS_CHEF -> 2.6f
+        else -> 4f
     }
 
     val tintColor = if (useThemeAccent) {

@@ -17,7 +17,7 @@
   <img src="https://img.shields.io/badge/Kotlin-2.0%2B-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
   <img src="https://img.shields.io/badge/AI-Google%20Gemini-1C4AFF?style=flat-square&logo=googlegemini&logoColor=white" alt="Gemini AI" />
-  <img src="https://img.shields.io/badge/Release-1.1.3-3358FF?style=flat-square" alt="Release 1.1.3" />
+  <img src="https://img.shields.io/badge/Release-1.1.4-3358FF?style=flat-square" alt="Release 1.1.4" />
 </p>
 
 ---
@@ -43,17 +43,21 @@
 
 ## ✨ Features
 
-### 🧠 Smart AI Recipe Import & Review Gate
-- Import recipes from **1–5 photos**, **short videos**, **web pages & social links (including Reels)**, **pasted text**, **voice dictation**, or directly from the **Android Share Sheet**.
-- Extracts structured web recipes (JSON-LD) and social captions on-device first, lets you preview and edit text, and routes every AI extraction through a mandatory **Review Gate** before saving to your library.
-- Applies full-resolution cover image cropping *before* downscaling (`<= 1600px`) for crisp dish photos.
+### 🧠 Smart AI Recipe Import, Frame Picker & Review Gate
+- Two streamlined Home popovers (**`+ Add recipe`** for *Create manually* / *Paste text (AI)*, and the **sparkle-strawberry AI button** for *Culinary chat*, *By voice*, unified *Photo or video*, and *From link*) plus direct **Android Share Sheet** intake.
+- Supports **recipe websites (JSON-LD)**, **YouTube videos**, **Instagram Reels**, **photos**, **local videos**, **pasted text**, and **voice dictation** — with a **manual stop-frame cover picker carousel** for video imports, clean play-icon-free Instagram covers, and **AI tag auto-generation** inside the editor.
+- Always routes AI extractions through a mandatory **Review Gate** and smart **duplicate recipe detection** (*Open existing* / *Update existing* / *Save as copy*) before saving.
+
+### 🍓 Animated Strawberry Mascot & Theme-Accent AI Glow
+- Features Zbirka's original strawberry mascot animated with lightweight Jetpack Compose transitions across empty states, AI formatting/import banners, Culinary Chat, recipe notes, active timers, and cooking completion.
+- Displays a vivid, soft-feathered **theme-accent perimeter glow** dynamically colored to match your active theme while AI works.
 
 ### 🗂️ Structured Dish Component Grouping
 - Automatically organizes multi-part dishes into clean component sections (e.g., *Marinade*, *Sauce*, *Breading*, *Filling*, *Dough*) while keeping simple single-list recipes clean and clutter-free.
 
-### ⚖️ Live Portion Scaling & Multi-Timer Cook Mode
+### ⚖️ Live Portion Scaling & Smart Multi-Timer Cook Mode
 - Interactive servings stepper recalculates weights, volumes, and piece counts in real time with friendly fractions (`¼`, `⅓`, `½`, `⅔`, `¾`) and practical kitchen rounding.
-- Distraction-free **Cook Mode** keeps the screen awake, provides swipeable step cards and a quick ingredient sheet, and runs **parallel foreground cooking timers** with ongoing notifications and alerts that keep running even if you leave the screen.
+- Distraction-free **Cook Mode** keeps the screen awake, wraps long step headings cleanly, shows timer triggers strictly for **active thermal cooking steps** (skipping pure prep/chopping/marinating), and runs **parallel foreground cooking timers** in a centered active timer banner with ongoing notifications.
 
 ### 📅 Weekly & Occasion Menu + Drinks Planner
 - Plan upcoming dinners, holidays, or weekly menus with customizable courses (*Starters*, *Mains*, *Desserts*, *Drinks*, or custom sections), guest counts, dish reordering, occasion notes, and one-tap menu duplication from past events.
@@ -71,8 +75,8 @@
 - Choose from six handcrafted themes (**Light**, **Lavender**, **Mint**, **Burgundy**, **Dark**, **OLED**) plus **System** auto-follow, with silky-smooth theme and tab transitions.
 - Full **Ukrainian (`uk`, default)** and **English (`en`)** localization with instant in-app language switching (no black flash or Activity restart) and Ukrainian-aware offline FTS search (apostrophe normalization and lenient `ґ`/`г` matching).
 
-### 🔄 Built-In GitHub Releases Update Checker
-- Automatically checks for newer releases on launch (silently failing when offline) and includes a manual **Check for updates** button in Settings.
+### 🔄 In-App OTA Updater (GitHub Releases)
+- Automatically checks for newer releases on launch (silently failing when offline), shows clean language-matched release notes without raw Markdown, streams `.apk` updates in-app with a live progress bar, and launches the Android system package installer directly.
 
 ---
 

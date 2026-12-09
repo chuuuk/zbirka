@@ -167,10 +167,13 @@ class Release110FeaturesTest {
         assertTrue(enXml.contains("name=\"ai_import_loading_video\""))
         assertTrue(ukXml.contains("name=\"ai_import_loading_video\""))
 
-        assertTrue(File("../README.md").readText().contains("Release-1.1.3"))
-        assertTrue(File("../README.uk.md").readText().contains("1.1.3"))
-        assertTrue(enXml.contains("name=\"changelog_1_1_3_title\""))
-        assertTrue(ukXml.contains("name=\"changelog_1_1_3_title\""))
+        assertTrue(File("../README.md").readText().contains("Release-1.1.4"))
+        assertTrue(File("../README.uk.md").readText().contains("1.1.4"))
+        assertTrue(enXml.contains("name=\"changelog_1_1_4_title\""))
+        assertTrue(ukXml.contains("name=\"changelog_1_1_4_title\""))
+        assertTrue(ukXml.contains("<string name=\"link_modal_hint\">Вставте посилання на рецепт</string>"))
+        assertTrue(enXml.contains("<string name=\"link_modal_hint\">Paste recipe link</string>"))
+        assertTrue(File("src/main/java/ua/zbirka/app/ui/components/AiActionSheet.kt").readText().contains("fun AddRecipeActionSheet"))
 
         // Verify StrawberryMascot uses exact existing icon asset and provides SparkleStrawberryIcon
         assertTrue(StrawberryMascotSpec.USES_EXISTING_ICON_ASSET)

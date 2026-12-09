@@ -1,7 +1,7 @@
 package ua.zbirka.app.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -18,13 +18,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.PhotoCamera
-import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -43,23 +42,82 @@ enum class AiMenuAnchor {
 }
 
 /**
- * Compact anchored dropdown list of simple AI action buttons strictly styled in Zbirka theme tokens
- * (zero Material You). Anchors near the bottom-right AI button on Home or top-right AI button
- * in Manual Recipe creation.
+ * Compact anchored popover menu above the left "+ Add recipe" button on Home:
+ * 1) Create manually
+ * 2) Paste text (AI)
+ */
+@Composable
+fun AddRecipeActionSheet(
+    onDismiss: () -> Unit,
+    onCreateManually: () -> Unit,
+    onPasteTextAi: () -> Unit,
+) {
+    val colors = ZbirkaTheme.colors
+    val spacing = ZbirkaTheme.spacing
+    val sizes = ZbirkaTheme.sizes
+    val shapes = ZbirkaTheme.shapes
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.scrim)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss,
+            ),
+        contentAlignment = Alignment.BottomStart,
+    ) {
+        Surface(
+            modifier = Modifier
+                .navigationBarsPadding()
+                .padding(start = spacing.screenHorizontal, bottom = sizes.aiDropdownBottomOffset)
+                .width(sizes.aiDropdownWidth)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                ),
+            shape = shapes.card,
+            color = colors.surface,
+            shadowElevation = sizes.dropdownElevation,
+            border = BorderStroke(sizes.borderThin, colors.outline),
+        ) {
+            Column(
+                modifier = Modifier.padding(spacing.xs),
+                verticalArrangement = Arrangement.spacedBy(spacing.xxs),
+            ) {
+                PopoverActionButton(
+                    label = stringResource(R.string.add_popover_manual),
+                    icon = Icons.Rounded.Edit,
+                    highlighted = false,
+                    onClick = onCreateManually,
+                )
+                PopoverActionButton(
+                    label = stringResource(R.string.add_popover_paste_text_ai),
+                    useSparkleMascot = true,
+                    highlighted = true,
+                    onClick = onPasteTextAi,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Compact anchored popover menu for the right AI mascot button on Home (or top-right in Editor)
+ * with four focused actions: Culinary chat, By voice, Photo or video, and From link.
  */
 @Composable
 fun AiActionSheet(
     anchor: AiMenuAnchor = AiMenuAnchor.BOTTOM_END,
     onDismiss: () -> Unit,
     onOpenCookingChat: () -> Unit,
-    onOpenAiMenu: () -> Unit,
     onVoiceImport: () -> Unit,
-    onPhotoImport: () -> Unit,
-    onVideoImport: () -> Unit,
-    onLinkOrTextImport: () -> Unit,
+    onPhotoOrVideoImport: () -> Unit,
+    onLinkImport: () -> Unit,
 ) {
     val colors = ZbirkaTheme.colors
-    val typography = ZbirkaTheme.typography
     val spacing = ZbirkaTheme.spacing
     val sizes = ZbirkaTheme.sizes
     val shapes = ZbirkaTheme.shapes
@@ -89,59 +147,54 @@ fun AiActionSheet(
             ),
         contentAlignment = alignment,
     ) {
-        Column(
+        Surface(
             modifier = anchorModifier
                 .width(sizes.aiDropdownWidth)
-                .clip(shapes.card)
-                .background(colors.surface)
-                .border(sizes.borderThin, colors.outline, shapes.card)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {},
-                )
-                .padding(spacing.xs),
-            verticalArrangement = Arrangement.spacedBy(spacing.xxs),
+                ),
+            shape = shapes.card,
+            color = colors.surface,
+            shadowElevation = sizes.dropdownElevation,
+            border = BorderStroke(sizes.borderThin, colors.outline),
         ) {
-            AiDropdownActionButton(
-                icon = Icons.Rounded.AutoAwesome,
-                label = stringResource(R.string.ai_chat_title),
-                highlighted = true,
-                onClick = onOpenCookingChat,
-            )
-            AiDropdownActionButton(
-                icon = Icons.Rounded.Mic,
-                label = stringResource(R.string.create_tile_voice),
-                onClick = onVoiceImport,
-            )
-            AiDropdownActionButton(
-                icon = Icons.Rounded.PhotoCamera,
-                label = stringResource(R.string.create_tile_photo),
-                onClick = onPhotoImport,
-            )
-            AiDropdownActionButton(
-                icon = Icons.Rounded.Videocam,
-                label = stringResource(R.string.create_tile_video),
-                onClick = onVideoImport,
-            )
-            AiDropdownActionButton(
-                icon = Icons.Rounded.Link,
-                label = stringResource(R.string.quick_chip_link),
-                onClick = onLinkOrTextImport,
-            )
-            AiDropdownActionButton(
-                icon = Icons.Rounded.CalendarMonth,
-                label = stringResource(R.string.quick_chip_ai_menu),
-                onClick = onOpenAiMenu,
-            )
+            Column(
+                modifier = Modifier.padding(spacing.xs),
+                verticalArrangement = Arrangement.spacedBy(spacing.xxs),
+            ) {
+                PopoverActionButton(
+                    label = stringResource(R.string.ai_chat_title),
+                    useSparkleMascot = true,
+                    highlighted = true,
+                    onClick = onOpenCookingChat,
+                )
+                PopoverActionButton(
+                    label = stringResource(R.string.create_tile_voice),
+                    icon = Icons.Rounded.Mic,
+                    onClick = onVoiceImport,
+                )
+                PopoverActionButton(
+                    label = stringResource(R.string.ai_popover_photo_or_video),
+                    icon = Icons.Rounded.PhotoLibrary,
+                    onClick = onPhotoOrVideoImport,
+                )
+                PopoverActionButton(
+                    label = stringResource(R.string.quick_chip_link),
+                    icon = Icons.Rounded.Link,
+                    onClick = onLinkImport,
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun AiDropdownActionButton(
-    icon: ImageVector,
+private fun PopoverActionButton(
     label: String,
+    icon: ImageVector? = null,
+    useSparkleMascot: Boolean = false,
     highlighted: Boolean = false,
     onClick: () -> Unit,
 ) {
@@ -150,6 +203,7 @@ private fun AiDropdownActionButton(
     val spacing = ZbirkaTheme.spacing
     val sizes = ZbirkaTheme.sizes
     val shapes = ZbirkaTheme.shapes
+    val tint = if (highlighted) colors.onAccent else colors.ink
 
     Row(
         modifier = Modifier
@@ -161,17 +215,24 @@ private fun AiDropdownActionButton(
             .padding(horizontal = spacing.sm, vertical = spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (highlighted) colors.onAccent else colors.ink,
-            modifier = Modifier.size(sizes.iconSm),
-        )
+        if (useSparkleMascot) {
+            SparkleStrawberryIcon(
+                tint = tint,
+                size = sizes.iconMd,
+            )
+        } else if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(sizes.iconSm),
+            )
+        }
         Spacer(modifier = Modifier.width(spacing.sm))
         Text(
             text = label,
             style = typography.bodyMedium,
-            color = if (highlighted) colors.onAccent else colors.ink,
+            color = tint,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

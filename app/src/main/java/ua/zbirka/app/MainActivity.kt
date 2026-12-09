@@ -19,6 +19,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.animation.AnimatedContent
@@ -132,6 +133,7 @@ import ua.zbirka.app.domain.policy.ShoppingListMerger
 import ua.zbirka.app.domain.policy.UkrainianSearchNormalizer
 import ua.zbirka.app.domain.repository.AiImportInput
 import ua.zbirka.app.domain.usecase.CommitDraftResult
+import ua.zbirka.app.ui.components.AddRecipeActionSheet
 import ua.zbirka.app.ui.components.AiActionSheet
 import ua.zbirka.app.ui.components.AiEdgeGlowOverlay
 import ua.zbirka.app.ui.components.AiMenuAnchor
@@ -354,6 +356,8 @@ private fun ZbirkaAppRoot(
     var deletedRecipeForUndo by remember { mutableStateOf<Recipe?>(null) }
     var deletedDraftForUndo by remember { mutableStateOf<RecipeDraft?>(null) }
     var deletedMenuForUndo by remember { mutableStateOf<Menu?>(null) }
+    var showAddRecipeSheet by remember { mutableStateOf(false) }
+    var showPasteTextAiDialog by remember { mutableStateOf(false) }
     var showAiActionSheet by remember { mutableStateOf(false) }
     var showLinkImportDialog by remember { mutableStateOf(false) }
     var aiMenuAnchor by remember { mutableStateOf(AiMenuAnchor.BOTTOM_END) }
@@ -900,6 +904,19 @@ private fun ZbirkaAppRoot(
         contract = ActivityResultContracts.GetContent(),
     ) { uri ->
         if (uri != null) processVideoUri(uri)
+    }
+
+    val visualMediaImportPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            val mime = baseContext.contentResolver.getType(uri).orEmpty()
+            if (mime.startsWith("video/", ignoreCase = true)) {
+                processVideoUri(uri)
+            } else {
+                processPhotoUris(listOf(uri))
+            }
+        }
     }
 
     val coverPhotoPicker = rememberLauncherForActivityResult(
@@ -1489,7 +1506,7 @@ private fun ZbirkaAppRoot(
                                                 },
                                                 onAiImportClick = {
                                                     aiErrorMessage = null
-                                                    backStack = backStack.push(ZbirkaRoute.CreateRecipe)
+                                                    showAddRecipeSheet = true
                                                 },
                                                 onOpenAiMenu = {
                                                     aiMenuAnchor = AiMenuAnchor.BOTTOM_END
@@ -2249,6 +2266,27 @@ private fun ZbirkaAppRoot(
                     }
                 }
 
+                // Left "+ Add recipe" popover menu (Create manually / Paste text AI)
+                AnimatedVisibility(
+                    visible = showAddRecipeSheet,
+                    enter = fadeIn(tween(ZbirkaMotion.DIALOG_TRANSITION_MS, easing = FastOutSlowInEasing)),
+                    exit = fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)),
+                ) {
+                    AddRecipeActionSheet(
+                        onDismiss = { showAddRecipeSheet = false },
+                        onCreateManually = {
+                            showAddRecipeSheet = false
+                            editorCoverImagePath = null
+                            backStack = backStack.push(ZbirkaRoute.ManualEditor(draft = null))
+                        },
+                        onPasteTextAi = {
+                            showAddRecipeSheet = false
+                            aiErrorMessage = null
+                            showPasteTextAiDialog = true
+                        },
+                    )
+                }
+
                 // Pure full-screen fade on the scrim so dimming covers 100% of screen edges with zero gap
                 AnimatedVisibility(
                     visible = showAiActionSheet,
@@ -2261,10 +2299,6 @@ private fun ZbirkaAppRoot(
                         onOpenCookingChat = {
                             showAiActionSheet = false
                             backStack = backStack.push(ZbirkaRoute.AiCookingChat)
-                        },
-                        onOpenAiMenu = {
-                            showAiActionSheet = false
-                            backStack = backStack.push(ZbirkaRoute.MenuEditor(menuId = null, autoOpenAiFill = true))
                         },
                         onVoiceImport = {
                             showAiActionSheet = false
@@ -2279,28 +2313,22 @@ private fun ZbirkaAppRoot(
                             }
                             runCatching { voiceSpeechLauncher.launch(speechIntent) }
                                 .onFailure {
-                                    backStack = backStack.push(ZbirkaRoute.CreateRecipe)
+                                    showPasteTextAiDialog = true
                                 }
                         },
-                        onPhotoImport = {
+                        onPhotoOrVideoImport = {
                             showAiActionSheet = false
                             aiErrorMessage = null
-                            runCatching { photoImportPicker.launch("image/*") }
-                                .onFailure {
-                                    AppEventLogger.logException("MEDIA", "Photo picker unavailable", it)
-                                    backStack = backStack.push(ZbirkaRoute.CreateRecipe)
-                                }
+                            runCatching {
+                                visualMediaImportPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
+                                )
+                            }.onFailure { err ->
+                                AppEventLogger.logException("MEDIA", "PickVisualMedia unavailable, falling back to photo picker", err)
+                                runCatching { photoImportPicker.launch("image/*") }
+                            }
                         },
-                        onVideoImport = {
-                            showAiActionSheet = false
-                            aiErrorMessage = null
-                            runCatching { videoImportPicker.launch("video/*") }
-                                .onFailure {
-                                    AppEventLogger.logException("MEDIA", "Video picker unavailable", it)
-                                    backStack = backStack.push(ZbirkaRoute.CreateRecipe)
-                                }
-                        },
-                        onLinkOrTextImport = {
+                        onLinkImport = {
                             showAiActionSheet = false
                             aiErrorMessage = null
                             showLinkImportDialog = true
@@ -2358,6 +2386,87 @@ private fun ZbirkaAppRoot(
                     )
                 }
 
+                if (showPasteTextAiDialog) {
+                    var rawRecipeInput by remember { mutableStateOf("") }
+                    val colors = ZbirkaTheme.colors
+                    val typography = ZbirkaTheme.typography
+                    val spacing = ZbirkaTheme.spacing
+                    val sizes = ZbirkaTheme.sizes
+                    val shapes = ZbirkaTheme.shapes
+                    AlertDialog(
+                        onDismissRequest = { showPasteTextAiDialog = false },
+                        containerColor = colors.surface,
+                        title = {
+                            Text(
+                                text = stringResource(R.string.paste_text_ai_modal_title),
+                                style = typography.sectionHeading,
+                                color = colors.ink,
+                            )
+                        },
+                        text = {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = sizes.chooserTileMinHeight)
+                                    .clip(shapes.button)
+                                    .background(colors.background)
+                                    .border(sizes.borderThin, colors.outline, shapes.button)
+                                    .padding(spacing.sm),
+                            ) {
+                                if (rawRecipeInput.isEmpty()) {
+                                    Text(
+                                        text = stringResource(R.string.paste_text_ai_modal_hint),
+                                        style = typography.body,
+                                        color = colors.inkMuted,
+                                    )
+                                }
+                                BasicTextField(
+                                    value = rawRecipeInput,
+                                    onValueChange = { rawRecipeInput = it },
+                                    textStyle = typography.body.copy(color = colors.ink),
+                                    cursorBrush = SolidColor(colors.accent),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(
+                                enabled = rawRecipeInput.isNotBlank(),
+                                onClick = {
+                                    val submitted = rawRecipeInput.trim()
+                                    showPasteTextAiDialog = false
+                                    if (submitted.isNotEmpty()) {
+                                        runAiImport(
+                                            input = AiImportInput.RawText(submitted),
+                                            retryAction = {
+                                                runAiImport(
+                                                    input = AiImportInput.RawText(submitted),
+                                                    retryAction = {},
+                                                )
+                                            },
+                                        )
+                                    }
+                                },
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.paste_text_ai_modal_action),
+                                    style = typography.button,
+                                    color = colors.accent,
+                                )
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showPasteTextAiDialog = false }) {
+                                Text(
+                                    text = stringResource(R.string.action_cancel),
+                                    style = typography.button,
+                                    color = colors.ink,
+                                )
+                            }
+                        },
+                    )
+                }
+
                 if (showLinkImportDialog) {
                     var linkInput by remember { mutableStateOf("") }
                     val colors = ZbirkaTheme.colors
@@ -2391,6 +2500,8 @@ private fun ZbirkaAppRoot(
                                         text = stringResource(R.string.link_modal_hint),
                                         style = typography.body,
                                         color = colors.inkMuted,
+                                        maxLines = 1,
+                                        softWrap = false,
                                     )
                                 }
                                 BasicTextField(

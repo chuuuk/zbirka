@@ -240,7 +240,7 @@ fun CookModeScreen(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Column {
+                        Column(modifier = Modifier.fillMaxWidth()) {
                             Box(
                                 modifier = Modifier
                                     .size(sizes.iconControl)
@@ -260,8 +260,10 @@ fun CookModeScreen(
                             if (!step.title.isNullOrBlank()) {
                                 Text(
                                     text = step.title,
-                                    style = typography.screenTitle,
+                                    style = typography.sectionHeading,
                                     color = colors.ink,
+                                    softWrap = true,
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
                                 Spacer(modifier = Modifier.height(spacing.sm))
                             }
@@ -270,6 +272,8 @@ fun CookModeScreen(
                                 text = step.instruction,
                                 style = typography.bodyMedium,
                                 color = colors.ink,
+                                softWrap = true,
+                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
 
@@ -488,9 +492,9 @@ private fun ActiveTimerPill(
             mood = if (timer.status == CookTimerStatus.FINISHED) {
                 StrawberryMascotMood.CELEBRATE
             } else {
-                StrawberryMascotMood.SOUS_CHEF
+                StrawberryMascotMood.THINKING
             },
-            size = sizes.mascotXs,
+            size = sizes.mascotTimer,
             useThemeAccent = true,
             showHalo = true,
         )

@@ -288,6 +288,8 @@
     <string name="duplicate_action_open_existing">Відкрити наявний</string>
     <string name="duplicate_action_update_existing">Оновити наявний</string>
     <string name="duplicate_action_save_copy">Зберегти як копію</string>
+    <string name="changelog_1_1_4_title">Версія 1.1.4</string>
+    <string name="changelog_1_1_4_body">• Прибрано проміжний екран із 4 картками: тепер на головній працюють компактні анімовані поповер-меню для «+ Додати рецепт» і кнопки ШІ\n• Об’єднаний системний вибір «Фото або відео» та окреме вікно «Вставити текст (ШІ)»\n• Лаконічна однорядкова підказка «Вставте посилання на рецепт» у діалозі імпорту за посиланням\n• Виправлено перенесення довгих заголовків кроків у режимі готування\n• Більший маскот у банері активного таймера та живіші анімації полунички по всьому застосунку</string>
     <string name="changelog_1_1_3_title">Версія 1.1.3</string>
     <string name="changelog_1_1_3_body">• Світліший і контрастніший бейдж для маскота-полунички в усіх шести темах та нова іконка полунички з іскорками для ШІ\n• Виправлено повторне відкриття вже обробленого посилання з меню «Поділитися» при перезапуску застосунку\n• Ручний вибір стоп-кадру обкладинки з відео на екрані перевірки рецепта\n• Оновлений порядок у редакторі рецепта: «Приготування» одразу під назвою, роздільник «Ввести вручну», повний заголовок «Пов’язані рецепти» та ШІ-генерація тегів\n• Відцентрований банер таймера в режимі готування з маскотом усередині та розумні таймери лише для активної термообробки\n• Оновлена кнопка «+ Додати рецепт» на головній і банер «Чаклуємо над створенням рецепту…» із яскравішим підсвічуванням</string>
     <string name="changelog_1_1_2_title">Версія 1.1.2</string>
@@ -414,7 +416,7 @@
     <string name="menu_holiday_summer">Літній пікнік</string>
     <string name="menu_holiday_autumn">Осіння вечеря</string>
     <string name="link_modal_title">Імпорт за посиланням</string>
-    <string name="link_modal_hint">Вставте посилання на рецепт або відео</string>
+    <string name="link_modal_hint">Вставте посилання на рецепт</string>
     <string name="link_modal_import">Імпортувати</string>
     <string name="link_import_loading">Завантажуємо рецепт за посиланням…</string>
     <string name="link_restricted_title">Не вдалося прочитати посилання автоматично</string>
@@ -490,4 +492,10 @@
     <string name="review_cover_frames_title">Обери кадр для обкладинки</string>
     <string name="review_cover_pick_gallery">З галереї</string>
     <string name="action_add_recipe">Додати рецепт</string>
+    <string name="add_popover_manual">Створити вручну</string>
+    <string name="add_popover_paste_text_ai">Вставити текст (ШІ)</string>
+    <string name="ai_popover_photo_or_video">Фото або відео</string>
+    <string name="paste_text_ai_modal_title">Вставити текст рецепта</string>
+    <string name="paste_text_ai_modal_hint">Встав або напиши рецепт, інгредієнти чи нотатки…</string>
+    <string name="paste_text_ai_modal_action">Сформувати з ШІ</string>
 </resources>
