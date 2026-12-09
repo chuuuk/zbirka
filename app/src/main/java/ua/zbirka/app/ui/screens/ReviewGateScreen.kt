@@ -1,8 +1,11 @@
 package ua.zbirka.app.ui.screens
 
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,11 +21,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -36,8 +41,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import java.io.File
 import ua.zbirka.app.R
 import ua.zbirka.app.domain.model.ImportConflict
 import ua.zbirka.app.domain.model.ImportConflictTarget
@@ -70,9 +79,13 @@ data class ReviewGateState(
 @Composable
 fun ReviewGateScreen(
     reviewDraft: ReviewDraft,
+    candidateCoverPaths: List<String> = emptyList(),
+    galleryOverrideCoverPath: String? = null,
+    onPickGalleryCover: (() -> Unit)? = null,
     onCancel: () -> Unit,
     onConfirmSave: (RecipeDraft) -> Unit,
 ) {
+    val context = LocalContext.current
     val colors = ZbirkaTheme.colors
     val typography = ZbirkaTheme.typography
     val spacing = ZbirkaTheme.spacing
@@ -81,16 +94,28 @@ fun ReviewGateScreen(
 
     var title by remember(reviewDraft.draft.id) { mutableStateOf(reviewDraft.draft.title) }
     var description by remember(reviewDraft.draft.id) { mutableStateOf(reviewDraft.draft.description) }
+    var selectedCoverPath by remember(reviewDraft.draft.id, galleryOverrideCoverPath) {
+        mutableStateOf(galleryOverrideCoverPath ?: reviewDraft.draft.coverImagePath)
+    }
     var ingredients by remember(reviewDraft.draft.id) {
         mutableStateOf(reviewDraft.draft.ingredientGroups.flatMap { it.ingredients })
     }
     var steps by remember(reviewDraft.draft.id) { mutableStateOf(reviewDraft.draft.steps) }
     var gateState by remember(reviewDraft.draft.id) { mutableStateOf(ReviewGateState(reviewDraft)) }
 
-    val editedDraft = remember(title, description, ingredients, steps, reviewDraft.draft) {
+    val allFrameOptions = remember(candidateCoverPaths, reviewDraft.draft.coverImagePath, galleryOverrideCoverPath) {
+        buildList {
+            galleryOverrideCoverPath?.let { add(it) }
+            reviewDraft.draft.coverImagePath?.let { add(it) }
+            addAll(candidateCoverPaths)
+        }.distinct()
+    }
+
+    val editedDraft = remember(title, description, selectedCoverPath, ingredients, steps, reviewDraft.draft) {
         reviewDraft.draft.copy(
             title = title,
             description = description,
+            coverImagePath = selectedCoverPath,
             ingredientGroups = if (ingredients.isNotEmpty()) {
                 listOf(IngredientGroup(title = null, ingredients = ingredients))
             } else {
@@ -163,6 +188,105 @@ fun ReviewGateScreen(
                     style = typography.screenTitle,
                     color = colors.ink,
                 )
+
+                // Horizontal cover frame picker carousel (for video / multi-frame imports + gallery fallback)
+                if (allFrameOptions.isNotEmpty() || onPickGalleryCover != null) {
+                    Spacer(modifier = Modifier.height(spacing.md))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.review_cover_frames_title),
+                            style = typography.overline,
+                            color = colors.inkMuted,
+                        )
+                        if (onPickGalleryCover != null) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(shapes.chip)
+                                    .background(colors.surface)
+                                    .border(sizes.borderThin, colors.cardBorder, shapes.chip)
+                                    .clickable(onClick = onPickGalleryCover)
+                                    .padding(horizontal = spacing.sm, vertical = spacing.xxs),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CameraAlt,
+                                    contentDescription = null,
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(sizes.iconSm),
+                                )
+                                Text(
+                                    text = stringResource(R.string.review_cover_pick_gallery),
+                                    style = typography.caption,
+                                    color = colors.ink,
+                                )
+                            }
+                        }
+                    }
+                    if (allFrameOptions.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(spacing.xs))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                        ) {
+                            allFrameOptions.forEach { relPath ->
+                                val isSelected = selectedCoverPath == relPath
+                                val frameBitmap = remember(relPath) {
+                                    val file = File(context.filesDir, relPath.trim().removePrefix("/"))
+                                    if (file.exists()) {
+                                        runCatching { BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap() }.getOrNull()
+                                    } else {
+                                        null
+                                    }
+                                }
+                                if (frameBitmap != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(sizes.framePickerThumbSize)
+                                            .clip(shapes.iconControl)
+                                            .border(
+                                                width = if (isSelected) sizes.borderAccent else sizes.borderThin,
+                                                color = if (isSelected) colors.accent else colors.cardBorder,
+                                                shape = shapes.iconControl,
+                                            )
+                                            .clickable { selectedCoverPath = relPath },
+                                    ) {
+                                        Image(
+                                            bitmap = frameBitmap,
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                        if (isSelected) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(spacing.xxs)
+                                                    .size(sizes.checkboxSize)
+                                                    .clip(CircleShape)
+                                                    .background(colors.accent),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Check,
+                                                    contentDescription = null,
+                                                    tint = colors.onAccent,
+                                                    modifier = Modifier.size(sizes.iconSm),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
 
                 if (ingredients.isEmpty() || steps.isEmpty()) {
                     Spacer(modifier = Modifier.height(spacing.sm))

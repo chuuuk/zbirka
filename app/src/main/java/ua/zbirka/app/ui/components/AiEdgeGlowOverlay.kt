@@ -35,10 +35,10 @@ object AiEdgeGlowSpec {
     const val INTERIOR_IS_TRANSPARENT = true
     const val USES_SOFT_FEATHER_BLUR = true
     const val USES_THEME_ACCENT_PALETTE = true
-    const val ANIMATION_DURATION_MS = 3400
-    const val PULSE_DURATION_MS = 2200
-    const val MAX_LIGHT_THEME_ALPHA = 0.68f
-    const val MAX_DARK_THEME_ALPHA = 0.78f
+    const val ANIMATION_DURATION_MS = 3000
+    const val PULSE_DURATION_MS = 2000
+    const val MAX_LIGHT_THEME_ALPHA = 0.78f
+    const val MAX_DARK_THEME_ALPHA = 0.86f
     const val MULTI_TONE_STOP_COUNT = 5
 
     /**

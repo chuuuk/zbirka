@@ -8,6 +8,10 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -42,6 +46,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,6 +59,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -78,6 +85,9 @@ import ua.zbirka.app.domain.policy.UkrainianSearchNormalizer
 import androidx.activity.compose.BackHandler
 import ua.zbirka.app.ui.components.AiEdgeGlowOverlay
 import ua.zbirka.app.ui.components.MissingApiKeyCard
+import ua.zbirka.app.ui.components.SparkleStrawberryIcon
+import ua.zbirka.app.ui.components.StrawberryMascot
+import ua.zbirka.app.ui.components.StrawberryMascotMood
 import ua.zbirka.app.ui.components.ZbirkaScreenSurface
 import ua.zbirka.app.ui.components.difficultyLabel
 import ua.zbirka.app.ui.components.formatIngredientQuantity
@@ -175,6 +185,7 @@ fun ManualRecipeEditorScreen(
     hasApiKey: Boolean = true,
     onOpenSettings: () -> Unit = {},
     onGenerateFromPlainText: (suspend (plainText: String) -> Result<RecipeDraft>)? = null,
+    onGenerateTags: (suspend (RecipeDraft) -> Result<List<String>>)? = null,
     onOpenAiMenu: () -> Unit = {},
     onBack: () -> Unit,
 ) {
@@ -208,7 +219,9 @@ fun ManualRecipeEditorScreen(
     var linkedRecipesExpanded by remember(draftId) { mutableStateOf(false) }
 
     var isGenerating by remember { mutableStateOf(false) }
+    var isGeneratingTags by remember { mutableStateOf(false) }
     var generateError by remember { mutableStateOf<String?>(null) }
+    var tagError by remember { mutableStateOf<String?>(null) }
     var showMissingKeyPrompt by remember { mutableStateOf(false) }
 
     val emptyPlainTextError = stringResource(R.string.editor_plain_text_empty_error)
@@ -382,11 +395,9 @@ fun ManualRecipeEditorScreen(
                             .clickable(onClick = onOpenAiMenu),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = stringResource(R.string.action_ai_import),
-                            tint = colors.sparkleIcon,
-                            modifier = Modifier.size(sizes.iconMd),
+                        SparkleStrawberryIcon(
+                            tint = colors.accent,
+                            size = sizes.iconLg,
                         )
                     }
                 }
@@ -427,78 +438,8 @@ fun ManualRecipeEditorScreen(
                 Spacer(modifier = Modifier.height(spacing.xs))
                 SimpleInputBox(value = title, onValueChange = { title = it }, placeholder = stringResource(R.string.editor_field_title))
 
-                Spacer(modifier = Modifier.height(spacing.sm))
-                FieldHeading(stringResource(R.string.editor_field_description))
-                Spacer(modifier = Modifier.height(spacing.xs))
-                SimpleInputBox(
-                    value = description,
-                    onValueChange = { description = it },
-                    placeholder = stringResource(R.string.editor_field_description),
-                    singleLine = false,
-                )
-
-                Spacer(modifier = Modifier.height(spacing.sm))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        FieldHeading(stringResource(R.string.editor_field_prep_min))
-                        Spacer(modifier = Modifier.height(spacing.xxs))
-                        SimpleInputBox(
-                            value = prepMinutesText,
-                            onValueChange = { prepMinutesText = it.filter(Char::isDigit) },
-                            placeholder = "15",
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        FieldHeading(stringResource(R.string.editor_field_cook_min))
-                        Spacer(modifier = Modifier.height(spacing.xxs))
-                        SimpleInputBox(
-                            value = cookMinutesText,
-                            onValueChange = { cookMinutesText = it.filter(Char::isDigit) },
-                            placeholder = "30",
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(spacing.sm))
-                // Difficulty selector pills
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                ) {
-                    Difficulty.entries.forEach { level ->
-                        val selected = difficulty == level
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(sizes.minTouchTarget)
-                                .clip(shapes.chip)
-                                .background(if (selected) colors.accent else colors.surface)
-                                .then(
-                                    if (selected) Modifier
-                                    else Modifier.border(sizes.borderThin, colors.cardBorder, shapes.chip),
-                                )
-                                .clickable { difficulty = level },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = difficultyLabel(level),
-                                style = typography.chip,
-                                color = if (selected) colors.onAccent else colors.ink,
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(spacing.sm))
-                FieldHeading(stringResource(R.string.editor_field_tags))
-                Spacer(modifier = Modifier.height(spacing.xs))
-                SimpleInputBox(value = tagsText, onValueChange = { tagsText = it }, placeholder = "Супи, Українська")
-
-                // Preparation (Steps + natural-text Gemini builder) section — placed above Ingredients
-                Spacer(modifier = Modifier.height(spacing.lg))
+                // Preparation (Steps + natural-text Gemini builder) section — directly below Recipe title
+                Spacer(modifier = Modifier.height(spacing.md))
                 Text(
                     text = stringResource(R.string.section_steps),
                     style = typography.sectionHeading,
@@ -615,7 +556,7 @@ fun ManualRecipeEditorScreen(
                         enabled = !isGenerating,
                     )
 
-                    // Prominent Gemini sparkle action: Generate structured recipe from plain text
+                    // Prominent Gemini action: Generate structured recipe from plain text
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -634,11 +575,9 @@ fun ManualRecipeEditorScreen(
                                 color = colors.accent,
                             )
                         } else {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
-                                contentDescription = null,
+                            SparkleStrawberryIcon(
                                 tint = colors.onAccent,
-                                modifier = Modifier.size(sizes.iconMd),
+                                size = sizes.iconMd,
                             )
                         }
                         Spacer(modifier = Modifier.width(spacing.xs))
@@ -756,6 +695,164 @@ fun ManualRecipeEditorScreen(
                             }
                         }
                     }
+                }
+
+                // Dashed horizontal divider with centered "Enter manually" label
+                Spacer(modifier = Modifier.height(spacing.md))
+                DashedLabelDivider(label = stringResource(R.string.editor_enter_manually_divider))
+                Spacer(modifier = Modifier.height(spacing.md))
+
+                FieldHeading(stringResource(R.string.editor_field_description))
+                Spacer(modifier = Modifier.height(spacing.xs))
+                SimpleInputBox(
+                    value = description,
+                    onValueChange = { description = it },
+                    placeholder = stringResource(R.string.editor_field_description),
+                    singleLine = false,
+                )
+
+                Spacer(modifier = Modifier.height(spacing.sm))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        FieldHeading(stringResource(R.string.editor_field_prep_min))
+                        Spacer(modifier = Modifier.height(spacing.xxs))
+                        SimpleInputBox(
+                            value = prepMinutesText,
+                            onValueChange = { prepMinutesText = it.filter(Char::isDigit) },
+                            placeholder = "15",
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        FieldHeading(stringResource(R.string.editor_field_cook_min))
+                        Spacer(modifier = Modifier.height(spacing.xxs))
+                        SimpleInputBox(
+                            value = cookMinutesText,
+                            onValueChange = { cookMinutesText = it.filter(Char::isDigit) },
+                            placeholder = "30",
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(spacing.sm))
+                // Difficulty selector pills
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                ) {
+                    Difficulty.entries.forEach { level ->
+                        val selected = difficulty == level
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(sizes.minTouchTarget)
+                                .clip(shapes.chip)
+                                .background(if (selected) colors.accent else colors.surface)
+                                .then(
+                                    if (selected) Modifier
+                                    else Modifier.border(sizes.borderThin, colors.cardBorder, shapes.chip),
+                                )
+                                .clickable { difficulty = level },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = difficultyLabel(level),
+                                style = typography.chip,
+                                color = if (selected) colors.onAccent else colors.ink,
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(spacing.sm))
+                FieldHeading(stringResource(R.string.editor_field_tags))
+                Spacer(modifier = Modifier.height(spacing.xs))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(sizes.searchBarHeight)
+                        .clip(shapes.button)
+                        .background(colors.surface)
+                        .padding(start = spacing.md, end = spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (tagsText.isEmpty()) {
+                            Text(
+                                text = "Супи, Українська",
+                                style = typography.body,
+                                color = colors.inkMuted,
+                            )
+                        }
+                        BasicTextField(
+                            value = tagsText,
+                            onValueChange = {
+                                tagsText = it
+                                if (tagError != null) tagError = null
+                            },
+                            singleLine = true,
+                            textStyle = typography.body.copy(color = colors.ink),
+                            cursorBrush = SolidColor(colors.accent),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (onGenerateTags != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(sizes.minTouchTarget)
+                                .clip(shapes.iconControl)
+                                .background(colors.accent.copy(alpha = 0.12f))
+                                .clickable(enabled = !isGeneratingTags) {
+                                    if (!hasApiKey) {
+                                        showMissingKeyPrompt = true
+                                        return@clickable
+                                    }
+                                    tagError = null
+                                    scope.launch {
+                                        isGeneratingTags = true
+                                        val res = onGenerateTags(buildCurrentDraft())
+                                        isGeneratingTags = false
+                                        res.onSuccess { suggested ->
+                                            val existing = tagsText.split(',')
+                                                .map { it.trim() }
+                                                .filter { it.isNotEmpty() }
+                                            val seen = existing.map { UkrainianSearchNormalizer.normalize(it) }.toMutableSet()
+                                            val merged = existing + suggested.filter { seen.add(UkrainianSearchNormalizer.normalize(it)) }
+                                            tagsText = merged.joinToString(", ")
+                                        }.onFailure { err ->
+                                            tagError = err.message ?: genericAiError
+                                        }
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (isGeneratingTags) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(sizes.iconSm),
+                                    strokeWidth = sizes.borderAccent,
+                                    color = colors.accent,
+                                )
+                            } else {
+                                SparkleStrawberryIcon(
+                                    tint = colors.accent,
+                                    size = sizes.iconMd,
+                                )
+                            }
+                        }
+                    }
+                }
+                tagError?.let { errText ->
+                    Spacer(modifier = Modifier.height(spacing.xxs))
+                    Text(
+                        text = errText,
+                        style = typography.caption,
+                        color = colors.onWarning,
+                    )
                 }
 
                 // Ingredients section — placed below Preparation
@@ -881,8 +978,6 @@ fun ManualRecipeEditorScreen(
                                 text = stringResource(R.string.editor_linked_recipes),
                                 style = typography.sectionHeading,
                                 color = colors.ink,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                             if (linkedRecipeIds.isNotEmpty()) {
                                 Text(
@@ -975,8 +1070,108 @@ fun ManualRecipeEditorScreen(
                 }
             }
 
-            AiEdgeGlowOverlay(active = isGenerating)
+            // Top status banner with animated strawberry mascot while AI formats pasted text
+            AnimatedVisibility(
+                visible = isGenerating,
+                enter = fadeIn(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing)) +
+                    slideInVertically(
+                        animationSpec = tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing),
+                        initialOffsetY = { -it / 2 },
+                    ),
+                exit = fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)) +
+                    slideOutVertically(
+                        animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
+                        targetOffsetY = { -it / 2 },
+                    ),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = spacing.md, start = spacing.screenHorizontal, end = spacing.screenHorizontal),
+            ) {
+                Surface(
+                    shape = shapes.button,
+                    color = colors.surface,
+                    shadowElevation = sizes.aiBannerElevation,
+                    border = BorderStroke(sizes.borderThin, colors.cardBorder),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = sizes.aiBannerHeight)
+                            .padding(horizontal = spacing.md, vertical = spacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        StrawberryMascot(
+                            mood = StrawberryMascotMood.THINKING,
+                            size = sizes.mascotSm,
+                            useThemeAccent = true,
+                        )
+                        Spacer(modifier = Modifier.width(spacing.sm))
+                        Text(
+                            text = stringResource(R.string.editor_formatting_status_banner),
+                            style = typography.button,
+                            color = colors.ink,
+                        )
+                    }
+                }
+            }
+
+            AiEdgeGlowOverlay(active = isGenerating || isGeneratingTags)
         }
+    }
+}
+
+@Composable
+private fun DashedLabelDivider(label: String) {
+    val colors = ZbirkaTheme.colors
+    val typography = ZbirkaTheme.typography
+    val spacing = ZbirkaTheme.spacing
+    val sizes = ZbirkaTheme.sizes
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+    ) {
+        DashedHorizontalLine(
+            color = colors.outlineStrong,
+            strokeWidth = sizes.borderThin,
+            dashLength = sizes.dashedBorderDashLength,
+            gapLength = sizes.dashedBorderGapLength,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = label,
+            style = typography.caption,
+            color = colors.inkMuted,
+            maxLines = 1,
+            softWrap = false,
+        )
+        DashedHorizontalLine(
+            color = colors.outlineStrong,
+            strokeWidth = sizes.borderThin,
+            dashLength = sizes.dashedBorderDashLength,
+            gapLength = sizes.dashedBorderGapLength,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun DashedHorizontalLine(
+    color: androidx.compose.ui.graphics.Color,
+    strokeWidth: Dp,
+    dashLength: Dp,
+    gapLength: Dp,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier.height(strokeWidth)) {
+        drawLine(
+            color = color,
+            start = Offset(0f, size.height / 2f),
+            end = Offset(size.width, size.height / 2f),
+            strokeWidth = strokeWidth.toPx(),
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(dashLength.toPx(), gapLength.toPx()), 0f),
+        )
     }
 }
 

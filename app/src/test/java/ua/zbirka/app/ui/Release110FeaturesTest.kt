@@ -16,7 +16,9 @@ import ua.zbirka.app.domain.model.RecipeDraft
 import ua.zbirka.app.domain.model.RecipeId
 import ua.zbirka.app.domain.model.ShoppingItem
 import ua.zbirka.app.domain.model.ShoppingScope
+import ua.zbirka.app.domain.model.Step
 import ua.zbirka.app.domain.model.Tag
+import ua.zbirka.app.domain.policy.ActiveCookingTimerPolicy
 import ua.zbirka.app.domain.policy.DuplicateDetectionPolicy
 import ua.zbirka.app.domain.policy.DuplicateMatchReason
 import ua.zbirka.app.domain.policy.ReleaseNotesFormatter
@@ -165,19 +167,53 @@ class Release110FeaturesTest {
         assertTrue(enXml.contains("name=\"ai_import_loading_video\""))
         assertTrue(ukXml.contains("name=\"ai_import_loading_video\""))
 
-        assertTrue(File("../README.md").readText().contains("Release-1.1.2"))
-        assertTrue(File("../README.uk.md").readText().contains("1.1.2"))
-        assertTrue(enXml.contains("name=\"changelog_1_1_2_title\""))
-        assertTrue(ukXml.contains("name=\"changelog_1_1_2_title\""))
+        assertTrue(File("../README.md").readText().contains("Release-1.1.3"))
+        assertTrue(File("../README.uk.md").readText().contains("1.1.3"))
+        assertTrue(enXml.contains("name=\"changelog_1_1_3_title\""))
+        assertTrue(ukXml.contains("name=\"changelog_1_1_3_title\""))
 
-        // Verify StrawberryMascot uses exact existing icon asset without custom Canvas redraw
+        // Verify StrawberryMascot uses exact existing icon asset and provides SparkleStrawberryIcon
         assertTrue(StrawberryMascotSpec.USES_EXISTING_ICON_ASSET)
         assertFalse(StrawberryMascotSpec.USES_CUSTOM_CANVAS_REDRAW)
+        assertTrue(StrawberryMascotSpec.HAS_SPARKLE_VARIANT)
         val mascotKt = File("src/main/java/ua/zbirka/app/ui/components/StrawberryMascot.kt").readText()
         assertTrue(mascotKt.contains("painterResource"))
         assertTrue(mascotKt.contains("ic_launcher_foreground"))
         assertTrue(mascotKt.contains("ic_launcher_monochrome"))
-        assertFalse(mascotKt.contains("Canvas("))
+        assertTrue(mascotKt.contains("fun SparkleStrawberryIcon"))
+
+        val activeTimerPolicyKt = File("src/main/java/ua/zbirka/app/domain/policy/ActiveCookingTimerPolicy.kt").readText()
+        assertFalse(activeTimerPolicyKt.contains("import android."))
+        assertFalse(activeTimerPolicyKt.contains("import androidx."))
+    }
+
+    @Test
+    fun activeCookingTimerPolicyAllowsThermalCookingStepsAndSkipsPrepSteps() {
+        assertTrue(
+            ActiveCookingTimerPolicy.shouldShowTimer(
+                Step(order = 1, instruction = "Тушкуйте овочі на слабкому вогні 20 хвилин.", timerSeconds = 1200),
+            ),
+        )
+        assertTrue(
+            ActiveCookingTimerPolicy.shouldShowTimer(
+                Step(order = 2, instruction = "Bake in a preheated oven for 35 minutes.", timerSeconds = 2100),
+            ),
+        )
+        assertFalse(
+            ActiveCookingTimerPolicy.shouldShowTimer(
+                Step(order = 3, instruction = "Наріжте цибулю та моркву кубиками.", timerSeconds = 300),
+            ),
+        )
+        assertFalse(
+            ActiveCookingTimerPolicy.shouldShowTimer(
+                Step(order = 4, instruction = "Замаринуйте курку на 30 хвилин у холодильнику.", timerSeconds = 1800),
+            ),
+        )
+        assertFalse(
+            ActiveCookingTimerPolicy.shouldShowTimer(
+                Step(order = 5, instruction = "Chop herbs and mix with olive oil.", timerSeconds = 180),
+            ),
+        )
 
         val manifest = File("src/main/AndroidManifest.xml").readText()
         assertTrue(manifest.contains("android.permission.REQUEST_INSTALL_PACKAGES"))

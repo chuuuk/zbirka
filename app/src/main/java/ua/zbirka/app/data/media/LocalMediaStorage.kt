@@ -206,6 +206,44 @@ class LocalMediaStorage(
         }
     }
 
+    /**
+     * Extracts a horizontal strip of candidate stop-frames (evenly spaced across the video
+     * plus the final dish showcase shot) so the user can manually pick their favorite cover
+     * frame on the import review screen.
+     */
+    fun extractVideoCandidateFrames(videoFile: File, maxFrames: Int = 7): List<String> = runCatching {
+        val retriever = MediaMetadataRetriever()
+        val savedPaths = mutableListOf<String>()
+        try {
+            retriever.setDataSource(videoFile.absolutePath)
+            val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull()
+                ?.coerceAtLeast(0L)
+                ?: 0L
+            val fractions = if (durationMs > 2_000L) {
+                listOf(0.12, 0.26, 0.40, 0.55, 0.70, 0.84, 0.94).take(maxFrames.coerceIn(1, 8))
+            } else {
+                listOf(0.0)
+            }
+            for (fraction in fractions) {
+                val timeUs = (durationMs * fraction).toLong() * 1_000L
+                val frame = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?: retriever.getFrameAtTime(timeUs)
+                if (frame != null && frame.width > 0 && frame.height > 0) {
+                    try {
+                        val path = processAndSaveBitmap(sourceBitmap = frame, cropBox = null)
+                        savedPaths += path
+                    } finally {
+                        if (!frame.isRecycled) frame.recycle()
+                    }
+                }
+            }
+            savedPaths.distinct()
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }.getOrDefault(emptyList())
+
     fun resolveImageFile(relativePath: String): File? {
         val clean = relativePath.trim().removePrefix("/")
         if (clean.isEmpty() || clean.contains("..")) return null

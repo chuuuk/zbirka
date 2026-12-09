@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,7 +19,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
@@ -42,14 +46,15 @@ enum class StrawberryMascotMood {
 object StrawberryMascotSpec {
     const val USES_EXISTING_ICON_ASSET = true
     const val USES_CUSTOM_CANVAS_REDRAW = false
+    const val HAS_SPARKLE_VARIANT = true
 }
 
 /**
  * Lightweight animated Zbirka strawberry mascot built exclusively from the exact existing
  * brand icon drawable asset (`ic_launcher_foreground` / `ic_launcher_monochrome`) and
  * standard Jetpack Compose animations (`rememberInfiniteTransition`).
- * Preserves the exact original silhouette, calyx leaves/stem, seed pattern, and expression
- * while adapting tint and halo contrast cleanly across all six themes.
+ * Uses a bright, high-contrast circular badge across Light, Lavender, Mint, Burgundy,
+ * Dark, and OLED themes so the silhouette never blends into the container behind it.
  */
 @Composable
 fun StrawberryMascot(
@@ -132,30 +137,28 @@ fun StrawberryMascot(
     val bobAmplitudePx = when (mood) {
         StrawberryMascotMood.CELEBRATE -> 5.5f
         StrawberryMascotMood.THINKING -> 3f
-        StrawberryMascotMood.SOUS_CHEF -> 1.5f
+        StrawberryMascotMood.SOUS_CHEF -> 1.2f
         else -> 2.8f
     }
 
-    // Use the exact monochrome silhouette for theme-accent tinting (preserving transparent eyes, smile, seeds & calyx gap),
-    // or the untouched original blue strawberry foreground when in brand-blue light mode.
     val tintColor = if (useThemeAccent) {
         colors.accent
     } else if (colors.isDark) {
-        lerp(colors.accent, colors.onAccent, 0.14f)
+        lerp(colors.accent, colors.onAccent, 0.16f)
     } else {
         colors.accent
     }
     val useOriginalForeground = !useThemeAccent && !colors.isDark && colors.accent == colors.splashBrandBlue
 
+    // Brighter, high-contrast halo across all 6 themes so the strawberry never blends into dark cards
     val haloFill = if (colors.isDark) {
-        colors.surfaceElevated
+        lerp(colors.surfaceElevated, colors.onAccent, 0.18f)
     } else {
-        tintColor.copy(alpha = 0.11f)
+        lerp(colors.surface, colors.bannerBackground, 0.16f)
     }
-    val haloBorder = tintColor.copy(alpha = if (colors.isDark) 0.36f else 0.24f)
+    val haloBorder = tintColor.copy(alpha = if (colors.isDark) 0.44f else 0.24f)
 
-    // Adaptive icon assets include safe-zone margin; 1.24x zoom frames the berry cleanly without clipping or distortion.
-    val baseArtZoom = if (showHalo) 1.24f else 1.32f
+    val baseArtZoom = if (showHalo) 1.22f else 1.28f
 
     Box(
         modifier = modifier
@@ -166,8 +169,9 @@ fun StrawberryMascot(
                         .clip(CircleShape)
                         .background(haloFill)
                         .border(sizes.borderThin, haloBorder, CircleShape)
+                        .clipToBounds()
                 } else {
-                    base
+                    base.clipToBounds()
                 }
             },
         contentAlignment = Alignment.Center,
@@ -192,5 +196,56 @@ fun StrawberryMascot(
                     scaleY = baseArtZoom * breathScale
                 },
         )
+    }
+}
+
+/**
+ * Dedicated sparkle-strawberry AI icon variant combining the exact original strawberry
+ * mascot silhouette with delicate 4-point sparkles around its top-right and bottom-left.
+ * Adapts cleanly to light, dark, and accent-tinted buttons.
+ */
+@Composable
+fun SparkleStrawberryIcon(
+    tint: Color = ZbirkaTheme.colors.accent,
+    size: Dp = ZbirkaTheme.sizes.iconLg,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier.size(size),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            painter = painterResource(id = R.drawable.ic_launcher_monochrome),
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            colorFilter = ColorFilter.tint(tint),
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = 1.24f
+                    scaleY = 1.24f
+                },
+        )
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = this.size.width
+            val h = this.size.height
+
+            fun drawFourPointSparkle(cx: Float, cy: Float, radius: Float) {
+                val inner = radius * 0.28f
+                val path = Path().apply {
+                    moveTo(cx, cy - radius)
+                    quadraticTo(cx + inner, cy - inner, cx + radius, cy)
+                    quadraticTo(cx + inner, cy + inner, cx, cy + radius)
+                    quadraticTo(cx - inner, cy + inner, cx - radius, cy)
+                    quadraticTo(cx - inner, cy - inner, cx, cy - radius)
+                    close()
+                }
+                drawPath(path = path, color = tint)
+            }
+
+            // Two crisp 4-point AI sparkles framing the exact strawberry mascot
+            drawFourPointSparkle(cx = w * 0.84f, cy = h * 0.18f, radius = w * 0.16f)
+            drawFourPointSparkle(cx = w * 0.16f, cy = h * 0.80f, radius = w * 0.11f)
+        }
     }
 }

@@ -199,51 +199,64 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleIncomingShareIntent(intent)
+        handleIncomingShareIntent(intent, isNewIntent = true)
     }
 
-    private fun handleIncomingShareIntent(intent: Intent?) {
+    private fun handleIncomingShareIntent(intent: Intent?, isNewIntent: Boolean = false) {
         if (intent == null) return
+        // Never re-trigger share imports when relaunched from Android Recents history
+        if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) {
+            return
+        }
         val action = intent.action
         val type = intent.type.orEmpty()
-        var consumed = false
+        var parsedPayload: SharedIntakePayload? = null
+        var fingerprint: String? = null
         if (action == Intent.ACTION_SEND) {
             when {
                 type.startsWith("text/") -> {
                     val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
-                    pendingSharePayload.value = ShareIntakeParser.parseTextOrUrl(sharedText)
-                    consumed = true
+                    parsedPayload = ShareIntakeParser.parseTextOrUrl(sharedText)
+                    fingerprint = "SEND|text|${sharedText?.trim().orEmpty()}"
                 }
                 type.startsWith("image/") -> {
                     val uri = intent.getParcelableExtraCompat<Uri>(Intent.EXTRA_STREAM)
                     if (uri != null) {
-                        pendingSharePayload.value = SharedIntakePayload.Images(listOf(uri.toString()))
-                        consumed = true
+                        parsedPayload = SharedIntakePayload.Images(listOf(uri.toString()))
+                        fingerprint = "SEND|image|$uri"
                     }
                 }
                 type.startsWith("video/") -> {
                     val uri = intent.getParcelableExtraCompat<Uri>(Intent.EXTRA_STREAM)
                     if (uri != null) {
-                        pendingSharePayload.value = SharedIntakePayload.Video(uri.toString())
-                        consumed = true
+                        parsedPayload = SharedIntakePayload.Video(uri.toString())
+                        fingerprint = "SEND|video|$uri"
                     }
                 }
             }
         } else if (action == Intent.ACTION_SEND_MULTIPLE && type.startsWith("image/")) {
             val uris = intent.getParcelableArrayListExtraCompat<Uri>(Intent.EXTRA_STREAM).orEmpty()
             if (uris.isNotEmpty()) {
-                pendingSharePayload.value = SharedIntakePayload.Images(
-                    uris.take(GeminiAiImportClient.MAX_PHOTOS).map { it.toString() },
-                )
-                consumed = true
+                val limited = uris.take(GeminiAiImportClient.MAX_PHOTOS).map { it.toString() }
+                parsedPayload = SharedIntakePayload.Images(limited)
+                fingerprint = "SEND_MULTI|image|${limited.joinToString(",")}"
             }
         }
-        if (consumed) {
-            // Clear consumed share intent so reopening the app from recents launches cleanly onto Home
+        if (parsedPayload != null && fingerprint != null) {
+            val prefs = getSharedPreferences("zbirka_share_dedup", Context.MODE_PRIVATE)
+            val lastFingerprint = prefs.getString("last_share_fingerprint", null)
+            // Always clear consumed intent extras immediately
             intent.action = Intent.ACTION_MAIN
             intent.removeExtra(Intent.EXTRA_TEXT)
             intent.removeExtra(Intent.EXTRA_STREAM)
             setIntent(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_MAIN))
+
+            if (!isNewIntent && fingerprint == lastFingerprint) {
+                AppEventLogger.log("SHARE", "Ignored already-processed share intent on relaunch")
+                return
+            }
+            prefs.edit().putString("last_share_fingerprint", fingerprint).apply()
+            pendingSharePayload.value = parsedPayload
         }
     }
 
@@ -777,10 +790,12 @@ private fun ZbirkaAppRoot(
                 }
                 val sizeKb = (tempFile.length() / 1024L).coerceAtLeast(1L)
                 AppEventLogger.log("LINK", "Video copied for Gemini upload (${sizeKb} KB)")
-                val extractedCoverPath = container.mediaStorage.extractVideoCoverFrame(tempFile)
-                    .onSuccess { path -> AppEventLogger.log("MEDIA", "Extracted cover frame from video ($path)") }
-                    .onFailure { err -> AppEventLogger.logException("MEDIA", "Video cover extraction skipped", err) }
-                    .getOrNull()
+                val candidateFrames = container.mediaStorage.extractVideoCandidateFrames(tempFile, maxFrames = 7)
+                val extractedCoverPath = candidateFrames.lastOrNull()
+                    ?: container.mediaStorage.extractVideoCoverFrame(tempFile).getOrNull()
+                if (candidateFrames.isNotEmpty()) {
+                    AppEventLogger.log("MEDIA", "Extracted ${candidateFrames.size} candidate cover frames from video")
+                }
                 val result = container.aiImportRepository.importRecipe(AiImportInput.VideoPath(tempFile.absolutePath))
                 isProcessingAi = false
                 result.onSuccess { reviewDraft ->
@@ -793,7 +808,12 @@ private fun ZbirkaAppRoot(
                         "LINK",
                         "Video import parsed '${enrichedReview.draft.title}' (${enrichedReview.extractedIngredientCount} ingredients, ${enrichedReview.extractedStepCount} steps)",
                     )
-                    backStack = backStack.push(ZbirkaRoute.ReviewGate(enrichedReview))
+                    backStack = backStack.push(
+                        ZbirkaRoute.ReviewGate(
+                            reviewDraft = enrichedReview,
+                            candidateCoverPaths = candidateFrames,
+                        ),
+                    )
                 }.onFailure { err ->
                     AppEventLogger.logException("LINK", "Video import failed (model=${settings.aiModelName})", err)
                     aiErrorMessage = ImportErrorMapper.toUserMessage(localizedContext, err)
@@ -1700,6 +1720,19 @@ private fun ZbirkaAppRoot(
                                     }
                                 },
                                 onBack = { backStack = backStack.pop() },
+                                onGenerateTags = { draft ->
+                                    val apiKey = container.secretStore.readGeminiApiKey()
+                                    if (apiKey == null) {
+                                        Result.failure(IllegalStateException(localizedContext.getString(R.string.settings_ai_key_missing)))
+                                    } else {
+                                        container.geminiAiImportClient.suggestRecipeTags(
+                                            apiKey = apiKey,
+                                            modelName = settings.aiModelName,
+                                            draft = draft,
+                                            targetLanguageTag = activeLanguageTag,
+                                        )
+                                    }
+                                },
                                 onOpenAiMenu = {
                                     aiMenuAnchor = AiMenuAnchor.TOP_END
                                     showAiActionSheet = true
@@ -1710,7 +1743,13 @@ private fun ZbirkaAppRoot(
                         is ZbirkaRoute.ReviewGate -> {
                             ReviewGateScreen(
                                 reviewDraft = route.reviewDraft,
+                                candidateCoverPaths = route.candidateCoverPaths,
+                                galleryOverrideCoverPath = editorCoverImagePath,
+                                onPickGalleryCover = {
+                                    runCatching { coverPhotoPicker.launch("image/*") }
+                                },
                                 onCancel = {
+                                    editorCoverImagePath = null
                                     clearPendingImportState()
                                     backStack = backStack.popToHome()
                                 },

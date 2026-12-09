@@ -738,6 +738,70 @@ class GeminiAiImportClient : AiImportClient {
         }
     }
 
+    /**
+     * Analyzes a recipe's title, description, ingredients, and steps via Gemini to suggest
+     * 3-6 concise, relevant cuisine/dish tags in the active app language.
+     */
+    suspend fun suggestRecipeTags(
+        apiKey: String,
+        modelName: String,
+        draft: RecipeDraft,
+        targetLanguageTag: String,
+    ): Result<List<String>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val safeModel = AiModelConfig.sanitizeModelName(modelName)
+            val isUkrainian = targetLanguageTag.startsWith("uk", ignoreCase = true)
+            val languageName = if (isUkrainian) "Ukrainian" else "English"
+            val summary = buildString {
+                if (draft.title.isNotBlank()) appendLine("Title: ${draft.title.trim()}")
+                if (draft.description.isNotBlank()) appendLine("Description: ${draft.description.trim()}")
+                val ings = draft.ingredientGroups.flatMap { it.ingredients }.map { it.name }.filter { it.isNotBlank() }
+                if (ings.isNotEmpty()) appendLine("Ingredients: ${ings.joinToString(", ")}")
+                val stepTexts = draft.steps.map { it.instruction }.filter { it.isNotBlank() }
+                if (stepTexts.isNotEmpty()) appendLine("Steps: ${stepTexts.joinToString(" | ")}")
+                if (!draft.rawInputText.isNullOrBlank()) appendLine("Notes: ${draft.rawInputText.trim()}")
+            }.trim()
+
+            require(summary.isNotBlank()) { "Recipe details are empty." }
+
+            val prompt = """
+                Suggest 3 to 6 concise, practical recipe tags (category, meal type, cuisine, or diet style) in $languageName for this dish.
+                Return ONLY a JSON object with a single array field: {"tags": ["Tag1", "Tag2", "Tag3"]}.
+                Keep each tag 1-2 words, capitalized, without hashtags or emojis.
+
+                $summary
+            """.trimIndent()
+
+            val parts = buildJsonArray {
+                add(buildJsonObject { put("text", prompt) })
+            }
+            val raw = callGenerateContent(apiKey, safeModel, parts)
+            val cleaned = raw.trim()
+                .removePrefix("```json")
+                .removePrefix("```")
+                .removeSuffix("```")
+                .trim()
+            val root = runCatching {
+                Json { ignoreUnknownKeys = true }.parseToJsonElement(cleaned) as? JsonObject
+            }.getOrNull()
+            val parsedTags: List<String> = (root?.get("tags") as? JsonArray)
+                ?.mapNotNull { elem -> (elem as? JsonPrimitive)?.contentOrNull?.trim()?.removePrefix("#") }
+                ?.filter { tag -> tag.isNotBlank() }
+                .orEmpty()
+                .ifEmpty {
+                    cleaned.split(',', '\n')
+                        .map { token -> token.trim().trim('"', '[', ']', '#', '-', '•', ' ') }
+                        .filter { token -> token.length in 2..28 }
+                }
+                .distinctBy { tag -> tag.lowercase() }
+                .take(6)
+
+            require(parsedTags.isNotEmpty()) { "No tags returned." }
+            AppEventLogger.log("AI", "Suggested ${parsedTags.size} tags for '${draft.title.ifBlank { "draft" }}'")
+            parsedTags
+        }
+    }
+
     private suspend fun callGenerateContent(apiKey: String, model: String, parts: JsonArray): String {
         val requestBody = buildJsonObject {
             put(

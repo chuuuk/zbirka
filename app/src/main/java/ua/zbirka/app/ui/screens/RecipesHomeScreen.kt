@@ -115,6 +115,7 @@ import ua.zbirka.app.domain.model.Tag
 import ua.zbirka.app.ui.components.HomeSegmentSwitcher
 import ua.zbirka.app.ui.components.QuickPreviewSheet
 import ua.zbirka.app.ui.components.RecipeCoverArtwork
+import ua.zbirka.app.ui.components.SparkleStrawberryIcon
 import ua.zbirka.app.ui.components.StrawberryMascot
 import ua.zbirka.app.ui.components.StrawberryMascotMood
 import ua.zbirka.app.ui.components.SwipeToDeleteRow
@@ -863,7 +864,7 @@ fun RecipesHomeScreen(
                             .height(sizes.primaryActionHeight)
                             .clip(shapes.buttonLarge)
                             .background(colors.accent)
-                            .clickable(onClick = onQuickManualClick),
+                            .clickable(onClick = onAiImportClick),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -875,7 +876,7 @@ fun RecipesHomeScreen(
                         )
                         Spacer(modifier = Modifier.width(spacing.xs))
                         Text(
-                            text = stringResource(R.string.action_new_recipe),
+                            text = stringResource(R.string.action_add_recipe),
                             style = typography.button,
                             color = colors.onAccent,
                             maxLines = 1,
@@ -892,11 +893,9 @@ fun RecipesHomeScreen(
                             .clickable(onClick = onOpenAiMenu),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = stringResource(R.string.action_ai_import),
-                            tint = colors.sparkleIcon,
-                            modifier = Modifier.size(sizes.iconMd),
+                        SparkleStrawberryIcon(
+                            tint = colors.accent,
+                            size = sizes.iconLg,
                         )
                     }
                 }

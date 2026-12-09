@@ -52,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,6 +62,7 @@ import ua.zbirka.app.data.media.CookTimer
 import ua.zbirka.app.data.media.CookTimerStatus
 import ua.zbirka.app.domain.model.Recipe
 import ua.zbirka.app.domain.model.Step
+import ua.zbirka.app.domain.policy.ActiveCookingTimerPolicy
 import ua.zbirka.app.ui.components.StrawberryMascot
 import ua.zbirka.app.ui.components.StrawberryMascotMood
 import ua.zbirka.app.ui.components.ZbirkaScreenSurface
@@ -195,22 +197,26 @@ fun CookModeScreen(
                     )
                 }
 
-                // Active parallel timers strip
+                // Active parallel timers strip — horizontally centered below the progress bar
                 if (activeTimers.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(spacing.sm))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        activeTimers.forEach { timer ->
-                            ActiveTimerPill(
-                                timer = timer,
-                                onPause = { onPauseTimer(timer.id) },
-                                onResume = { onResumeTimer(timer.id) },
-                                onDismiss = { onDismissTimer(timer.id) },
-                            )
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(spacing.xs, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            activeTimers.forEach { timer ->
+                                ActiveTimerPill(
+                                    timer = timer,
+                                    onPause = { onPauseTimer(timer.id) },
+                                    onResume = { onResumeTimer(timer.id) },
+                                    onDismiss = { onDismissTimer(timer.id) },
+                                )
+                            }
                         }
                     }
                 }
@@ -268,7 +274,7 @@ fun CookModeScreen(
                         }
 
                         val timerSeconds = step.timerSeconds
-                        if (timerSeconds != null && timerSeconds > 0) {
+                        if (timerSeconds != null && timerSeconds > 0 && ActiveCookingTimerPolicy.shouldShowTimer(step)) {
                             Spacer(modifier = Modifier.height(spacing.lg))
                             val timerLabel = step.title?.takeIf { it.isNotBlank() }
                                 ?: "${recipe.title} · #${page + 1}"
@@ -472,11 +478,22 @@ private fun ActiveTimerPill(
     Row(
         modifier = Modifier
             .clip(shapes.button)
+            .clipToBounds()
             .background(bg)
             .padding(horizontal = spacing.sm, vertical = spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(spacing.xs),
     ) {
+        StrawberryMascot(
+            mood = if (timer.status == CookTimerStatus.FINISHED) {
+                StrawberryMascotMood.CELEBRATE
+            } else {
+                StrawberryMascotMood.SOUS_CHEF
+            },
+            size = sizes.mascotXs,
+            useThemeAccent = true,
+            showHalo = true,
+        )
         Column {
             Text(
                 text = timer.label,

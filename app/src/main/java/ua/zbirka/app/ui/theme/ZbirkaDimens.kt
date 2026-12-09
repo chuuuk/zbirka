@@ -54,8 +54,8 @@ data class ZbirkaSizes(
     val iconLg: Dp = 26.dp,
     val borderThin: Dp = 1.dp,
     val borderAccent: Dp = 2.dp,
-    val aiGlowStrokeWidth: Dp = 14.dp,
-    val aiGlowBlurRadius: Dp = 32.dp,
+    val aiGlowStrokeWidth: Dp = 16.dp,
+    val aiGlowBlurRadius: Dp = 34.dp,
     val splashIconSize: Dp = 288.dp,
     val splashMascotLiftOffset: Dp = 28.dp,
     val splashTitleTopOffset: Dp = 94.dp,
@@ -77,11 +77,13 @@ data class ZbirkaSizes(
     val updateSpinnerSize: Dp = 18.dp,
     val dialogNotesMaxHeight: Dp = 180.dp,
     val dropdownElevation: Dp = 12.dp,
+    val mascotXs: Dp = 28.dp,
     val mascotSm: Dp = 34.dp,
     val mascotMd: Dp = 64.dp,
     val mascotLg: Dp = 88.dp,
     val aiBannerHeight: Dp = 52.dp,
     val aiBannerElevation: Dp = 8.dp,
+    val framePickerThumbSize: Dp = 84.dp,
 )
 
 @Immutable

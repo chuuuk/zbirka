@@ -288,6 +288,8 @@
     <string name="duplicate_action_open_existing">Відкрити наявний</string>
     <string name="duplicate_action_update_existing">Оновити наявний</string>
     <string name="duplicate_action_save_copy">Зберегти як копію</string>
+    <string name="changelog_1_1_3_title">Версія 1.1.3</string>
+    <string name="changelog_1_1_3_body">• Світліший і контрастніший бейдж для маскота-полунички в усіх шести темах та нова іконка полунички з іскорками для ШІ\n• Виправлено повторне відкриття вже обробленого посилання з меню «Поділитися» при перезапуску застосунку\n• Ручний вибір стоп-кадру обкладинки з відео на екрані перевірки рецепта\n• Оновлений порядок у редакторі рецепта: «Приготування» одразу під назвою, роздільник «Ввести вручну», повний заголовок «Пов’язані рецепти» та ШІ-генерація тегів\n• Відцентрований банер таймера в режимі готування з маскотом усередині та розумні таймери лише для активної термообробки\n• Оновлена кнопка «+ Додати рецепт» на головній і банер «Чаклуємо над створенням рецепту…» із яскравішим підсвічуванням</string>
     <string name="changelog_1_1_2_title">Версія 1.1.2</string>
     <string name="changelog_1_1_2_body">• Повернули точну оригінальну ілюстрацію маскота-полунички в Кулінарному чаті, банері ШІ-імпорту, порожніх станах, кулінарних нотатках і на екрані завершення готування з плавними Compose-анімаціями та адаптацією до всіх тем</string>
     <string name="changelog_1_1_0_title">Версія 1.1.1</string>
@@ -482,4 +484,10 @@
     <string name="language_system">Як у системі</string>
     <string name="language_ukrainian">Українська</string>
     <string name="language_english">English</string>
+    <string name="editor_enter_manually_divider">Ввести вручну</string>
+    <string name="editor_ai_generate_tags">Згенерувати теги через ШІ</string>
+    <string name="editor_formatting_status_banner">Чаклуємо над створенням рецепту…</string>
+    <string name="review_cover_frames_title">Обери кадр для обкладинки</string>
+    <string name="review_cover_pick_gallery">З галереї</string>
+    <string name="action_add_recipe">Додати рецепт</string>
 </resources>

@@ -34,6 +34,7 @@ sealed interface ZbirkaRoute {
     data class ReviewGate(
         val reviewDraft: ReviewDraft,
         val existingRecipeId: RecipeId? = null,
+        val candidateCoverPaths: List<String> = emptyList(),
     ) : ZbirkaRoute
     data object AiCookingChat : ZbirkaRoute
     data object Settings : ZbirkaRoute
