@@ -1005,9 +1005,50 @@ private fun ZbirkaAppRoot(
         }
     }
 
-    LaunchedEffect(allRecipes, settings.dailyRecipeEnabled) {
+    var currentDateIso by remember { mutableStateOf(LocalDate.now().toString()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000L)
+            val nowIso = LocalDate.now().toString()
+            if (nowIso != currentDateIso) {
+                currentDateIso = nowIso
+            }
+        }
+    }
+    LaunchedEffect(allRecipes, settings.dailyRecipeEnabled, currentDateIso) {
         val todayIso = LocalDate.now().toString()
+        if (todayIso != currentDateIso) {
+            currentDateIso = todayIso
+        }
         dailyRecipe = container.resolveDailyRecipeUseCase(todayIso)?.recipe
+    }
+
+    // Hydrate persisted sort order and active filter state whenever DataStore settings emit
+    LaunchedEffect(
+        settings.sortOption,
+        settings.favoritesOnlyFilter,
+        settings.selectedTagFilter,
+        settings.selectedCustomListId,
+    ) {
+        filter = filter.copy(
+            sortOption = settings.sortOption,
+            favoritesOnly = settings.favoritesOnlyFilter,
+            selectedTag = settings.selectedTagFilter,
+        )
+        selectedCustomListId = settings.selectedCustomListId?.let { CustomListId(it) }
+    }
+
+    fun persistFilterState(nextFilter: RecipeFilter, nextCustomListId: CustomListId?) {
+        scope.launch {
+            container.settingsRepository.updateSettings { current ->
+                current.copy(
+                    sortOption = nextFilter.sortOption,
+                    favoritesOnlyFilter = nextFilter.favoritesOnly,
+                    selectedTagFilter = nextFilter.selectedTag,
+                    selectedCustomListId = nextCustomListId?.value,
+                )
+            }
+        }
     }
 
     val visibleLibraryRecipes = remember(allRecipes) {
@@ -1468,23 +1509,32 @@ private fun ZbirkaAppRoot(
                                                 },
                                                 onQueryChange = { filter = filter.copy(query = it) },
                                                 onSelectAllFilter = {
+                                                    val nextFilter = filter.copy(favoritesOnly = false, selectedTag = null)
                                                     selectedCustomListId = null
-                                                    filter = filter.copy(favoritesOnly = false, selectedTag = null)
+                                                    filter = nextFilter
+                                                    persistFilterState(nextFilter, null)
                                                 },
                                                 onSelectFavoritesFilter = {
+                                                    val nextFilter = filter.copy(favoritesOnly = !filter.favoritesOnly, selectedTag = null)
                                                     selectedCustomListId = null
-                                                    filter = filter.copy(favoritesOnly = !filter.favoritesOnly, selectedTag = null)
+                                                    filter = nextFilter
+                                                    persistFilterState(nextFilter, null)
                                                 },
                                                 onSelectTagFilter = { tagName ->
-                                                    selectedCustomListId = null
-                                                    filter = filter.copy(
+                                                    val nextFilter = filter.copy(
                                                         favoritesOnly = false,
                                                         selectedTag = if (filter.selectedTag == tagName) null else tagName,
                                                     )
+                                                    selectedCustomListId = null
+                                                    filter = nextFilter
+                                                    persistFilterState(nextFilter, null)
                                                 },
                                                 onSelectCustomList = { listId ->
-                                                    filter = filter.copy(favoritesOnly = false, selectedTag = null)
-                                                    selectedCustomListId = if (selectedCustomListId == listId) null else listId
+                                                    val nextFilter = filter.copy(favoritesOnly = false, selectedTag = null)
+                                                    val nextListId = if (selectedCustomListId == listId) null else listId
+                                                    filter = nextFilter
+                                                    selectedCustomListId = nextListId
+                                                    persistFilterState(nextFilter, nextListId)
                                                 },
                                                 onManageCustomListsClick = {
                                                     assignListsRecipeId = null
@@ -1493,7 +1543,11 @@ private fun ZbirkaAppRoot(
                                                 onOpenShoppingList = {
                                                     backStack = backStack.push(ZbirkaRoute.ShoppingList())
                                                 },
-                                                onSelectSort = { sort -> filter = filter.copy(sortOption = sort) },
+                                                onSelectSort = { sort ->
+                                                    val nextFilter = filter.copy(sortOption = sort)
+                                                    filter = nextFilter
+                                                    persistFilterState(nextFilter, selectedCustomListId)
+                                                },
                                                 onSelectViewMode = { mode ->
                                                     scope.launch {
                                                         container.settingsRepository.updateSettings { it.copy(viewMode = mode) }
@@ -2380,6 +2434,17 @@ private fun ZbirkaAppRoot(
                                 hasApiKey = hasApiKey,
                                 onOpenSettings = { backStack = backStack.push(ZbirkaRoute.Settings) },
                                 onBack = { backStack = backStack.pop() },
+                                onSaveMessageAsRecipe = { messageText ->
+                                    runAiImport(
+                                        input = AiImportInput.RawText(text = messageText),
+                                        retryAction = {
+                                            runAiImport(
+                                                input = AiImportInput.RawText(text = messageText),
+                                                retryAction = {},
+                                            )
+                                        },
+                                    )
+                                },
                                 onAskQuestion = { question, history ->
                                     if (!container.networkChecker.isOnline()) {
                                         Result.failure(
@@ -3259,9 +3324,27 @@ private fun ZbirkaAppRoot(
                     val spacing = ZbirkaTheme.spacing
                     val sizes = ZbirkaTheme.sizes
                     val shapes = ZbirkaTheme.shapes
+                    var attachmentStatusIndex by remember { mutableStateOf(-1) }
+                    LaunchedEffect(isProcessingAi) {
+                        if (isProcessingAi) {
+                            attachmentStatusIndex = ThinkingWordPicker.pickNextIndex(
+                                poolSize = 6,
+                                previousIndex = attachmentStatusIndex,
+                            )
+                        }
+                    }
+                    val variedAttachmentStatuses = listOf(
+                        R.string.ai_import_status_1,
+                        R.string.ai_import_status_2,
+                        R.string.ai_import_status_3,
+                        R.string.ai_import_status_4,
+                        R.string.ai_import_status_5,
+                        R.string.ai_import_status_6,
+                    )
                     val statusLabelRes = when (activeAiImportKind) {
-                        AiImportKind.VIDEO -> R.string.ai_import_loading_video
-                        AiImportKind.PHOTO -> R.string.ai_import_loading_photo
+                        AiImportKind.VIDEO,
+                        AiImportKind.PHOTO,
+                        -> variedAttachmentStatuses[attachmentStatusIndex.coerceIn(0, variedAttachmentStatuses.lastIndex)]
                         AiImportKind.TEXT -> R.string.ai_import_loading_text
                         AiImportKind.LINK -> R.string.link_import_loading
                     }

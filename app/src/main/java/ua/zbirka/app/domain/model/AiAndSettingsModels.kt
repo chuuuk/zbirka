@@ -86,4 +86,8 @@ data class AppSettings(
     val aiModelName: String = "gemini-3.5-flash-lite",
     val recognitionLanguage: AppLocale = AppLocale.System,
     val aiOnboardingDismissed: Boolean = false,
+    val sortOption: RecipeSortOption = RecipeSortOption.RECENT,
+    val favoritesOnlyFilter: Boolean = false,
+    val selectedTagFilter: String? = null,
+    val selectedCustomListId: String? = null,
 )

@@ -41,6 +41,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -164,6 +165,7 @@ fun AiCookingChatScreen(
     hasApiKey: Boolean = true,
     onOpenSettings: () -> Unit = {},
     onBack: () -> Unit,
+    onSaveMessageAsRecipe: ((String) -> Unit)? = null,
     onAskQuestion: suspend (question: String, history: List<CookingChatTurn>) -> Result<String>,
 ) {
     val colors = ZbirkaTheme.colors
@@ -414,6 +416,32 @@ fun AiCookingChatScreen(
                                             text = stringResource(R.string.ai_chat_retry),
                                             style = typography.chip,
                                             color = colors.onAccent,
+                                        )
+                                    }
+                                } else if (!msg.isUser && !msg.isError && onSaveMessageAsRecipe != null && msg.text.length >= 24) {
+                                    Row(
+                                        modifier = Modifier
+                                            .padding(top = spacing.xxs)
+                                            .clip(shapes.chip)
+                                            .background(colors.bannerBackground)
+                                            .border(sizes.borderThin, colors.cardBorder, shapes.chip)
+                                            .clickable(enabled = !isThinking) {
+                                                onSaveMessageAsRecipe(msg.text)
+                                            }
+                                            .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.BookmarkAdd,
+                                            contentDescription = null,
+                                            tint = colors.accent,
+                                            modifier = Modifier.size(sizes.iconSm),
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.ai_chat_save_recipe),
+                                            style = typography.caption,
+                                            color = colors.accent,
                                         )
                                     }
                                 }

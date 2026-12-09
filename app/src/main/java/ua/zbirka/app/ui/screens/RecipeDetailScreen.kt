@@ -44,6 +44,7 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.HorizontalDivider
@@ -67,10 +68,12 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import ua.zbirka.app.R
 import ua.zbirka.app.domain.model.IngredientExplanation
+import ua.zbirka.app.domain.model.MeasurementUnit
 import ua.zbirka.app.domain.model.Recipe
 import ua.zbirka.app.domain.model.RecipeId
 import ua.zbirka.app.domain.policy.IngredientGroupingPolicy
 import ua.zbirka.app.domain.policy.PortionScaler
+import ua.zbirka.app.domain.policy.RecipeTextFormatter
 import ua.zbirka.app.domain.policy.UncommonIngredientPolicy
 import ua.zbirka.app.ui.components.DashedIngredientNameText
 import ua.zbirka.app.ui.components.HighlightedStepInstructionText
@@ -211,7 +214,55 @@ fun RecipeDetailScreen(
                             )
                         }
 
+                        val unitLabels = mapOf(
+                            MeasurementUnit.G to stringResource(R.string.unit_g),
+                            MeasurementUnit.KG to stringResource(R.string.unit_kg),
+                            MeasurementUnit.ML to stringResource(R.string.unit_ml),
+                            MeasurementUnit.L to stringResource(R.string.unit_l),
+                            MeasurementUnit.TSP to stringResource(R.string.unit_tsp),
+                            MeasurementUnit.TBSP to stringResource(R.string.unit_tbsp),
+                            MeasurementUnit.CUP to stringResource(R.string.unit_cup),
+                            MeasurementUnit.PCS to stringResource(R.string.unit_pcs),
+                            MeasurementUnit.PINCH to stringResource(R.string.unit_pinch),
+                            MeasurementUnit.TO_TASTE to stringResource(R.string.unit_to_taste),
+                        )
+                        val shareTimeLabel = stringResource(R.string.meta_minutes, scaledRecipe.totalTimeMinutes)
+                        val shareServingsLabel = "${stringResource(R.string.stat_servings)}: $targetServings"
+                        val shareIngredientsHeader = stringResource(R.string.section_ingredients)
+                        val shareStepsHeader = stringResource(R.string.section_steps)
+
                         Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(sizes.iconControl)
+                                    .clip(shapes.iconControl)
+                                    .background(colors.surface)
+                                    .clickable {
+                                        val plainText = RecipeTextFormatter.formatForSharing(
+                                            recipe = scaledRecipe,
+                                            unitLabels = unitLabels,
+                                            timeLabel = shareTimeLabel,
+                                            servingsLabel = shareServingsLabel,
+                                            ingredientsHeader = shareIngredientsHeader,
+                                            stepsHeader = shareStepsHeader,
+                                        )
+                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_SUBJECT, scaledRecipe.title)
+                                            putExtra(Intent.EXTRA_TEXT, plainText)
+                                        }
+                                        launchIntentSafely(context, Intent.createChooser(shareIntent, scaledRecipe.title))
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Share,
+                                    contentDescription = stringResource(R.string.action_share_recipe),
+                                    tint = colors.ink,
+                                    modifier = Modifier.size(sizes.iconMd),
+                                )
+                            }
+
                             Box(
                                 modifier = Modifier
                                     .size(sizes.iconControl)
@@ -555,6 +606,16 @@ fun RecipeDetailScreen(
                         }
                     }
 
+                    // Subtle hint when user marks ingredients they already have at home
+                    if (checkedIngredientKeys.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(spacing.xs))
+                        Text(
+                            text = stringResource(R.string.recipe_already_at_home_hint),
+                            style = typography.caption,
+                            color = colors.inkMuted,
+                        )
+                    }
+
                     // Subtle, compact "Add to shopping list" action placed directly below ingredients
                     Spacer(modifier = Modifier.height(spacing.sm))
                     Row(
@@ -568,7 +629,19 @@ fun RecipeDetailScreen(
                                 if (addedToShoppingFeedback) {
                                     onOpenShoppingList()
                                 } else {
-                                    onAddToShoppingList(scaledRecipe)
+                                    val filteredGroups = scaledRecipe.ingredientGroups.mapIndexedNotNull { groupIdx, group ->
+                                        val remaining = group.ingredients.filterIndexed { ingIdx, ingredient ->
+                                            val key = "${groupIdx}_${ingIdx}_${ingredient.name}"
+                                            key !in checkedIngredientKeys
+                                        }
+                                        if (remaining.isEmpty()) null else group.copy(ingredients = remaining)
+                                    }
+                                    val recipeForShopping = if (checkedIngredientKeys.isNotEmpty() && filteredGroups.isNotEmpty()) {
+                                        scaledRecipe.copy(ingredientGroups = filteredGroups)
+                                    } else {
+                                        scaledRecipe
+                                    }
+                                    onAddToShoppingList(recipeForShopping)
                                     addedToShoppingFeedback = true
                                 }
                             }

@@ -40,19 +40,26 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -68,6 +75,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.launch
@@ -79,6 +87,7 @@ import ua.zbirka.app.domain.model.IngredientExplanation
 import ua.zbirka.app.domain.model.Recipe
 import ua.zbirka.app.domain.model.Step
 import ua.zbirka.app.domain.policy.ActiveCookingTimerPolicy
+import ua.zbirka.app.domain.policy.PortionScaler
 import ua.zbirka.app.domain.policy.UncommonIngredientPolicy
 import ua.zbirka.app.ui.components.HighlightedStepInstructionText
 import ua.zbirka.app.ui.components.IngredientTooltipDialog
@@ -86,6 +95,7 @@ import ua.zbirka.app.ui.components.StrawberryMascot
 import ua.zbirka.app.ui.components.StrawberryMascotMood
 import ua.zbirka.app.ui.components.ZbirkaScreenSurface
 import ua.zbirka.app.ui.components.formatCountdown
+import ua.zbirka.app.ui.components.formatIngredientQuantity
 import ua.zbirka.app.ui.components.formatShortTimerLabel
 import ua.zbirka.app.ui.theme.ZbirkaMotion
 import ua.zbirka.app.ui.theme.ZbirkaTheme
@@ -128,6 +138,14 @@ fun CookModeScreen(
     }
     val pagerState = rememberPagerState(pageCount = { steps.size })
     val scope = rememberCoroutineScope()
+    var targetServings by remember(recipe.id) { mutableIntStateOf(recipe.servings.coerceAtLeast(1)) }
+    val scaledRecipe = remember(recipe, targetServings) {
+        PortionScaler.scaleRecipe(recipe, targetServings)
+    }
+    var showIngredientsPanel by remember { mutableStateOf(false) }
+    var showCustomTimerDialog by remember { mutableStateOf(false) }
+    var customTimerLabel by remember { mutableStateOf("") }
+    var customTimerMinutes by remember { mutableStateOf("10") }
     var showCompletionCard by remember { mutableStateOf(false) }
     var showAiAssistantPanel by remember { mutableStateOf(false) }
     var aiMessages by remember { mutableStateOf<List<ChatMessage>>(emptyList()) }
@@ -189,14 +207,14 @@ fun CookModeScreen(
     fun buildCurrentStepContext(): String {
         val currentIdx = pagerState.currentPage.coerceIn(0, steps.lastIndex)
         val activeStep = steps[currentIdx]
-        val ingredientsSummary = recipe.allIngredients.joinToString(", ") { ing ->
+        val ingredientsSummary = scaledRecipe.allIngredients.joinToString(", ") { ing ->
             listOfNotNull(
                 ing.name.takeIf { it.isNotBlank() },
                 ing.amount?.let { amt -> if (amt % 1.0 == 0.0) amt.toInt().toString() else amt.toString() },
             ).joinToString(" ")
         }
         return buildString {
-            appendLine("Recipe: ${recipe.title}")
+            appendLine("Recipe: ${scaledRecipe.title} ($targetServings servings)")
             if (ingredientsSummary.isNotBlank()) appendLine("Ingredients: $ingredientsSummary")
             appendLine("Current Step ${currentIdx + 1}/${steps.size}: ${activeStep.title.orEmpty()} ${activeStep.instruction}".trim())
         }.trim()
@@ -346,6 +364,192 @@ fun CookModeScreen(
                             .clip(shapes.chip)
                             .background(colors.accent),
                     )
+                }
+
+                Spacer(modifier = Modifier.height(spacing.xs))
+
+                // Compact live portion scaler, quick ingredients/substitutes toggle, and + Timer control
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = sizes.stepBadge)
+                            .clip(shapes.chip)
+                            .background(colors.surface)
+                            .border(sizes.borderThin, colors.outline, shapes.chip)
+                            .padding(horizontal = spacing.xs, vertical = spacing.xxs),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(sizes.checkboxSize)
+                                .clip(CircleShape)
+                                .background(colors.surfaceMuted)
+                                .clickable(enabled = targetServings > 1) { targetServings -= 1 },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Remove,
+                                contentDescription = null,
+                                tint = if (targetServings > 1) colors.ink else colors.inkMuted,
+                                modifier = Modifier.size(sizes.iconSm),
+                            )
+                        }
+                        Text(
+                            text = "${stringResource(R.string.stat_servings)}: $targetServings",
+                            style = typography.caption,
+                            color = colors.ink,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(sizes.checkboxSize)
+                                .clip(CircleShape)
+                                .background(colors.surfaceMuted)
+                                .clickable { targetServings += 1 },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = null,
+                                tint = colors.ink,
+                                modifier = Modifier.size(sizes.iconSm),
+                            )
+                        }
+                    }
+
+                    if (scaledRecipe.allIngredients.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .heightIn(min = sizes.stepBadge)
+                                .clip(shapes.chip)
+                                .background(if (showIngredientsPanel) colors.accent else colors.surface)
+                                .border(
+                                    sizes.borderThin,
+                                    if (showIngredientsPanel) colors.accent else colors.outline,
+                                    shapes.chip,
+                                )
+                                .clickable { showIngredientsPanel = !showIngredientsPanel }
+                                .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SwapHoriz,
+                                contentDescription = null,
+                                tint = if (showIngredientsPanel) colors.onAccent else colors.accent,
+                                modifier = Modifier.size(sizes.iconSm),
+                            )
+                            Text(
+                                text = stringResource(R.string.cook_mode_ingredients_chip),
+                                style = typography.caption,
+                                color = if (showIngredientsPanel) colors.onAccent else colors.ink,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = sizes.stepBadge)
+                            .clip(shapes.chip)
+                            .background(colors.surface)
+                            .border(sizes.borderThin, colors.outline, shapes.chip)
+                            .clickable {
+                                customTimerLabel = ""
+                                customTimerMinutes = "10"
+                                showCustomTimerDialog = true
+                            }
+                            .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Timer,
+                            contentDescription = null,
+                            tint = colors.accent,
+                            modifier = Modifier.size(sizes.iconSm),
+                        )
+                        Text(
+                            text = stringResource(R.string.cook_mode_add_timer_chip),
+                            style = typography.caption,
+                            color = colors.ink,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+
+                // Inline live-scaled ingredients & one-tap quick substitution panel
+                AnimatedVisibility(
+                    visible = showIngredientsPanel && scaledRecipe.allIngredients.isNotEmpty(),
+                    enter = expandVertically(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing)) +
+                        fadeIn(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing)),
+                    exit = shrinkVertically(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)) +
+                        fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = spacing.xs)
+                            .heightIn(max = sizes.dialogNotesMaxHeight)
+                            .clip(shapes.card)
+                            .background(colors.surface)
+                            .border(sizes.borderThin, colors.cardBorder, shapes.card)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = spacing.md, vertical = spacing.xs),
+                    ) {
+                        val scaledList = scaledRecipe.allIngredients
+                        scaledList.forEachIndexed { idx, ing ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = spacing.xs),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                            ) {
+                                Text(
+                                    text = ing.name,
+                                    style = typography.caption,
+                                    color = colors.ink,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = formatIngredientQuantity(ing),
+                                    style = typography.caption,
+                                    color = colors.inkMuted,
+                                )
+                                if (onResolveIngredientTooltip != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(shapes.chip)
+                                            .background(colors.bannerBackground)
+                                            .clickable { openIngredientTooltip(ing.name) }
+                                            .padding(horizontal = spacing.xs, vertical = spacing.xxs),
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.cook_mode_substitute_action),
+                                            style = typography.overline,
+                                            color = colors.accent,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
+                            }
+                            if (idx < scaledList.lastIndex) {
+                                HorizontalDivider(thickness = sizes.borderThin, color = colors.outline)
+                            }
+                        }
+                    }
                 }
 
                 // Active parallel timers strip — horizontally centered below the progress bar
@@ -873,6 +1077,106 @@ fun CookModeScreen(
                     explanation = tooltipExplanation,
                     errorMessage = tooltipError,
                     onDismiss = { activeTooltipIngredient = null },
+                )
+            }
+
+            if (showCustomTimerDialog) {
+                AlertDialog(
+                    onDismissRequest = { showCustomTimerDialog = false },
+                    containerColor = colors.surface,
+                    title = {
+                        Text(
+                            text = stringResource(R.string.cook_mode_custom_timer_title),
+                            style = typography.sectionHeading,
+                            color = colors.ink,
+                        )
+                    },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = sizes.minTouchTarget)
+                                    .clip(shapes.button)
+                                    .background(colors.background)
+                                    .border(sizes.borderThin, colors.outline, shapes.button)
+                                    .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (customTimerLabel.isEmpty()) {
+                                    Text(
+                                        text = stringResource(R.string.cook_mode_custom_timer_name_hint),
+                                        style = typography.body,
+                                        color = colors.inkMuted,
+                                    )
+                                }
+                                BasicTextField(
+                                    value = customTimerLabel,
+                                    onValueChange = { customTimerLabel = it },
+                                    singleLine = true,
+                                    textStyle = typography.body.copy(color = colors.ink),
+                                    cursorBrush = SolidColor(colors.accent),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = sizes.minTouchTarget)
+                                    .clip(shapes.button)
+                                    .background(colors.background)
+                                    .border(sizes.borderThin, colors.outline, shapes.button)
+                                    .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (customTimerMinutes.isEmpty()) {
+                                    Text(
+                                        text = stringResource(R.string.cook_mode_custom_timer_minutes_hint),
+                                        style = typography.body,
+                                        color = colors.inkMuted,
+                                    )
+                                }
+                                BasicTextField(
+                                    value = customTimerMinutes,
+                                    onValueChange = { raw -> customTimerMinutes = raw.filter { it.isDigit() }.take(3) },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    textStyle = typography.body.copy(color = colors.ink),
+                                    cursorBrush = SolidColor(colors.accent),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                val mins = customTimerMinutes.toIntOrNull()?.coerceIn(1, 360) ?: 0
+                                if (mins > 0) {
+                                    val label = customTimerLabel.trim().ifBlank {
+                                        "${recipe.title} · ${mins}m"
+                                    }
+                                    onStartTimer(label, mins * 60)
+                                    showCustomTimerDialog = false
+                                }
+                            },
+                        ) {
+                            Text(
+                                text = stringResource(R.string.cook_mode_custom_timer_start),
+                                style = typography.button,
+                                color = colors.accent,
+                            )
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showCustomTimerDialog = false }) {
+                            Text(
+                                text = stringResource(R.string.action_cancel),
+                                style = typography.button,
+                                color = colors.ink,
+                            )
+                        }
+                    },
                 )
             }
         }

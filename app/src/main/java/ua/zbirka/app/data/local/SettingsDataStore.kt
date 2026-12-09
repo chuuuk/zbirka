@@ -16,6 +16,7 @@ import ua.zbirka.app.domain.model.AccentPreference
 import ua.zbirka.app.domain.model.AppLocale
 import ua.zbirka.app.domain.model.AppSettings
 import ua.zbirka.app.domain.model.ListDensity
+import ua.zbirka.app.domain.model.RecipeSortOption
 import ua.zbirka.app.domain.model.RecipeViewMode
 import ua.zbirka.app.domain.model.ThemeModePreference
 
@@ -35,6 +36,10 @@ object SettingsPreferencesCodec {
     val KEY_AI_MODEL = stringPreferencesKey("ai_model")
     val KEY_RECOGNITION_LANGUAGE = stringPreferencesKey("recognition_language")
     val KEY_AI_ONBOARDING_DISMISSED = booleanPreferencesKey("ai_onboarding_dismissed")
+    val KEY_SORT_OPTION = stringPreferencesKey("sort_option")
+    val KEY_FAVORITES_ONLY_FILTER = booleanPreferencesKey("favorites_only_filter")
+    val KEY_SELECTED_TAG_FILTER = stringPreferencesKey("selected_tag_filter")
+    val KEY_SELECTED_CUSTOM_LIST_ID = stringPreferencesKey("selected_custom_list_id")
 
     fun decode(prefs: Preferences): AppSettings {
         val defaults = AppSettings()
@@ -68,6 +73,12 @@ object SettingsPreferencesCodec {
                 ?.let { runCatching { AppLocale.valueOf(it) }.getOrNull() }
                 ?: defaults.recognitionLanguage,
             aiOnboardingDismissed = prefs[KEY_AI_ONBOARDING_DISMISSED] ?: defaults.aiOnboardingDismissed,
+            sortOption = prefs[KEY_SORT_OPTION]
+                ?.let { runCatching { RecipeSortOption.valueOf(it) }.getOrNull() }
+                ?: defaults.sortOption,
+            favoritesOnlyFilter = prefs[KEY_FAVORITES_ONLY_FILTER] ?: defaults.favoritesOnlyFilter,
+            selectedTagFilter = prefs[KEY_SELECTED_TAG_FILTER]?.takeIf { it.isNotBlank() },
+            selectedCustomListId = prefs[KEY_SELECTED_CUSTOM_LIST_ID]?.takeIf { it.isNotBlank() },
         )
     }
 
@@ -83,6 +94,20 @@ object SettingsPreferencesCodec {
         target[KEY_AI_MODEL] = AiModelConfig.sanitizeModelName(settings.aiModelName)
         target[KEY_RECOGNITION_LANGUAGE] = settings.recognitionLanguage.name
         target[KEY_AI_ONBOARDING_DISMISSED] = settings.aiOnboardingDismissed
+        target[KEY_SORT_OPTION] = settings.sortOption.name
+        target[KEY_FAVORITES_ONLY_FILTER] = settings.favoritesOnlyFilter
+        val tagFilter = settings.selectedTagFilter
+        if (tagFilter.isNullOrBlank()) {
+            target.remove(KEY_SELECTED_TAG_FILTER)
+        } else {
+            target[KEY_SELECTED_TAG_FILTER] = tagFilter
+        }
+        val listFilter = settings.selectedCustomListId
+        if (listFilter.isNullOrBlank()) {
+            target.remove(KEY_SELECTED_CUSTOM_LIST_ID)
+        } else {
+            target[KEY_SELECTED_CUSTOM_LIST_ID] = listFilter
+        }
     }
 }
 
