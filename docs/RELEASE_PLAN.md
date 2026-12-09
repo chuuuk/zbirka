@@ -16,3 +16,7 @@
   - Audit opaque screen transitions, smooth tab/filter/view animations, splash icon/background/exit animation, offline airplane-mode behavior, and accessibility (`>= 44dp`, contrast, TalkBack, font scaling); verify `0.0.7` APK in `apk/`.
 - **Phase 8 — GitHub Release `0.0`: Final Release Packaging**
   - Set final release version to `0.0` with an empty changelog and a complete product & feature overview ready for GitHub release.
+- **Ongoing Release Workflow (`vX.Y.Z` Version Bumps)**
+  - Run `./gradlew testDebugUnitTest` and `./gradlew assembleRelease` so `apk/zbirka-X.Y.Z-release.apk` is built and verified with 0 errors.
+  - Commit and push the release commit to `origin/main` on `https://github.com/chuuuk/zbirka`.
+  - **Mandatory GitHub Release Step:** Publish a non-draft, non-prerelease GitHub Release tagged `vX.Y.Z` titled `Zbirka vX.Y.Z` with `apk/zbirka-X.Y.Z-release.apk` attached as a downloadable asset (`gh release create vX.Y.Z apk/zbirka-X.Y.Z-release.apk ... --latest`) and verify via `gh release view vX.Y.Z` so in-app OTA update checks always detect the new version immediately.

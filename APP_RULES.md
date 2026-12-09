@@ -62,13 +62,15 @@ Do **not** move, rename, or ignore these root-level directories during developme
 * Start development versioning at **`0.0.1`** and increment patch by `+1` for each build/update iteration (`0.0.1` -> `0.0.2` -> `0.0.3`, etc.).
 * Every build iteration must automatically copy/place the resulting APK artifact into a dedicated `apk/` directory in the project root (e.g. `apk/zbirka-0.0.1-debug.apk` or versioned filenames in `apk/`) until the GitHub release is prepared.
 * For the final product release on GitHub, set version to **`0.0`** with an **empty changelog** and provide a **product \& feature description** instead.
+* **Mandatory GitHub Release Publication for Every Version Bump:** Every version bump release (`vX.Y.Z`) MUST NOT stop at pushing the git commit/tag — it MUST also publish a **non-draft, non-prerelease GitHub Release** (`vX.Y.Z`) on `https://github.com/chuuuk/zbirka` with the signed **`apk/zbirka-X.Y.Z-release.apk`** attached as a release asset (and verified via `gh release view vX.Y.Z`) so the in-app OTA update checker detects the new release immediately.
 
 ## 6\. Verification Gate
 
 * Before marking any step complete, run and pass:
 
   * `./gradlew testDebugUnitTest`
-  * `./gradlew assembleDebug`
+  * `./gradlew assembleDebug` (and `./gradlew assembleRelease` for versioned releases)
   * Automatic artifact placement into `apk/`.
+  * For version bump releases (`vX.Y.Z`): publish the non-draft GitHub Release (`gh release create vX.Y.Z apk/zbirka-X.Y.Z-release.apk ... --latest`) and verify the attached `.apk` asset via `gh release view vX.Y.Z`.
 * Remove temporary reference folders (such as `design\\\_refs/`) before finishing UI alignment passes.
 
