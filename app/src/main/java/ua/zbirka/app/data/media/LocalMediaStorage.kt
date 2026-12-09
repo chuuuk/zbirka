@@ -3,6 +3,7 @@ package ua.zbirka.app.data.media
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import java.io.File
 import java.io.FileOutputStream
@@ -159,6 +160,50 @@ class LocalMediaStorage(
         if (cropped !== sourceBitmap && !cropped.isRecycled) cropped.recycle()
 
         return "$IMAGES_DIR_NAME/$fileName"
+    }
+
+    /**
+     * Extracts a representative dish cover frame from a local video file (preferring the
+     * finished-dish showcase portion around 75% of duration, falling back to 35%, 15%, or 0ms)
+     * and persists it locally as a standard recipe cover image (<= 1600px long edge).
+     */
+    fun extractVideoCoverFrame(videoFile: File): Result<String> = runCatching {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(videoFile.absolutePath)
+            val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull()
+                ?.coerceAtLeast(0L)
+                ?: 0L
+            val candidateTimesUs = if (durationMs > 2_000L) {
+                listOf(
+                    (durationMs * 75L / 100L) * 1_000L,
+                    (durationMs * 35L / 100L) * 1_000L,
+                    (durationMs * 15L / 100L) * 1_000L,
+                    0L,
+                )
+            } else {
+                listOf(0L)
+            }
+
+            var chosenFrame: Bitmap? = null
+            for (timeUs in candidateTimesUs) {
+                val frame = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?: retriever.getFrameAtTime(timeUs)
+                if (frame != null && frame.width > 0 && frame.height > 0) {
+                    chosenFrame = frame
+                    break
+                }
+            }
+            val bitmap = chosenFrame ?: error("Unable to extract representative frame from video.")
+            try {
+                processAndSaveBitmap(sourceBitmap = bitmap, cropBox = null)
+            } finally {
+                if (!bitmap.isRecycled) bitmap.recycle()
+            }
+        } finally {
+            runCatching { retriever.release() }
+        }
     }
 
     fun resolveImageFile(relativePath: String): File? {

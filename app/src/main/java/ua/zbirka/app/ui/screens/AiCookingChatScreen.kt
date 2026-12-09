@@ -54,6 +54,8 @@ import ua.zbirka.app.R
 import ua.zbirka.app.data.ai.CookingChatTurn
 import ua.zbirka.app.ui.components.AiEdgeGlowOverlay
 import ua.zbirka.app.ui.components.MissingApiKeyCard
+import ua.zbirka.app.ui.components.StrawberryMascot
+import ua.zbirka.app.ui.components.StrawberryMascotMood
 import ua.zbirka.app.ui.components.ZbirkaScreenSurface
 import ua.zbirka.app.ui.theme.ZbirkaTheme
 import java.util.UUID
@@ -203,35 +205,25 @@ fun AiCookingChatScreen(
                     }
                     if (messages.isEmpty()) {
                         item {
-                            Row(
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(shapes.card)
                                     .background(colors.bannerBackground)
                                     .border(sizes.borderThin, colors.cardBorder, shapes.card)
-                                    .padding(spacing.md),
-                                verticalAlignment = Alignment.CenterVertically,
+                                    .padding(spacing.lg),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(spacing.sm),
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(sizes.iconControl)
-                                        .clip(shapes.iconControl)
-                                        .background(colors.accent),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.AutoAwesome,
-                                        contentDescription = null,
-                                        tint = colors.onAccent,
-                                        modifier = Modifier.size(sizes.iconMd),
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(spacing.sm))
+                                StrawberryMascot(
+                                    mood = StrawberryMascotMood.WELCOME,
+                                    size = sizes.mascotLg,
+                                    useThemeAccent = true,
+                                )
                                 Text(
                                     text = stringResource(R.string.ai_chat_welcome),
                                     style = typography.body,
                                     color = colors.bannerText,
-                                    modifier = Modifier.weight(1f),
                                 )
                             }
                         }
@@ -263,6 +255,31 @@ fun AiCookingChatScreen(
                                         msg.isError -> colors.onWarning
                                         else -> colors.ink
                                     },
+                                )
+                            }
+                        }
+                    }
+
+                    if (isThinking) {
+                        item(key = "chat_thinking_mascot") {
+                            Row(
+                                modifier = Modifier
+                                    .clip(shapes.card)
+                                    .background(colors.surface)
+                                    .border(sizes.borderThin, colors.cardBorder, shapes.card)
+                                    .padding(horizontal = spacing.md, vertical = spacing.sm),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                            ) {
+                                StrawberryMascot(
+                                    mood = StrawberryMascotMood.THINKING,
+                                    size = sizes.mascotSm,
+                                    useThemeAccent = true,
+                                )
+                                Text(
+                                    text = stringResource(R.string.ai_chat_thinking),
+                                    style = typography.caption,
+                                    color = colors.inkMuted,
                                 )
                             }
                         }

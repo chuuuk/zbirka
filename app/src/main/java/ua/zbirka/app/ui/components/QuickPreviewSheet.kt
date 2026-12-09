@@ -46,7 +46,7 @@ import ua.zbirka.app.R
 import ua.zbirka.app.domain.model.Recipe
 import ua.zbirka.app.ui.theme.ZbirkaTheme
 
-private const val HALF_HEIGHT_FRACTION = 0.54f
+private const val HALF_HEIGHT_FRACTION = 0.58f
 private const val SWIPE_TRIGGER_PX = 80f
 
 /**
@@ -170,7 +170,7 @@ fun QuickPreviewSheet(
                     )
                 }
 
-                // Body content: Photo & Description only (scrolling body NEVER triggers open-recipe)
+                // Body content: Photo & Description (crisp and fully readable above pinned actions)
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -178,7 +178,7 @@ fun QuickPreviewSheet(
                         .nestedScroll(blockBackgroundScrollConnection)
                         .verticalScroll(scrollState)
                         .padding(horizontal = spacing.screenHorizontal)
-                        .padding(top = spacing.xs, bottom = spacing.bottomBarClearance),
+                        .padding(top = spacing.xs, bottom = spacing.md),
                 ) {
                     Box(
                         modifier = Modifier
@@ -217,27 +217,17 @@ fun QuickPreviewSheet(
                         Text(
                             text = recipe.description,
                             style = typography.body,
-                            color = colors.inkMuted,
+                            color = colors.ink,
                         )
                     }
                 }
-            }
 
-            // Soft gradient fade + pinned bottom action bar
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth(),
-            ) {
+                // Crisp divider + pinned bottom action bar (no obscuring bottom fade over description text)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(sizes.quickPreviewFadeHeight)
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, colors.background),
-                            ),
-                        ),
+                        .height(sizes.borderThin)
+                        .background(colors.cardBorder),
                 )
 
                 Row(

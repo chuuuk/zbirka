@@ -30,7 +30,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalView
@@ -53,6 +55,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.text.BasicTextField
@@ -62,6 +66,7 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.res.pluralStringResource
@@ -115,6 +120,8 @@ import ua.zbirka.app.domain.model.ShoppingScope
 import ua.zbirka.app.domain.model.SourceType
 import ua.zbirka.app.domain.model.ThemeModePreference
 import ua.zbirka.app.domain.model.UpdateCheckResult
+import ua.zbirka.app.domain.policy.DuplicateDetectionPolicy
+import ua.zbirka.app.domain.policy.DuplicateRecipeMatch
 import ua.zbirka.app.domain.policy.IngredientParser
 import ua.zbirka.app.domain.policy.MenuSchedulePolicy
 import ua.zbirka.app.domain.policy.PortionScaler
@@ -128,7 +135,10 @@ import ua.zbirka.app.ui.components.AiMenuAnchor
 import ua.zbirka.app.ui.components.AppUpdateDialog
 import ua.zbirka.app.ui.components.CustomListsSheet
 import ua.zbirka.app.ui.components.HomeSegmentSwitcher
+import ua.zbirka.app.ui.components.QuickPreviewSheet
 import ua.zbirka.app.ui.components.SplashLaunchState
+import ua.zbirka.app.ui.components.StrawberryMascot
+import ua.zbirka.app.ui.components.StrawberryMascotMood
 import ua.zbirka.app.ui.components.ZbirkaScreenSurface
 import ua.zbirka.app.ui.components.ZbirkaSplashOverlay
 import ua.zbirka.app.ui.navigation.ShareIntakeParser
@@ -192,22 +202,26 @@ class MainActivity : AppCompatActivity() {
         if (intent == null) return
         val action = intent.action
         val type = intent.type.orEmpty()
+        var consumed = false
         if (action == Intent.ACTION_SEND) {
             when {
                 type.startsWith("text/") -> {
                     val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
                     pendingSharePayload.value = ShareIntakeParser.parseTextOrUrl(sharedText)
+                    consumed = true
                 }
                 type.startsWith("image/") -> {
                     val uri = intent.getParcelableExtraCompat<Uri>(Intent.EXTRA_STREAM)
                     if (uri != null) {
                         pendingSharePayload.value = SharedIntakePayload.Images(listOf(uri.toString()))
+                        consumed = true
                     }
                 }
                 type.startsWith("video/") -> {
                     val uri = intent.getParcelableExtraCompat<Uri>(Intent.EXTRA_STREAM)
                     if (uri != null) {
                         pendingSharePayload.value = SharedIntakePayload.Video(uri.toString())
+                        consumed = true
                     }
                 }
             }
@@ -217,7 +231,15 @@ class MainActivity : AppCompatActivity() {
                 pendingSharePayload.value = SharedIntakePayload.Images(
                     uris.take(GeminiAiImportClient.MAX_PHOTOS).map { it.toString() },
                 )
+                consumed = true
             }
+        }
+        if (consumed) {
+            // Clear consumed share intent so reopening the app from recents launches cleanly onto Home
+            intent.action = Intent.ACTION_MAIN
+            intent.removeExtra(Intent.EXTRA_TEXT)
+            intent.removeExtra(Intent.EXTRA_STREAM)
+            setIntent(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_MAIN))
         }
     }
 
@@ -236,6 +258,13 @@ class MainActivity : AppCompatActivity() {
         } else {
             getParcelableArrayListExtra(name)
         }
+}
+
+private enum class AiImportKind {
+    LINK,
+    VIDEO,
+    PHOTO,
+    TEXT,
 }
 
 @Composable
@@ -298,6 +327,12 @@ private fun ZbirkaAppRoot(
     var filter by remember { mutableStateOf(RecipeFilter()) }
     var selectedCustomListId by remember { mutableStateOf<CustomListId?>(null) }
     var quickPreviewRecipe by remember { mutableStateOf<Recipe?>(null) }
+    var lastQuickPreviewRecipe by remember { mutableStateOf<Recipe?>(null) }
+    if (quickPreviewRecipe != null) {
+        lastQuickPreviewRecipe = quickPreviewRecipe
+    }
+    val recipesGridState = rememberLazyGridState()
+    val recipesListState = rememberLazyListState()
     var dailyRecipe by remember { mutableStateOf<Recipe?>(null) }
     var deletedRecipeForUndo by remember { mutableStateOf<Recipe?>(null) }
     var deletedDraftForUndo by remember { mutableStateOf<RecipeDraft?>(null) }
@@ -330,7 +365,18 @@ private fun ZbirkaAppRoot(
 
     // Create / AI import transient state
     var isProcessingAi by remember { mutableStateOf(false) }
+    var activeAiImportKind by remember { mutableStateOf(AiImportKind.LINK) }
+    var savedConfirmationTitle by remember { mutableStateOf<String?>(null) }
+    var pendingDuplicateDraft by remember { mutableStateOf<Pair<RecipeDraft, DuplicateRecipeMatch>?>(null) }
     var aiErrorMessage by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(savedConfirmationTitle) {
+        if (savedConfirmationTitle != null) {
+            delay(2_600L)
+            savedConfirmationTitle = null
+        }
+    }
+
     var failedImportExtractedText by remember { mutableStateOf<String?>(null) }
     var failedImportSourceUrl by remember { mutableStateOf<String?>(null) }
     var captionPreviewText by remember { mutableStateOf<String?>(null) }
@@ -339,6 +385,18 @@ private fun ZbirkaAppRoot(
     var linkRestrictedFallbackUrl by remember { mutableStateOf<String?>(null) }
     var lastFailedInput by remember { mutableStateOf<(() -> Unit)?>(null) }
     var editorCoverImagePath by remember { mutableStateOf<String?>(null) }
+
+    fun clearPendingImportState() {
+        isProcessingAi = false
+        aiErrorMessage = null
+        failedImportExtractedText = null
+        failedImportSourceUrl = null
+        captionPreviewText = null
+        captionPreviewUrl = null
+        captionPreviewImageUrl = null
+        linkRestrictedFallbackUrl = null
+        showLinkImportDialog = false
+    }
     var hasApiKey by remember {
         mutableStateOf(
             runCatching { container.secretStore.hasGeminiApiKey() }
@@ -401,6 +459,12 @@ private fun ZbirkaAppRoot(
             return
         }
         scope.launch {
+            activeAiImportKind = when (input) {
+                is AiImportInput.VideoPath -> AiImportKind.VIDEO
+                is AiImportInput.PhotoPaths -> AiImportKind.PHOTO
+                is AiImportInput.Url -> AiImportKind.LINK
+                is AiImportInput.RawText -> if (input.sourceUrl != null) AiImportKind.LINK else AiImportKind.TEXT
+            }
             isProcessingAi = true
             aiErrorMessage = null
             failedImportExtractedText = null
@@ -586,6 +650,7 @@ private fun ZbirkaAppRoot(
             return
         }
         scope.launch {
+            activeAiImportKind = AiImportKind.PHOTO
             isProcessingAi = true
             aiErrorMessage = null
             val apiKey = container.secretStore.readGeminiApiKey()
@@ -639,6 +704,7 @@ private fun ZbirkaAppRoot(
             return
         }
         scope.launch {
+            activeAiImportKind = AiImportKind.VIDEO
             isProcessingAi = true
             aiErrorMessage = null
             var tempFile: File? = null
@@ -652,14 +718,23 @@ private fun ZbirkaAppRoot(
                 }
                 val sizeKb = (tempFile.length() / 1024L).coerceAtLeast(1L)
                 AppEventLogger.log("LINK", "Video copied for Gemini upload (${sizeKb} KB)")
+                val extractedCoverPath = container.mediaStorage.extractVideoCoverFrame(tempFile)
+                    .onSuccess { path -> AppEventLogger.log("MEDIA", "Extracted cover frame from video ($path)") }
+                    .onFailure { err -> AppEventLogger.logException("MEDIA", "Video cover extraction skipped", err) }
+                    .getOrNull()
                 val result = container.aiImportRepository.importRecipe(AiImportInput.VideoPath(tempFile.absolutePath))
                 isProcessingAi = false
                 result.onSuccess { reviewDraft ->
+                    val enrichedReview = if (reviewDraft.draft.coverImagePath == null && extractedCoverPath != null) {
+                        reviewDraft.copy(draft = reviewDraft.draft.copy(coverImagePath = extractedCoverPath))
+                    } else {
+                        reviewDraft
+                    }
                     AppEventLogger.log(
                         "LINK",
-                        "Video import parsed '${reviewDraft.draft.title}' (${reviewDraft.extractedIngredientCount} ingredients, ${reviewDraft.extractedStepCount} steps)",
+                        "Video import parsed '${enrichedReview.draft.title}' (${enrichedReview.extractedIngredientCount} ingredients, ${enrichedReview.extractedStepCount} steps)",
                     )
-                    backStack = backStack.push(ZbirkaRoute.ReviewGate(reviewDraft))
+                    backStack = backStack.push(ZbirkaRoute.ReviewGate(enrichedReview))
                 }.onFailure { err ->
                     AppEventLogger.logException("LINK", "Video import failed (model=${settings.aiModelName})", err)
                     aiErrorMessage = ImportErrorMapper.toUserMessage(localizedContext, err)
@@ -687,6 +762,7 @@ private fun ZbirkaAppRoot(
             return
         }
         scope.launch {
+            activeAiImportKind = AiImportKind.TEXT
             isProcessingAi = true
             aiErrorMessage = null
             val apiKey = container.secretStore.readGeminiApiKey()
@@ -831,7 +907,25 @@ private fun ZbirkaAppRoot(
         }
     }
 
-    fun commitDraftAndOpenRecipe(draft: RecipeDraft, existingRecipeId: RecipeId? = null) {
+    fun commitDraftAndOpenRecipe(
+        draft: RecipeDraft,
+        existingRecipeId: RecipeId? = null,
+        bypassDuplicateCheck: Boolean = false,
+    ) {
+        if (existingRecipeId == null && !bypassDuplicateCheck) {
+            val duplicate = DuplicateDetectionPolicy.findDuplicateRecipe(
+                draft = draft,
+                existingRecipes = visibleLibraryRecipes,
+            )
+            if (duplicate != null) {
+                AppEventLogger.log(
+                    "RECIPE",
+                    "Detected duplicate recipe '${duplicate.existingRecipe.title}' (reason=${duplicate.reason})",
+                )
+                pendingDuplicateDraft = draft to duplicate
+                return
+            }
+        }
         scope.launch {
             val targetRecipeId = existingRecipeId ?: RecipeId(UUID.randomUUID().toString())
             val result = container.manageDraftUseCase.commitDraft(
@@ -842,6 +936,8 @@ private fun ZbirkaAppRoot(
             if (result is CommitDraftResult.Saved) {
                 val savedRecipe = result.recipe
                 editorCoverImagePath = null
+                clearPendingImportState()
+                savedConfirmationTitle = savedRecipe.title
                 AppEventLogger.log("RECIPE", "Saved '${savedRecipe.title}' to Zbirka")
                 if (existingRecipeId != null) {
                     val updatedMap = recipesById + (savedRecipe.id to savedRecipe)
@@ -1361,6 +1457,9 @@ private fun ZbirkaAppRoot(
                                                     }
                                                 },
                                                 showHeader = false,
+                                                renderQuickPreviewOverlay = false,
+                                                gridState = recipesGridState,
+                                                listState = recipesListState,
                                             )
                                         }
                                         }
@@ -1552,7 +1651,10 @@ private fun ZbirkaAppRoot(
                         is ZbirkaRoute.ReviewGate -> {
                             ReviewGateScreen(
                                 reviewDraft = route.reviewDraft,
-                                onCancel = { backStack = backStack.pop() },
+                                onCancel = {
+                                    clearPendingImportState()
+                                    backStack = backStack.popToHome()
+                                },
                                 onConfirmSave = { editedDraft ->
                                     commitDraftAndOpenRecipe(editedDraft, existingRecipeId = route.existingRecipeId)
                                 },
@@ -1924,11 +2026,17 @@ private fun ZbirkaAppRoot(
                                 onAddItem = { rawText ->
                                     scope.launch {
                                         val parsed = IngredientParser.parse(rawText)
+                                        val cleanName = parsed.name.ifBlank { rawText.trim() }
+                                        if (parsed.amount == null &&
+                                            DuplicateDetectionPolicy.isDuplicateShoppingItem(cleanName, shoppingItems)
+                                        ) {
+                                            return@launch
+                                        }
                                         val item = ShoppingItem(
                                             id = UUID.randomUUID().toString(),
                                             scope = route.scope,
                                             scopeId = route.scopeId,
-                                            name = parsed.name.ifBlank { rawText.trim() },
+                                            name = cleanName,
                                             normalizedName = parsed.normalizedName,
                                             amount = parsed.amount,
                                             amountMax = parsed.amountMax,
@@ -1938,7 +2046,17 @@ private fun ZbirkaAppRoot(
                                             note = parsed.note,
                                             isChecked = false,
                                         )
-                                        container.shoppingRepository.upsertShoppingItem(item)
+                                        val merged = ShoppingListMerger.mergeIntoExisting(
+                                            existing = shoppingItems,
+                                            incoming = listOf(item),
+                                            scope = route.scope,
+                                            scopeId = route.scopeId,
+                                        )
+                                        container.shoppingRepository.replaceShoppingItems(
+                                            scope = route.scope,
+                                            scopeId = route.scopeId,
+                                            items = merged,
+                                        )
                                     }
                                 },
                                 onDeleteItem = { itemId ->
@@ -2001,18 +2119,43 @@ private fun ZbirkaAppRoot(
                     }
                 }
 
+                // Root-level Quick Preview overlay so the dimming scrim covers the entire screen including top header
+                AnimatedVisibility(
+                    visible = quickPreviewRecipe != null,
+                    enter = fadeIn(tween(ZbirkaMotion.DIALOG_TRANSITION_MS, easing = FastOutSlowInEasing)),
+                    exit = fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)),
+                ) {
+                    lastQuickPreviewRecipe?.let { previewRecipe ->
+                        QuickPreviewSheet(
+                            recipe = previewRecipe,
+                            onDismiss = { quickPreviewRecipe = null },
+                            onOpenRecipe = { recipe ->
+                                quickPreviewRecipe = null
+                                backStack = backStack.push(ZbirkaRoute.RecipeDetail(recipe.id))
+                            },
+                            onStartCookMode = { recipe ->
+                                quickPreviewRecipe = null
+                                backStack = backStack.push(ZbirkaRoute.CookMode(recipe))
+                            },
+                            sheetModifier = Modifier.animateEnterExit(
+                                enter = slideInVertically(
+                                    animationSpec = tween(ZbirkaMotion.ROUTE_TRANSITION_MS, easing = FastOutSlowInEasing),
+                                    initialOffsetY = { it },
+                                ),
+                                exit = slideOutVertically(
+                                    animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
+                                    targetOffsetY = { it },
+                                ),
+                            ),
+                        )
+                    }
+                }
+
+                // Pure full-screen fade on the scrim so dimming covers 100% of screen edges with zero gap
                 AnimatedVisibility(
                     visible = showAiActionSheet,
-                    enter = fadeIn(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)) +
-                        scaleIn(
-                            initialScale = 0.94f,
-                            animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
-                        ),
-                    exit = fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)) +
-                        scaleOut(
-                            targetScale = 0.96f,
-                            animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
-                        ),
+                    enter = fadeIn(tween(ZbirkaMotion.DIALOG_TRANSITION_MS, easing = FastOutSlowInEasing)),
+                    exit = fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)),
                 ) {
                     AiActionSheet(
                         anchor = aiMenuAnchor,
@@ -2528,39 +2671,184 @@ private fun ZbirkaAppRoot(
                     )
                 }
 
-                // Visible progress pill while link/video/AI import is actively running
+                // Duplicate recipe confirmation dialog (Open existing / Update existing / Save as copy)
+                val duplicatePrompt = pendingDuplicateDraft
+                if (duplicatePrompt != null) {
+                    val (draftToSave, match) = duplicatePrompt
+                    val colors = ZbirkaTheme.colors
+                    val typography = ZbirkaTheme.typography
+                    val spacing = ZbirkaTheme.spacing
+                    AlertDialog(
+                        onDismissRequest = { pendingDuplicateDraft = null },
+                        containerColor = colors.surface,
+                        title = {
+                            Text(
+                                text = stringResource(R.string.duplicate_recipe_title),
+                                style = typography.sectionHeading,
+                                color = colors.ink,
+                            )
+                        },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                                Text(
+                                    text = stringResource(R.string.duplicate_recipe_body, match.existingRecipe.title),
+                                    style = typography.body,
+                                    color = colors.inkMuted,
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    pendingDuplicateDraft = null
+                                    commitDraftAndOpenRecipe(
+                                        draft = draftToSave,
+                                        existingRecipeId = match.existingRecipe.id,
+                                        bypassDuplicateCheck = true,
+                                    )
+                                },
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.duplicate_action_update_existing),
+                                    style = typography.button,
+                                    color = colors.accent,
+                                )
+                            }
+                        },
+                        dismissButton = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                                TextButton(
+                                    onClick = {
+                                        pendingDuplicateDraft = null
+                                        clearPendingImportState()
+                                        backStack = backStack.popToHome().push(
+                                            ZbirkaRoute.RecipeDetail(match.existingRecipe.id),
+                                        )
+                                    },
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.duplicate_action_open_existing),
+                                        style = typography.button,
+                                        color = colors.ink,
+                                    )
+                                }
+                                TextButton(
+                                    onClick = {
+                                        pendingDuplicateDraft = null
+                                        commitDraftAndOpenRecipe(
+                                            draft = draftToSave,
+                                            existingRecipeId = null,
+                                            bypassDuplicateCheck = true,
+                                        )
+                                    },
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.duplicate_action_save_copy),
+                                        style = typography.button,
+                                        color = colors.inkMuted,
+                                    )
+                                }
+                            }
+                        },
+                    )
+                }
+
+                // Brief warm mascot confirmation mini-card after a recipe is saved to Zbirka
                 AnimatedVisibility(
-                    visible = isProcessingAi,
-                    enter = fadeIn(tween(ZbirkaMotion.MICRO_TRANSITION_MS)),
-                    exit = fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS)),
+                    visible = savedConfirmationTitle != null,
+                    enter = fadeIn(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing)) +
+                        slideInVertically(
+                            animationSpec = tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing),
+                            initialOffsetY = { -it },
+                        ),
+                    exit = fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)) +
+                        slideOutVertically(
+                            animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
+                            targetOffsetY = { -it },
+                        ),
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .statusBarsPadding()
-                        .padding(top = ZbirkaTheme.spacing.md),
+                        .padding(top = ZbirkaTheme.spacing.md, start = ZbirkaTheme.spacing.screenHorizontal, end = ZbirkaTheme.spacing.screenHorizontal),
                 ) {
                     val colors = ZbirkaTheme.colors
                     val spacing = ZbirkaTheme.spacing
                     val sizes = ZbirkaTheme.sizes
                     val shapes = ZbirkaTheme.shapes
-                    Row(
-                        modifier = Modifier
-                            .clip(shapes.chip)
-                            .background(colors.surface)
-                            .border(sizes.borderThin, colors.outline, shapes.chip)
-                            .padding(horizontal = spacing.md, vertical = spacing.xs),
-                        verticalAlignment = Alignment.CenterVertically,
+                    Surface(
+                        shape = shapes.button,
+                        color = colors.surface,
+                        shadowElevation = sizes.aiBannerElevation,
+                        border = androidx.compose.foundation.BorderStroke(sizes.borderThin, colors.accent.copy(alpha = 0.35f)),
                     ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(sizes.iconSm),
-                            color = colors.accent,
-                            strokeWidth = sizes.borderAccent,
-                        )
-                        Spacer(modifier = Modifier.width(spacing.sm))
-                        Text(
-                            text = stringResource(R.string.link_import_loading),
-                            style = ZbirkaTheme.typography.chip,
-                            color = colors.ink,
-                        )
+                        Row(
+                            modifier = Modifier
+                                .heightIn(min = sizes.aiBannerHeight)
+                                .padding(horizontal = spacing.md, vertical = spacing.xs),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            StrawberryMascot(
+                                mood = StrawberryMascotMood.CELEBRATE,
+                                size = sizes.mascotSm,
+                            )
+                            Spacer(modifier = Modifier.width(spacing.sm))
+                            Text(
+                                text = stringResource(R.string.recipe_saved_toast),
+                                style = ZbirkaTheme.typography.button,
+                                color = colors.ink,
+                            )
+                        }
+                    }
+                }
+
+                // Taller, elevated progress banner with thinking strawberry mascot and accurate import-kind copy
+                AnimatedVisibility(
+                    visible = isProcessingAi,
+                    enter = fadeIn(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing)) +
+                        slideInVertically(
+                            animationSpec = tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing),
+                            initialOffsetY = { -it / 2 },
+                        ),
+                    exit = fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = ZbirkaTheme.spacing.md, start = ZbirkaTheme.spacing.screenHorizontal, end = ZbirkaTheme.spacing.screenHorizontal),
+                ) {
+                    val colors = ZbirkaTheme.colors
+                    val spacing = ZbirkaTheme.spacing
+                    val sizes = ZbirkaTheme.sizes
+                    val shapes = ZbirkaTheme.shapes
+                    val statusLabelRes = when (activeAiImportKind) {
+                        AiImportKind.VIDEO -> R.string.ai_import_loading_video
+                        AiImportKind.PHOTO -> R.string.ai_import_loading_photo
+                        AiImportKind.TEXT -> R.string.ai_import_loading_text
+                        AiImportKind.LINK -> R.string.link_import_loading
+                    }
+                    Surface(
+                        shape = shapes.button,
+                        color = colors.surface,
+                        shadowElevation = sizes.aiBannerElevation,
+                        border = androidx.compose.foundation.BorderStroke(sizes.borderThin, colors.cardBorder),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .heightIn(min = sizes.aiBannerHeight)
+                                .padding(horizontal = spacing.md, vertical = spacing.sm),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            StrawberryMascot(
+                                mood = StrawberryMascotMood.THINKING,
+                                size = sizes.mascotSm,
+                                useThemeAccent = true,
+                            )
+                            Spacer(modifier = Modifier.width(spacing.sm))
+                            Text(
+                                text = stringResource(statusLabelRes),
+                                style = ZbirkaTheme.typography.button,
+                                color = colors.ink,
+                            )
+                        }
                     }
                 }
 

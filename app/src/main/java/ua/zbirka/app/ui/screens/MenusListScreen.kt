@@ -49,6 +49,8 @@ import ua.zbirka.app.domain.model.RecipeId
 import ua.zbirka.app.domain.policy.MenuSchedulePolicy
 import ua.zbirka.app.ui.components.HomeSegmentSwitcher
 import ua.zbirka.app.ui.components.RecipeCoverArtwork
+import ua.zbirka.app.ui.components.StrawberryMascot
+import ua.zbirka.app.ui.components.StrawberryMascotMood
 import ua.zbirka.app.ui.components.SwipeToDeleteRow
 import ua.zbirka.app.ui.components.ZbirkaScreenSurface
 import ua.zbirka.app.ui.theme.ZbirkaTheme
@@ -236,8 +238,13 @@ fun MenusListScreen(
                                 .padding(spacing.lg),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
+                            StrawberryMascot(
+                                mood = StrawberryMascotMood.CURIOUS,
+                                size = sizes.mascotMd,
+                            )
+                            Spacer(modifier = Modifier.height(spacing.md))
                             Text(
-                                text = stringResource(R.string.menus_empty_title),
+                                text = stringResource(R.string.empty_menus_mascot_title),
                                 style = typography.sectionHeading,
                                 color = colors.ink,
                             )

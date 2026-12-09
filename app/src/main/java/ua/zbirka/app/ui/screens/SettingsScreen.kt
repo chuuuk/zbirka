@@ -1033,9 +1033,14 @@ fun SettingsScreen(
                                 color = colors.ink,
                             )
                             Text(
-                                text = stringResource(R.string.engineering_changelog_empty),
+                                text = stringResource(R.string.changelog_1_1_0_title),
+                                style = typography.cardTitle,
+                                color = colors.accent,
+                            )
+                            Text(
+                                text = stringResource(R.string.changelog_1_1_0_body),
                                 style = typography.caption,
-                                color = colors.inkMuted,
+                                color = colors.ink,
                             )
 
                             Spacer(modifier = Modifier.height(spacing.xs))

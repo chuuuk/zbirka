@@ -27,47 +27,49 @@ import ua.zbirka.app.ui.theme.ZbirkaTheme
 
 /**
  * Contract spec verifying AiEdgeGlowOverlay renders strictly along the outer perimeter
- * using a soft-feathered Stroke (never Fill) with toned-down opacity and theme-harmonized
- * multi-tone gradient transitions.
+ * using a soft-feathered Stroke (never Fill) colored dynamically from the active theme's
+ * primary/accent color palette.
  */
 object AiEdgeGlowSpec {
     const val USES_STROKE_ONLY = true
     const val INTERIOR_IS_TRANSPARENT = true
     const val USES_SOFT_FEATHER_BLUR = true
-    const val ANIMATION_DURATION_MS = 3800
-    const val PULSE_DURATION_MS = 2400
-    const val MAX_LIGHT_THEME_ALPHA = 0.34f
-    const val MAX_DARK_THEME_ALPHA = 0.42f
+    const val USES_THEME_ACCENT_PALETTE = true
+    const val ANIMATION_DURATION_MS = 3400
+    const val PULSE_DURATION_MS = 2200
+    const val MAX_LIGHT_THEME_ALPHA = 0.68f
+    const val MAX_DARK_THEME_ALPHA = 0.78f
     const val MULTI_TONE_STOP_COUNT = 5
 
     /**
-     * Builds a soft, multi-tone palette harmonized with the active app theme so the
-     * edge glow stays subtle and never overpowers cards or text.
+     * Builds a vivid, saturated tonal gradient derived dynamically from the active theme's
+     * primary/accent color (e.g., cobalt blue in Light, lavender in Lavender, mint in Mint,
+     * burgundy in Burgundy, and matching accent tones in Dark & OLED).
      */
     fun buildHarmonizedStops(colors: ZbirkaColors, pulseScale: Float = 1f): List<Color> {
         val baseAlpha = (if (colors.isDark) MAX_DARK_THEME_ALPHA else MAX_LIGHT_THEME_ALPHA) *
-            pulseScale.coerceIn(0.75f, 1f)
-        val primarySoft = colors.accent.copy(alpha = baseAlpha)
-        val lavenderTone = lerp(colors.accent, colors.cardTints.lavender, 0.55f)
-            .copy(alpha = baseAlpha * 0.85f)
-        val warmTone = lerp(colors.cardTints.butter, colors.favorite, 0.30f)
-            .copy(alpha = baseAlpha * 0.72f)
-        val mistTone = lerp(colors.sparkleIcon, colors.cardTints.mintSoft, 0.48f)
-            .copy(alpha = baseAlpha * 0.80f)
+            pulseScale.coerceIn(0.78f, 1f)
+        val accentCore = colors.accent.copy(alpha = baseAlpha)
+        val accentLuminous = lerp(colors.accent, colors.onAccent, 0.26f)
+            .copy(alpha = (baseAlpha * 0.96f).coerceIn(0f, 1f))
+        val accentDeep = lerp(colors.accent, colors.ink, if (colors.isDark) 0.10f else 0.24f)
+            .copy(alpha = (baseAlpha * 0.88f).coerceIn(0f, 1f))
+        val accentSoft = lerp(colors.accent, colors.bannerBackground, 0.22f)
+            .copy(alpha = (baseAlpha * 0.82f).coerceIn(0f, 1f))
         return listOf(
-            primarySoft,
-            lavenderTone,
-            warmTone,
-            mistTone,
-            primarySoft,
+            accentCore,
+            accentLuminous,
+            accentDeep,
+            accentSoft,
+            accentCore,
         )
     }
 }
 
 /**
- * Soft-feathered, low-opacity edge-only AI processing glow rendered along the outer rounded
- * screen perimeter with inward + outward Gaussian blur (BlurMaskFilter.Blur.NORMAL) on
- * Paint.Style.STROKE, using a calm multi-tone gradient harmonized with the active theme.
+ * Vivid, theme-accent-colored, soft-feathered edge-only AI processing glow rendered along
+ * the outer rounded screen perimeter with Gaussian blur (BlurMaskFilter.Blur.NORMAL) on
+ * Paint.Style.STROKE.
  */
 @Composable
 fun AiEdgeGlowOverlay(
@@ -91,7 +93,7 @@ fun AiEdgeGlowOverlay(
         label = "ai_edge_glow_angle",
     )
     val pulse by infiniteTransition.animateFloat(
-        initialValue = 0.82f,
+        initialValue = 0.84f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = AiEdgeGlowSpec.PULSE_DURATION_MS, easing = FastOutSlowInEasing),
@@ -136,7 +138,7 @@ fun AiEdgeGlowOverlay(
 
         drawIntoCanvas { canvas ->
             val native = canvas.nativeCanvas
-            val inset = strokePx * 0.25f
+            val inset = strokePx * 0.22f
             native.drawRoundRect(
                 inset,
                 inset,

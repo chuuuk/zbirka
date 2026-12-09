@@ -69,6 +69,8 @@ import ua.zbirka.app.domain.model.RecipeId
 import ua.zbirka.app.domain.policy.IngredientGroupingPolicy
 import ua.zbirka.app.domain.policy.PortionScaler
 import ua.zbirka.app.ui.components.RecipeCoverArtwork
+import ua.zbirka.app.ui.components.StrawberryMascot
+import ua.zbirka.app.ui.components.StrawberryMascotMood
 import ua.zbirka.app.ui.components.ZbirkaScreenSurface
 import ua.zbirka.app.ui.components.difficultyLabel
 import ua.zbirka.app.ui.components.formatIngredientQuantity
@@ -288,11 +290,37 @@ fun RecipeDetailScreen(
 
                     if (recipe.description.isNotBlank()) {
                         Spacer(modifier = Modifier.height(spacing.md))
-                        Text(
-                            text = recipe.description,
-                            style = typography.body,
-                            color = colors.ink,
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(shapes.card)
+                                .background(colors.surface)
+                                .border(sizes.borderThin, colors.cardBorder, shapes.card)
+                                .padding(spacing.md),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                        ) {
+                            StrawberryMascot(
+                                mood = StrawberryMascotMood.SOUS_CHEF,
+                                size = sizes.mascotSm,
+                                useThemeAccent = true,
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(spacing.xxs),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.recipe_tip_label),
+                                    style = typography.overline,
+                                    color = colors.accent,
+                                )
+                                Text(
+                                    text = recipe.description,
+                                    style = typography.body,
+                                    color = colors.ink,
+                                )
+                            }
+                        }
                     }
 
                     // Prominent quick-create/build card for empty or menu-stub recipes

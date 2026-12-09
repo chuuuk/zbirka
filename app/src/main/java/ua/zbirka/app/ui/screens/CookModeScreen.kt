@@ -2,6 +2,13 @@ package ua.zbirka.app.ui.screens
 
 import android.app.Activity
 import android.view.WindowManager
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -54,10 +61,13 @@ import ua.zbirka.app.data.media.CookTimer
 import ua.zbirka.app.data.media.CookTimerStatus
 import ua.zbirka.app.domain.model.Recipe
 import ua.zbirka.app.domain.model.Step
+import ua.zbirka.app.ui.components.StrawberryMascot
+import ua.zbirka.app.ui.components.StrawberryMascotMood
 import ua.zbirka.app.ui.components.ZbirkaScreenSurface
 import ua.zbirka.app.ui.components.formatCountdown
 import ua.zbirka.app.ui.components.formatIngredientQuantity
 import ua.zbirka.app.ui.components.formatShortTimerLabel
+import ua.zbirka.app.ui.theme.ZbirkaMotion
 import ua.zbirka.app.ui.theme.ZbirkaTheme
 
 /**
@@ -97,6 +107,7 @@ fun CookModeScreen(
     val pagerState = rememberPagerState(pageCount = { steps.size })
     val scope = rememberCoroutineScope()
     var showIngredientsSheet by remember { mutableStateOf(false) }
+    var showCompletionCard by remember { mutableStateOf(false) }
 
     ZbirkaScreenSurface {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -337,7 +348,7 @@ fun CookModeScreen(
                             .background(colors.accent)
                             .clickable {
                                 if (isLast) {
-                                    onExit()
+                                    showCompletionCard = true
                                 } else {
                                     scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
                                 }
@@ -370,6 +381,72 @@ fun CookModeScreen(
                     recipe = recipe,
                     onDismiss = { showIngredientsSheet = false },
                 )
+            }
+
+            AnimatedVisibility(
+                visible = showCompletionCard,
+                enter = fadeIn(tween(ZbirkaMotion.DIALOG_TRANSITION_MS, easing = FastOutSlowInEasing)) +
+                    scaleIn(
+                        initialScale = 0.92f,
+                        animationSpec = tween(ZbirkaMotion.DIALOG_TRANSITION_MS, easing = FastOutSlowInEasing),
+                    ),
+                exit = fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)) +
+                    scaleOut(
+                        targetScale = 0.94f,
+                        animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
+                    ),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(colors.scrim)
+                        .padding(spacing.screenHorizontal),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shapes.card)
+                            .background(colors.surface)
+                            .border(sizes.borderThin, colors.cardBorder, shapes.card)
+                            .padding(spacing.xl),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(spacing.md),
+                    ) {
+                        StrawberryMascot(
+                            mood = StrawberryMascotMood.CELEBRATE,
+                            size = sizes.mascotLg,
+                        )
+                        Text(
+                            text = stringResource(R.string.cook_mode_complete_title),
+                            style = typography.screenTitle,
+                            color = colors.ink,
+                        )
+                        Text(
+                            text = stringResource(R.string.cook_mode_complete_body, recipe.title),
+                            style = typography.body,
+                            color = colors.inkMuted,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(sizes.primaryActionHeight)
+                                .clip(shapes.buttonLarge)
+                                .background(colors.accent)
+                                .clickable {
+                                    showCompletionCard = false
+                                    onExit()
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.cook_mode_complete_done),
+                                style = typography.button,
+                                color = colors.onAccent,
+                            )
+                        }
+                    }
+                }
             }
         }
     }

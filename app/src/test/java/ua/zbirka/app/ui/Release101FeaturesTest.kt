@@ -124,8 +124,9 @@ class Release101FeaturesTest {
         assertTrue(AiEdgeGlowSpec.USES_STROKE_ONLY)
         assertTrue(AiEdgeGlowSpec.INTERIOR_IS_TRANSPARENT)
         assertTrue(AiEdgeGlowSpec.USES_SOFT_FEATHER_BLUR)
-        assertTrue(AiEdgeGlowSpec.MAX_LIGHT_THEME_ALPHA <= 0.40f)
-        assertTrue(AiEdgeGlowSpec.MAX_DARK_THEME_ALPHA <= 0.45f)
+        assertTrue(AiEdgeGlowSpec.USES_THEME_ACCENT_PALETTE)
+        assertTrue(AiEdgeGlowSpec.MAX_LIGHT_THEME_ALPHA in 0.55f..0.85f)
+        assertTrue(AiEdgeGlowSpec.MAX_DARK_THEME_ALPHA in 0.65f..0.90f)
 
         val coreThemes = listOf(
             ZbirkaThemeMode.Light,
@@ -139,8 +140,8 @@ class Release101FeaturesTest {
             val colors = zbirkaThemeColors(mode)
             val stops = AiEdgeGlowSpec.buildHarmonizedStops(colors)
             assertEquals(AiEdgeGlowSpec.MULTI_TONE_STOP_COUNT, stops.size)
-            assertTrue("Glow stops must stay subtle for $mode", stops.all { it.alpha <= 0.45f && it.alpha > 0.1f })
-            assertTrue("Glow must be multi-tone for $mode", stops.distinct().size >= 3)
+            assertTrue("Glow stops must stay vivid and translucent for $mode", stops.all { it.alpha <= 0.90f && it.alpha > 0.35f })
+            assertTrue("Glow must have tonal depth for $mode", stops.distinct().size >= 3)
         }
     }
 

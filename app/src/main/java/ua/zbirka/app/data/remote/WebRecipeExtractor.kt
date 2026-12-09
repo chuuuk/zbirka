@@ -78,23 +78,59 @@ object JsonLdRecipeParser {
     )
     private val titleTagRegex = Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val htmlTagRegex = Regex("<[^>]+>")
+    private val videoPosterRegex = Regex(
+        "<video[^>]+poster=[\"'](https?://[^\"']+)[\"']",
+        setOf(RegexOption.IGNORE_CASE),
+    )
+    private val igCleanDisplayUrlRegex = Regex(
+        "\"(?:display_url|thumbnail_src)\"\\s*:\\s*\"(https?:\\\\?/\\\\?/[^\"]+)\"",
+        setOf(RegexOption.IGNORE_CASE),
+    )
+
+    private fun unescapeJsonUrl(raw: String): String =
+        decodeHtmlEntities(raw)
+            .replace("\\u0026", "&")
+            .replace("\\/", "/")
+            .trim()
+
+    fun isPlayOverlayThumbnailUrl(url: String): Boolean {
+        val lower = url.lowercase()
+        return lower.contains("lookaside.instagram.com") ||
+            lower.contains("play_button") ||
+            lower.contains("video_overlay")
+    }
 
     fun extractImageUrlFromHtml(html: String): String? {
-        val metaUrl = ogImageRegex.find(html)?.groupValues?.get(1)
-            ?: ogImageContentFirstRegex.find(html)?.groupValues?.get(1)
-            ?: linkImageSrcRegex.find(html)?.groupValues?.get(1)
-        if (!metaUrl.isNullOrBlank()) {
-            val cleaned = decodeHtmlEntities(metaUrl).trim()
-            if (cleaned.startsWith("http://", ignoreCase = true) || cleaned.startsWith("https://", ignoreCase = true)) {
-                return cleaned
-            }
+        // 1. Prefer clean video poster or Instagram display_url/thumbnail_src (never baked with a play button overlay)
+        val cleanPoster = videoPosterRegex.find(html)?.groupValues?.get(1)?.let(::unescapeJsonUrl)
+        if (!cleanPoster.isNullOrBlank() && !isPlayOverlayThumbnailUrl(cleanPoster)) {
+            return cleanPoster
         }
+        val cleanIgDisplay = igCleanDisplayUrlRegex.find(html)?.groupValues?.get(1)?.let(::unescapeJsonUrl)
+        if (!cleanIgDisplay.isNullOrBlank() && !isPlayOverlayThumbnailUrl(cleanIgDisplay)) {
+            return cleanIgDisplay
+        }
+
+        // 2. Fallback to JSON-LD recipe image
         val matches = jsonLdScriptRegex.findAll(html)
         for (match in matches) {
             val element = runCatching { json.parseToJsonElement(match.groupValues[1].trim()) }.getOrNull() ?: continue
             val recipeObj = findRecipeObject(element) ?: continue
-            val imgUrl = extractImageUrlFromJsonObject(recipeObj)
-            if (!imgUrl.isNullOrBlank()) return imgUrl
+            val imgUrl = extractImageUrlFromJsonObject(recipeObj)?.let(::unescapeJsonUrl)
+            if (!imgUrl.isNullOrBlank() && !isPlayOverlayThumbnailUrl(imgUrl)) return imgUrl
+        }
+
+        // 3. Fallback to og:image / twitter:image only if it is not a play-overlay crawler card
+        val metaUrl = ogImageRegex.find(html)?.groupValues?.get(1)
+            ?: ogImageContentFirstRegex.find(html)?.groupValues?.get(1)
+            ?: linkImageSrcRegex.find(html)?.groupValues?.get(1)
+        if (!metaUrl.isNullOrBlank()) {
+            val cleaned = unescapeJsonUrl(metaUrl)
+            if ((cleaned.startsWith("http://", ignoreCase = true) || cleaned.startsWith("https://", ignoreCase = true)) &&
+                !isPlayOverlayThumbnailUrl(cleaned)
+            ) {
+                return cleaned
+            }
         }
         return null
     }

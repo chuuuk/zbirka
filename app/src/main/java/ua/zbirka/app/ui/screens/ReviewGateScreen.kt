@@ -138,9 +138,12 @@ fun ReviewGateScreen(
                         Spacer(modifier = Modifier.width(spacing.sm))
                         Box(
                             modifier = Modifier
-                                .clip(shapes.chip)
+                                .heightIn(min = sizes.iconControl)
+                                .clip(shapes.iconControl)
                                 .background(colors.cardTints.lavenderSoft)
-                                .padding(horizontal = spacing.md, vertical = spacing.xs),
+                                .border(sizes.borderThin, colors.cardBorder, shapes.iconControl)
+                                .padding(horizontal = spacing.md, vertical = spacing.sm),
+                            contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = reviewDraft.sourceSummary,

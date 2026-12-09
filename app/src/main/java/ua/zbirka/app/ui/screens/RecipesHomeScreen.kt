@@ -38,12 +38,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -71,6 +75,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -110,6 +115,8 @@ import ua.zbirka.app.domain.model.Tag
 import ua.zbirka.app.ui.components.HomeSegmentSwitcher
 import ua.zbirka.app.ui.components.QuickPreviewSheet
 import ua.zbirka.app.ui.components.RecipeCoverArtwork
+import ua.zbirka.app.ui.components.StrawberryMascot
+import ua.zbirka.app.ui.components.StrawberryMascotMood
 import ua.zbirka.app.ui.components.SwipeToDeleteRow
 import ua.zbirka.app.ui.components.ZbirkaScreenSurface
 import ua.zbirka.app.ui.components.zbirkaMarquee
@@ -188,6 +195,9 @@ fun RecipesHomeScreen(
     onConnectGeminiClick: () -> Unit = {},
     onDismissGeminiOnboarding: () -> Unit = {},
     showHeader: Boolean = true,
+    renderQuickPreviewOverlay: Boolean = true,
+    gridState: LazyGridState = rememberLazyGridState(),
+    listState: LazyListState = rememberLazyListState(),
 ) {
     val colors = ZbirkaTheme.colors
     val typography = ZbirkaTheme.typography
@@ -217,6 +227,22 @@ fun RecipesHomeScreen(
     var lastPreviewRecipe by remember { mutableStateOf<Recipe?>(null) }
     if (state.quickPreviewRecipe != null) {
         lastPreviewRecipe = state.quickPreviewRecipe
+    }
+
+    // Smoothly scroll back to top when sort or filter changes (without resetting scroll when returning from Recipe Detail)
+    val filterScrollKey = Triple(
+        state.filter.sortOption,
+        state.filter.favoritesOnly to state.filter.selectedTag,
+        state.selectedCustomListId,
+    )
+    var previousFilterScrollKey by remember { mutableStateOf(filterScrollKey) }
+    LaunchedEffect(filterScrollKey) {
+        if (filterScrollKey != previousFilterScrollKey) {
+            previousFilterScrollKey = filterScrollKey
+            isHeaderExpanded = true
+            runCatching { gridState.animateScrollToItem(0) }
+            runCatching { listState.animateScrollToItem(0) }
+        }
     }
 
     val collapseScrollConnection = remember {
@@ -551,6 +577,7 @@ fun RecipesHomeScreen(
                         if (mode == RecipeViewMode.GRID) {
                             val columns = state.settings.gridColumns.coerceIn(2, 3)
                             LazyVerticalGrid(
+                                state = gridState,
                                 columns = GridCells.Fixed(columns),
                                 userScrollEnabled = state.quickPreviewRecipe == null,
                                 modifier = Modifier.fillMaxSize(),
@@ -565,11 +592,13 @@ fun RecipesHomeScreen(
                             ) {
                                 if (state.recipeDrafts.isNotEmpty() && state.filter.query.isBlank() && state.selectedCustomListId == null) {
                                     items(state.recipeDrafts, key = { "draft_${it.id.value}" }) { draft ->
-                                        RecipeDraftCard(
-                                            draft = draft,
-                                            onClick = { onResumeRecipeDraft(draft) },
-                                            onDelete = { onDeleteRecipeDraft(draft) },
-                                        )
+                                        Box(modifier = Modifier.animateItem()) {
+                                            RecipeDraftCard(
+                                                draft = draft,
+                                                onClick = { onResumeRecipeDraft(draft) },
+                                                onDelete = { onDeleteRecipeDraft(draft) },
+                                            )
+                                        }
                                     }
                                 }
                                 if (state.recipes.isEmpty() && state.recipeDrafts.isEmpty()) {
@@ -578,11 +607,13 @@ fun RecipesHomeScreen(
                                     }
                                 } else {
                                     items(state.recipes, key = { it.id.value }) { recipe ->
-                                        RecipeGridCard(
-                                            recipe = recipe,
-                                            onClick = { onOpenRecipe(recipe) },
-                                            onQuickPreview = { onOpenQuickPreview(recipe) },
-                                        )
+                                        Box(modifier = Modifier.animateItem()) {
+                                            RecipeGridCard(
+                                                recipe = recipe,
+                                                onClick = { onOpenRecipe(recipe) },
+                                                onQuickPreview = { onOpenQuickPreview(recipe) },
+                                            )
+                                        }
                                     }
                                 }
                                 item(key = "gemini_onboarding_grid", span = { GridItemSpan(maxLineSpan) }) {
@@ -608,6 +639,7 @@ fun RecipesHomeScreen(
                             }
                         } else {
                             LazyColumn(
+                                state = listState,
                                 userScrollEnabled = state.quickPreviewRecipe == null,
                                 modifier = Modifier.fillMaxSize(),
                                 contentPadding = PaddingValues(
@@ -622,11 +654,13 @@ fun RecipesHomeScreen(
                             ) {
                                 if (state.recipeDrafts.isNotEmpty() && state.filter.query.isBlank() && state.selectedCustomListId == null) {
                                     items(state.recipeDrafts, key = { "draft_list_${it.id.value}" }) { draft ->
-                                        RecipeDraftCard(
-                                            draft = draft,
-                                            onClick = { onResumeRecipeDraft(draft) },
-                                            onDelete = { onDeleteRecipeDraft(draft) },
-                                        )
+                                        Box(modifier = Modifier.animateItem()) {
+                                            RecipeDraftCard(
+                                                draft = draft,
+                                                onClick = { onResumeRecipeDraft(draft) },
+                                                onDelete = { onDeleteRecipeDraft(draft) },
+                                            )
+                                        }
                                     }
                                 }
                                 if (state.recipes.isEmpty() && state.recipeDrafts.isEmpty()) {
@@ -635,16 +669,18 @@ fun RecipesHomeScreen(
                                     }
                                 } else {
                                     items(state.recipes, key = { it.id.value }) { recipe ->
-                                        SwipeToDeleteRow(
-                                            onDelete = { onDeleteRecipe(recipe) },
-                                        ) {
-                                            RecipeListRowCard(
-                                                recipe = recipe,
-                                                compact = state.settings.listDensity == ListDensity.COMPACT,
-                                                onClick = { onOpenRecipe(recipe) },
-                                                onQuickPreview = { onOpenQuickPreview(recipe) },
-                                                onToggleFavorite = { onToggleFavorite(recipe) },
-                                            )
+                                        Box(modifier = Modifier.animateItem()) {
+                                            SwipeToDeleteRow(
+                                                onDelete = { onDeleteRecipe(recipe) },
+                                            ) {
+                                                RecipeListRowCard(
+                                                    recipe = recipe,
+                                                    compact = state.settings.listDensity == ListDensity.COMPACT,
+                                                    onClick = { onOpenRecipe(recipe) },
+                                                    onQuickPreview = { onOpenQuickPreview(recipe) },
+                                                    onToggleFavorite = { onToggleFavorite(recipe) },
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -867,6 +903,7 @@ fun RecipesHomeScreen(
             }
 
             // Full-screen scrim fades cleanly in place; ONLY the bottom sheet container slides vertically
+            if (renderQuickPreviewOverlay) {
             AnimatedVisibility(
                 visible = state.quickPreviewRecipe != null,
                 enter = fadeIn(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)),
@@ -896,6 +933,7 @@ fun RecipesHomeScreen(
                         ),
                     )
                 }
+            }
             }
 
             pendingDeleteTag?.let { tagToDelete ->
@@ -1605,11 +1643,13 @@ private fun EmptyRecipesState(totalCount: Int) {
         EmptyStateCard(
             title = stringResource(R.string.empty_recipes_title),
             body = stringResource(R.string.empty_recipes_body),
+            showMascot = false,
         )
     } else {
         EmptyStateCard(
-            title = stringResource(R.string.empty_search_title),
+            title = stringResource(R.string.empty_search_mascot_title),
             body = stringResource(R.string.empty_search_body),
+            showMascot = true,
         )
     }
 }
@@ -1618,10 +1658,12 @@ private fun EmptyRecipesState(totalCount: Int) {
 private fun EmptyStateCard(
     title: String,
     body: String,
+    showMascot: Boolean = false,
 ) {
     val colors = ZbirkaTheme.colors
     val typography = ZbirkaTheme.typography
     val spacing = ZbirkaTheme.spacing
+    val sizes = ZbirkaTheme.sizes
     val shapes = ZbirkaTheme.shapes
 
     Column(
@@ -1632,6 +1674,13 @@ private fun EmptyStateCard(
             .padding(spacing.lg),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        if (showMascot) {
+            StrawberryMascot(
+                mood = StrawberryMascotMood.CURIOUS,
+                size = sizes.mascotMd,
+            )
+            Spacer(modifier = Modifier.height(spacing.md))
+        }
         Text(
             text = title,
             style = typography.sectionHeading,
