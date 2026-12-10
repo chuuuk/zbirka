@@ -1,0 +1,216 @@
+package ua.zbirka.app.domain.policy
+
+import ua.zbirka.app.domain.model.Menu
+import ua.zbirka.app.domain.model.MenuCourse
+import ua.zbirka.app.domain.model.MenuDish
+import ua.zbirka.app.domain.model.Recipe
+import ua.zbirka.app.domain.model.RecipeId
+import java.util.UUID
+
+/**
+ * Pure Kotlin policy governing menu dish linking (strictly without creating empty stub recipes),
+ * semantic matching against existing library recipes, duration estimation, and context-aware
+ * mascot tips for the redesigned Menu Hub, Create/Edit Menu, and Menu Detail screens.
+ * Zero Android/Compose imports.
+ */
+object MenuDishLinkPolicy : DomainPolicy {
+
+    const val UNLINKED_PREFIX = "menu_item:"
+    private const val META_SEPARATOR = "||"
+
+    fun isUnlinkedId(recipeId: RecipeId): Boolean =
+        recipeId.value.startsWith(UNLINKED_PREFIX)
+
+    fun isLinkedToExistingRecipe(
+        dish: MenuDish,
+        recipesById: Map<RecipeId, Recipe>,
+    ): Boolean {
+        if (isUnlinkedId(dish.recipeId)) return false
+        val recipe = recipesById[dish.recipeId] ?: return false
+        return !recipe.isEmptyStub
+    }
+
+    fun createUnlinkedDish(
+        title: String,
+        order: Int,
+        servingsOverride: Int? = null,
+        quantityLabel: String? = null,
+    ): MenuDish {
+        val cleanTitle = title.trim()
+        val cleanQty = quantityLabel?.trim()?.takeIf { it.isNotEmpty() }
+        val encodedNote = if (cleanQty != null) "$cleanTitle$META_SEPARATOR$cleanQty" else cleanTitle
+        return MenuDish(
+            recipeId = RecipeId("$UNLINKED_PREFIX${UUID.randomUUID()}"),
+            order = order,
+            servingsOverride = servingsOverride,
+            note = encodedNote,
+        )
+    }
+
+    fun resolveDishTitle(
+        dish: MenuDish,
+        recipesById: Map<RecipeId, Recipe>,
+    ): String {
+        val linked = recipesById[dish.recipeId]
+        if (linked != null && linked.title.isNotBlank()) return linked.title
+        val rawNote = dish.note?.trim().orEmpty()
+        if (rawNote.isNotEmpty()) {
+            return rawNote.substringBefore(META_SEPARATOR).trim()
+        }
+        return ""
+    }
+
+    fun resolveQuantityLabel(
+        dish: MenuDish,
+        defaultGuestCount: Int,
+    ): String {
+        val rawNote = dish.note?.trim().orEmpty()
+        if (rawNote.contains(META_SEPARATOR)) {
+            val custom = rawNote.substringAfter(META_SEPARATOR).trim()
+            if (custom.isNotEmpty()) return "×$custom"
+        }
+        val count = (dish.servingsOverride ?: defaultGuestCount).coerceAtLeast(1)
+        return "×$count"
+    }
+
+    /**
+     * Matches a dish title against existing non-empty recipes in the user's Zbirka library
+     * using normalized exact match first, then high-confidence token overlap.
+     * Returns null when no genuine library recipe matches (never creates a placeholder recipe).
+     */
+    fun findBestMatchingRecipe(
+        dishTitle: String,
+        libraryRecipes: List<Recipe>,
+    ): Recipe? {
+        val clean = dishTitle.trim()
+        if (clean.isEmpty()) return null
+        val normQuery = UkrainianSearchNormalizer.normalize(clean)
+        val realRecipes = libraryRecipes.filterNot { it.isEmptyStub }
+        if (realRecipes.isEmpty()) return null
+
+        // 1. Exact normalized title match
+        realRecipes.firstOrNull {
+            UkrainianSearchNormalizer.normalize(it.title) == normQuery
+        }?.let { return it }
+
+        // 2. Substring / token-overlap match for concise dish names (e.g., "Олів'є" -> "Салат Олів'є")
+        val queryTokens = tokenize(normQuery)
+        if (queryTokens.isEmpty()) return null
+
+        var bestMatch: Recipe? = null
+        var bestScore = 0.0
+        for (recipe in realRecipes) {
+            val normTitle = UkrainianSearchNormalizer.normalize(recipe.title)
+            val titleTokens = tokenize(normTitle)
+            if (titleTokens.isEmpty()) continue
+
+            val intersection = queryTokens.count { qt ->
+                titleTokens.any { tt ->
+                    tt == qt || (qt.length >= 4 && tt.startsWith(qt)) || (tt.length >= 4 && qt.startsWith(tt))
+                }
+            }
+            val coverage = intersection.toDouble() / queryTokens.size.toDouble()
+            val precision = intersection.toDouble() / titleTokens.size.toDouble()
+            val score = (coverage * 0.7) + (precision * 0.3)
+            if (coverage >= 0.8 && score > bestScore) {
+                bestScore = score
+                bestMatch = recipe
+            }
+        }
+        return if (bestScore >= 0.65) bestMatch else null
+    }
+
+    fun isDrinksCourse(course: MenuCourse): Boolean {
+        val norm = UkrainianSearchNormalizer.normalize(course.title)
+        return norm.contains("напо") || norm.contains("drink") || norm.contains("beverag")
+    }
+
+    fun isDessertsCourse(course: MenuCourse): Boolean {
+        val norm = UkrainianSearchNormalizer.normalize(course.title)
+        return norm.contains("десерт") || norm.contains("солодк") || norm.contains("dessert") || norm.contains("sweet")
+    }
+
+    fun estimateTotalMinutes(
+        menu: Menu,
+        recipesById: Map<RecipeId, Recipe>,
+    ): Int {
+        var total = 0
+        for (course in menu.courses) {
+            val isDrink = isDrinksCourse(course)
+            for (dish in course.dishes) {
+                val linked = recipesById[dish.recipeId]
+                total += when {
+                    linked != null && linked.totalTimeMinutes > 0 -> linked.totalTimeMinutes
+                    isDrink -> 10
+                    else -> 25
+                }
+            }
+        }
+        return total
+    }
+
+    fun formatApproxDuration(totalMinutes: Int, isUkrainian: Boolean): String {
+        if (totalMinutes <= 0) return if (isUkrainian) "≈ 30 хв" else "≈ 30 min"
+        if (totalMinutes < 60) {
+            return if (isUkrainian) "≈ $totalMinutes хв" else "≈ $totalMinutes min"
+        }
+        val halfHours = ((totalMinutes + 15) / 30).coerceAtLeast(2)
+        val hours = halfHours / 2
+        val hasHalf = (halfHours % 2) == 1
+        return if (isUkrainian) {
+            if (hasHalf) "≈ $hours,5 год" else "≈ $hours год"
+        } else {
+            if (hasHalf) "≈ $hours.5 h" else "≈ $hours h"
+        }
+    }
+
+    fun buildContextualMenuTip(
+        menu: Menu,
+        recipesById: Map<RecipeId, Recipe>,
+        isUkrainian: Boolean,
+    ): String {
+        val titles = menu.allDishes.mapNotNull { dish ->
+            resolveDishTitle(dish, recipesById).takeIf { it.isNotBlank() }
+        }
+        val normAll = titles.joinToString(" ") { UkrainianSearchNormalizer.normalize(it) }
+
+        val makeAheadDish = titles.firstOrNull { t ->
+            val n = UkrainianSearchNormalizer.normalize(t)
+            n.contains("олів") || n.contains("шуб") || n.contains("холод") || n.contains("тіраміс") ||
+                n.contains("торт") || n.contains("медовик") || n.contains("наполеон") ||
+                n.contains("olivier") || n.contains("tiramisu") || n.contains("cheesecake")
+        }
+        if (makeAheadDish != null) {
+            return if (isUkrainian) {
+                "$makeAheadDish смачніше, якщо зробити за день. Почни з нього!"
+            } else {
+                "$makeAheadDish tastes even better made a day ahead. Start with it!"
+            }
+        }
+
+        if (normAll.contains("узвар") || normAll.contains("компот") || normAll.contains("морс") || normAll.contains("вино") || normAll.contains("punch")) {
+            return if (isUkrainian) {
+                "Постав напої охолоджуватися заздалегідь, щоб перед подачею не поспішати."
+            } else {
+                "Chill your drinks well in advance so everything is ready before guests arrive."
+            }
+        }
+
+        if (normAll.contains("запеч") || normAll.contains("курк") || normAll.contains("качк") || normAll.contains("roast") || normAll.contains("bake")) {
+            return if (isUkrainian) {
+                "Замаринуй основну страву з вечора — так вона вийде ще соковитішою."
+            } else {
+                "Marinate the main roast the night before for deeper flavor and juicier texture."
+            }
+        }
+
+        return if (isUkrainian) {
+            "Підготуй закуски й нарізку заздалегідь — тоді основні страви вдадуться без метушні."
+        } else {
+            "Prep starters and chopping ahead of time so the main courses stay stress-free."
+        }
+    }
+
+    private fun tokenize(normalized: String): List<String> =
+        normalized.split(Regex("[^\\p{L}\\p{Nd}]+")).filter { it.length >= 3 }
+}

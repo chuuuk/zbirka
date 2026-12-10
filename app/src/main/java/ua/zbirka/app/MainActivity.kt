@@ -2187,28 +2187,6 @@ private fun ZbirkaAppRoot(
                                         AppEventLogger.log("MENU", "Auto-saved menu draft '${draftMenu.title}'")
                                     }
                                 },
-                                onEnsureDishRecipe = { dishTitle, dishServings ->
-                                    val cleanTitle = dishTitle.trim()
-                                    val normTitle = UkrainianSearchNormalizer.normalize(cleanTitle)
-                                    val existingMatch = allRecipes.firstOrNull {
-                                        UkrainianSearchNormalizer.normalize(it.title) == normTitle
-                                    }
-                                    if (existingMatch != null) {
-                                        existingMatch
-                                    } else {
-                                        val now = System.currentTimeMillis()
-                                        val created = Recipe(
-                                            id = RecipeId(UUID.randomUUID().toString()),
-                                            title = cleanTitle,
-                                            servings = dishServings.coerceAtLeast(1),
-                                            sourceType = SourceType.MANUAL,
-                                            createdAtEpochMs = now,
-                                            updatedAtEpochMs = now,
-                                        )
-                                        container.recipeRepository.upsertRecipe(created)
-                                        created
-                                    }
-                                },
                                 onAiFillMenu = { rawListText, photoUri ->
                                     if (!container.networkChecker.isOnline()) {
                                         Result.failure(IllegalStateException(localizedContext.getString(R.string.offline_ai_unavailable)))
@@ -2259,13 +2237,14 @@ private fun ZbirkaAppRoot(
 
                                 MenuDetailScreen(
                                     menu = menu,
-                                    availableRecipes = allRecipes,
+                                    availableRecipes = visibleLibraryRecipes,
                                     recipesById = recipesById,
                                     shoppingItems = shoppingItems,
+                                    isUkrainian = activeLanguageTag.startsWith("uk"),
                                     onBack = {
-                                    coverExplicitlyRemoved = false
-                                    backStack = backStack.pop()
-                                },
+                                        coverExplicitlyRemoved = false
+                                        backStack = backStack.pop()
+                                    },
                                     onUpdateMenu = { updated ->
                                         scope.launch {
                                             container.menuRepository.upsertMenu(updated)
@@ -2277,7 +2256,8 @@ private fun ZbirkaAppRoot(
                                         backStack = backStack.push(ZbirkaRoute.ShoppingList(menu.id))
                                     },
                                     onOpenRecipe = { recipeId ->
-                                        if (recipeId in recipesById) {
+                                        val target = recipesById[recipeId]
+                                        if (target != null && !target.isEmptyStub) {
                                             backStack = backStack.push(ZbirkaRoute.RecipeDetail(recipeId))
                                         }
                                     },

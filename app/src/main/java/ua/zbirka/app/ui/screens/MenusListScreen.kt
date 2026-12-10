@@ -13,6 +13,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -29,11 +30,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Book
-import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -42,10 +40,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,9 +47,9 @@ import ua.zbirka.app.R
 import ua.zbirka.app.domain.model.Menu
 import ua.zbirka.app.domain.model.Recipe
 import ua.zbirka.app.domain.model.RecipeId
+import ua.zbirka.app.domain.policy.MenuDishLinkPolicy
 import ua.zbirka.app.domain.policy.MenuSchedulePolicy
 import ua.zbirka.app.ui.components.HomeSegmentSwitcher
-import ua.zbirka.app.ui.components.RecipeCoverArtwork
 import ua.zbirka.app.ui.components.StrawberryMascot
 import ua.zbirka.app.ui.components.StrawberryMascotMood
 import ua.zbirka.app.ui.components.SwipeToDeleteRow
@@ -64,13 +58,17 @@ import ua.zbirka.app.ui.components.ZbirkaScreenSurface
 import ua.zbirka.app.ui.theme.ZbirkaMotion
 import ua.zbirka.app.ui.theme.ZbirkaTheme
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
-private const val MAX_OVERLAP_THUMBS = 4
+private const val MAX_HERO_DISH_CHIPS = 3
 
 /**
- * Dedicated opaque Menus List screen displaying Upcoming (with prominent dark hero card)
- * and Past sections, plus New menu and Duplicate menu actions.
+ * Redesigned Menu Hub screen matching refs/home-menu:
+ * Upcoming hero card with countdown pill and dish chips, contextual mascot AI prompt card,
+ * clean All Menus list with circular initial badges, and primary "+ New menu" CTA.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MenusListScreen(
     menus: List<Menu>,
@@ -80,6 +78,7 @@ fun MenusListScreen(
     onSelectRecipesSegment: () -> Unit,
     onOpenMenu: (Menu) -> Unit,
     onCreateMenu: () -> Unit,
+    onCreateAiMenu: () -> Unit = onCreateMenu,
     onDuplicateMenu: (Menu) -> Unit,
     onDeleteMenu: (Menu) -> Unit = {},
     onUndoDeleteMenu: () -> Unit = {},
@@ -92,12 +91,16 @@ fun MenusListScreen(
     val spacing = ZbirkaTheme.spacing
     val sizes = ZbirkaTheme.sizes
     val shapes = ZbirkaTheme.shapes
-    val radii = ZbirkaTheme.radii
 
-    val draftMenus = remember(menus) { menus.filter { it.isDraft } }
     val activeMenus = remember(menus) { menus.filterNot { it.isDraft } }
+    val draftMenus = remember(menus) { menus.filter { it.isDraft } }
     val partitioned = remember(activeMenus, todayIso) {
         MenuSchedulePolicy.partitionMenus(activeMenus, todayIso)
+    }
+    val heroMenu = partitioned.upcoming.firstOrNull()
+    val remainingMenus = remember(partitioned, heroMenu, draftMenus) {
+        val restUpcoming = if (heroMenu != null) partitioned.upcoming.drop(1) else emptyList()
+        restUpcoming + partitioned.past + draftMenus
     }
 
     ZbirkaScreenSurface {
@@ -115,8 +118,7 @@ fun MenusListScreen(
                 verticalArrangement = Arrangement.spacedBy(spacing.md),
             ) {
                 if (showHeader) {
-                    // Shared top header & Recipes | Menus segmented switch
-                    item {
+                    item(key = "header") {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -145,6 +147,7 @@ fun MenusListScreen(
                                         .size(sizes.iconControl)
                                         .clip(shapes.iconControl)
                                         .background(colors.surface)
+                                        .border(sizes.borderThin, colors.blockBorder, shapes.iconControl)
                                         .clickable(onClick = onSettingsClick),
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -162,178 +165,100 @@ fun MenusListScreen(
                             HomeSegmentSwitcher(
                                 activeSegment = HomeSegment.MENUS,
                                 onSelectSegment = { segment ->
-                                    if (segment == HomeSegment.RECIPES) {
-                                        onSelectRecipesSegment()
-                                    }
+                                    if (segment == HomeSegment.RECIPES) onSelectRecipesSegment()
                                 },
                             )
                         }
                     }
                 }
 
-                if (draftMenus.isNotEmpty()) {
-                    items(draftMenus, key = { "draft_menu_${it.id.value}" }) { draftMenu ->
-                        SwipeToDeleteRow(
-                            onDelete = { onDeleteMenu(draftMenu) },
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(shapes.card)
-                                    .background(colors.surface.copy(alpha = 0.72f))
-                                    .drawBehind {
-                                        val strokePx = sizes.borderThin.toPx()
-                                        val dashPx = sizes.dashedBorderDashLength.toPx()
-                                        val gapPx = sizes.dashedBorderGapLength.toPx()
-                                        val cornerPx = radii.card.toPx()
-                                        drawRoundRect(
-                                            color = colors.outlineStrong,
-                                            cornerRadius = CornerRadius(cornerPx, cornerPx),
-                                            style = Stroke(
-                                                width = strokePx,
-                                                pathEffect = PathEffect.dashPathEffect(
-                                                    floatArrayOf(dashPx, gapPx),
-                                                    0f,
-                                                ),
-                                            ),
-                                        )
-                                    }
-                                    .clickable { onOpenMenu(draftMenu) }
-                                    .padding(spacing.md),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(sizes.iconControl)
-                                        .clip(shapes.iconControl)
-                                        .background(colors.surfaceMuted),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Edit,
-                                        contentDescription = stringResource(R.string.draft_badge_label),
-                                        tint = colors.inkMuted,
-                                        modifier = Modifier.size(sizes.iconMd),
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(spacing.sm))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = stringResource(R.string.draft_badge_label),
-                                        style = typography.overline,
-                                        color = colors.inkMuted,
-                                    )
-                                    Spacer(modifier = Modifier.height(spacing.xxs))
-                                    Text(
-                                        text = draftMenu.title.ifBlank { stringResource(R.string.menu_editor_new_title) },
-                                        style = typography.cardTitle,
-                                        color = colors.ink.copy(alpha = 0.82f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
+                // 1. UPCOMING ("НАЙБЛИЖЧЕ") Hero Card
+                if (heroMenu != null) {
+                    item(key = "upcoming_label") {
+                        Text(
+                            text = stringResource(R.string.menus_section_upcoming),
+                            style = typography.overline,
+                            color = colors.inkMuted,
+                        )
+                    }
+
+                    item(key = "hero_${heroMenu.id.value}") {
+                        SwipeToDeleteRow(onDelete = { onDeleteMenu(heroMenu) }) {
+                            UpcomingMenuHeroCard(
+                                menu = heroMenu,
+                                recipesById = recipesById,
+                                todayIso = todayIso,
+                                onClick = { onOpenMenu(heroMenu) },
+                            )
                         }
                     }
                 }
 
-                if (activeMenus.isEmpty() && draftMenus.isEmpty()) {
-                    item {
+                // 2. Contextual Mascot Prompt Card ("Нічого не придумав? Назви свято — і я складу меню")
+                item(key = "mascot_prompt_card") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shapes.card)
+                            .background(colors.surface)
+                            .border(sizes.borderThin, colors.cardBorder, shapes.card)
+                            .clickable(onClick = onCreateAiMenu)
+                            .padding(horizontal = spacing.md, vertical = spacing.md),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                    ) {
+                        StrawberryMascot(
+                            mood = StrawberryMascotMood.CURIOUS,
+                            size = sizes.iconControl,
+                            useThemeAccent = true,
+                            showHalo = false,
+                        )
                         Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(shapes.card)
-                                .background(colors.surface)
-                                .padding(spacing.lg),
-                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(spacing.xxs),
                         ) {
-                            StrawberryMascot(
-                                mood = StrawberryMascotMood.CURIOUS,
-                                size = sizes.mascotMd,
-                            )
-                            Spacer(modifier = Modifier.height(spacing.md))
                             Text(
-                                text = stringResource(R.string.empty_menus_mascot_title),
-                                style = typography.sectionHeading,
+                                text = stringResource(R.string.menu_hub_mascot_title),
+                                style = typography.cardTitle,
                                 color = colors.ink,
                             )
-                            Spacer(modifier = Modifier.height(spacing.xs))
                             Text(
-                                text = stringResource(R.string.menus_empty_body),
-                                style = typography.body,
+                                text = stringResource(R.string.menu_hub_mascot_subtitle),
+                                style = typography.caption,
                                 color = colors.inkMuted,
                             )
                         }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = colors.accent,
+                            modifier = Modifier.size(sizes.iconMd),
+                        )
                     }
-                } else {
-                    if (partitioned.upcoming.isNotEmpty()) {
-                        item {
-                            Text(
-                                text = stringResource(R.string.menus_upcoming),
-                                style = typography.overline,
-                                color = colors.inkMuted,
-                            )
-                        }
+                }
 
-                        val heroMenu = partitioned.upcoming.first()
-                        item(key = "hero_${heroMenu.id.value}") {
-                            SwipeToDeleteRow(
-                                onDelete = { onDeleteMenu(heroMenu) },
-                            ) {
-                                UpcomingHeroMenuCard(
-                                    menu = heroMenu,
-                                    recipesById = recipesById,
-                                    todayIso = todayIso,
-                                    onClick = { onOpenMenu(heroMenu) },
-                                    onDuplicate = { onDuplicateMenu(heroMenu) },
-                                )
-                            }
-                        }
-
-                        val otherUpcoming = partitioned.upcoming.drop(1)
-                        items(otherUpcoming, key = { "up_${it.id.value}" }) { menu ->
-                            SwipeToDeleteRow(
-                                onDelete = { onDeleteMenu(menu) },
-                            ) {
-                                StandardMenuCard(
-                                    menu = menu,
-                                    recipesById = recipesById,
-                                    todayIso = todayIso,
-                                    onClick = { onOpenMenu(menu) },
-                                    onDuplicate = { onDuplicateMenu(menu) },
-                                )
-                            }
-                        }
+                // 3. ALL MENUS ("УСІ МЕНЮ") clean list with circular initial badges
+                if (remainingMenus.isNotEmpty()) {
+                    item(key = "all_menus_label") {
+                        Text(
+                            text = stringResource(R.string.menus_section_all),
+                            style = typography.overline,
+                            color = colors.inkMuted,
+                        )
                     }
 
-                    if (partitioned.past.isNotEmpty()) {
-                        item {
-                            Text(
-                                text = stringResource(R.string.menus_past),
-                                style = typography.overline,
-                                color = colors.inkMuted,
-                                modifier = Modifier.padding(top = spacing.xs),
+                    items(remainingMenus, key = { "menu_${it.id.value}" }) { menu ->
+                        SwipeToDeleteRow(onDelete = { onDeleteMenu(menu) }) {
+                            CompactMenuRowCard(
+                                menu = menu,
+                                onClick = { onOpenMenu(menu) },
                             )
-                        }
-
-                        items(partitioned.past, key = { "past_${it.id.value}" }) { menu ->
-                            SwipeToDeleteRow(
-                                onDelete = { onDeleteMenu(menu) },
-                            ) {
-                                StandardMenuCard(
-                                    menu = menu,
-                                    recipesById = recipesById,
-                                    todayIso = todayIso,
-                                    onClick = { onOpenMenu(menu) },
-                                    onDuplicate = { onDuplicateMenu(menu) },
-                                )
-                            }
                         }
                     }
                 }
             }
 
-            // Bottom Undo banner + Floating primary "New menu" button
+            // Bottom Undo banner + Primary "+ New menu" CTA
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -391,13 +316,13 @@ fun MenusListScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun UpcomingHeroMenuCard(
+private fun UpcomingMenuHeroCard(
     menu: Menu,
     recipesById: Map<RecipeId, Recipe>,
     todayIso: String,
     onClick: () -> Unit,
-    onDuplicate: () -> Unit,
 ) {
     val colors = ZbirkaTheme.colors
     val typography = ZbirkaTheme.typography
@@ -408,9 +333,12 @@ private fun UpcomingHeroMenuCard(
     val daysUntil = remember(menu.eventDateIso, todayIso) {
         MenuSchedulePolicy.daysUntilEvent(menu.eventDateIso, todayIso)
     }
-    val dishRecipes = remember(menu, recipesById) {
-        menu.allDishes.mapNotNull { recipesById[it.recipeId] }
+    val dishNames = remember(menu, recipesById) {
+        menu.allDishes
+            .map { MenuDishLinkPolicy.resolveDishTitle(it, recipesById) }
+            .filter { it.isNotBlank() }
     }
+    val formattedDate = remember(menu.eventDateIso) { formatReadableMenuDate(menu.eventDateIso) }
 
     Column(
         modifier = Modifier
@@ -420,47 +348,29 @@ private fun UpcomingHeroMenuCard(
             .border(sizes.borderThin, colors.cardBorder, shapes.card)
             .clickable(onClick = onClick)
             .padding(spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(spacing.xs),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (daysUntil != null) {
-                Box(
-                    modifier = Modifier
-                        .clip(shapes.chip)
-                        .background(colors.accent)
-                        .padding(horizontal = spacing.sm, vertical = spacing.xs),
-                ) {
-                    Text(
-                        text = countdownLabel(daysUntil),
-                        style = typography.chip,
-                        color = colors.onAccent,
-                    )
-                }
-            } else {
-                Spacer(modifier = Modifier.width(spacing.xs))
+        if (daysUntil != null && daysUntil >= 0) {
+            val badgeText = when (daysUntil) {
+                0 -> stringResource(R.string.menu_countdown_today)
+                1 -> stringResource(R.string.menu_countdown_tomorrow)
+                else -> stringResource(R.string.menu_countdown_in_days, daysUntil)
             }
-
             Box(
                 modifier = Modifier
-                    .size(sizes.minTouchTarget)
-                    .clip(shapes.iconControl)
-                    .background(colors.bannerText.copy(alpha = 0.12f))
-                    .clickable(onClick = onDuplicate),
-                contentAlignment = Alignment.Center,
+                    .clip(shapes.chip)
+                    .background(colors.accent)
+                    .padding(horizontal = spacing.sm, vertical = spacing.xxs),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.ContentCopy,
-                    contentDescription = stringResource(R.string.action_duplicate_menu),
-                    tint = colors.bannerText,
-                    modifier = Modifier.size(sizes.iconSm),
+                Text(
+                    text = badgeText,
+                    style = typography.chip,
+                    color = colors.onAccent,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
-
-        Spacer(modifier = Modifier.height(spacing.md))
 
         Text(
             text = menu.title,
@@ -470,129 +380,59 @@ private fun UpcomingHeroMenuCard(
             overflow = TextOverflow.Ellipsis,
         )
 
-        Spacer(modifier = Modifier.height(spacing.xs))
-
-        val datePrefix = menu.eventDateIso?.let { "$it · " }.orEmpty()
+        val dateSegment = formattedDate ?: stringResource(R.string.menu_no_date)
         Text(
-            text = datePrefix + stringResource(
+            text = "$dateSegment · " + stringResource(
                 R.string.menu_meta_guests_dishes,
                 menu.guestCount,
                 menu.allDishes.size,
             ),
-            style = typography.caption,
+            style = typography.bodyMedium,
             color = colors.bannerSubtext,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
 
-        if (dishRecipes.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(spacing.md))
-            OverlappingDishThumbnails(
-                recipes = dishRecipes.take(MAX_OVERLAP_THUMBS),
-                borderColor = colors.bannerBackground,
-            )
-        }
-    }
-}
-
-@Composable
-private fun StandardMenuCard(
-    menu: Menu,
-    recipesById: Map<RecipeId, Recipe>,
-    todayIso: String,
-    onClick: () -> Unit,
-    onDuplicate: () -> Unit,
-) {
-    val colors = ZbirkaTheme.colors
-    val typography = ZbirkaTheme.typography
-    val spacing = ZbirkaTheme.spacing
-    val sizes = ZbirkaTheme.sizes
-    val shapes = ZbirkaTheme.shapes
-
-    val daysUntil = remember(menu.eventDateIso, todayIso) {
-        MenuSchedulePolicy.daysUntilEvent(menu.eventDateIso, todayIso)
-    }
-    val dishRecipes = remember(menu, recipesById) {
-        menu.allDishes.mapNotNull { recipesById[it.recipeId] }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shapes.card)
-            .background(colors.surface)
-            .border(sizes.borderThin, colors.cardBorder, shapes.card)
-            .clickable(onClick = onClick)
-            .padding(spacing.md),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = menu.title,
-                    style = typography.sectionHeading,
-                    color = colors.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(modifier = Modifier.height(spacing.xxs))
-                val datePart = menu.eventDateIso?.let { "$it · " }.orEmpty()
-                Text(
-                    text = datePart + stringResource(
-                        R.string.menu_meta_guests_dishes,
-                        menu.guestCount,
-                        menu.allDishes.size,
-                    ),
-                    style = typography.caption,
-                    color = colors.inkMuted,
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .size(sizes.minTouchTarget)
-                    .clip(shapes.iconControl)
-                    .background(colors.surfaceMuted)
-                    .clickable(onClick = onDuplicate),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.ContentCopy,
-                    contentDescription = stringResource(R.string.action_duplicate_menu),
-                    tint = colors.ink,
-                    modifier = Modifier.size(sizes.iconSm),
-                )
-            }
-        }
-
-        if (daysUntil != null || dishRecipes.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(spacing.sm))
-            Row(
+        if (dishNames.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(spacing.xs))
+            val visibleChips = dishNames.take(MAX_HERO_DISH_CHIPS)
+            val overflowCount = (dishNames.size - visibleChips.size).coerceAtLeast(0)
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                verticalArrangement = Arrangement.spacedBy(spacing.xs),
             ) {
-                if (dishRecipes.isNotEmpty()) {
-                    OverlappingDishThumbnails(
-                        recipes = dishRecipes.take(MAX_OVERLAP_THUMBS),
-                        borderColor = colors.surface,
-                    )
-                } else {
-                    Spacer(modifier = Modifier.width(spacing.xs))
-                }
-
-                if (daysUntil != null) {
+                visibleChips.forEach { dishTitle ->
                     Box(
                         modifier = Modifier
                             .clip(shapes.chip)
-                            .background(colors.surfaceMuted)
-                            .padding(horizontal = spacing.sm, vertical = spacing.xxs),
+                            .background(colors.surface)
+                            .border(sizes.borderThin, colors.cardBorder, shapes.chip)
+                            .padding(horizontal = spacing.sm, vertical = spacing.xs),
                     ) {
                         Text(
-                            text = countdownLabel(daysUntil),
+                            text = dishTitle,
                             style = typography.chip,
                             color = colors.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (overflowCount > 0) {
+                    Box(
+                        modifier = Modifier
+                            .clip(shapes.chip)
+                            .background(colors.surface)
+                            .border(sizes.borderThin, colors.cardBorder, shapes.chip)
+                            .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                    ) {
+                        Text(
+                            text = "+$overflowCount",
+                            style = typography.chip,
+                            color = colors.inkMuted,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }
@@ -602,34 +442,83 @@ private fun StandardMenuCard(
 }
 
 @Composable
-private fun OverlappingDishThumbnails(
-    recipes: List<Recipe>,
-    borderColor: androidx.compose.ui.graphics.Color,
+private fun CompactMenuRowCard(
+    menu: Menu,
+    onClick: () -> Unit,
 ) {
+    val colors = ZbirkaTheme.colors
+    val typography = ZbirkaTheme.typography
+    val spacing = ZbirkaTheme.spacing
     val sizes = ZbirkaTheme.sizes
-    Box(
-        modifier = Modifier.height(sizes.overlapThumbSize),
+    val shapes = ZbirkaTheme.shapes
+
+    val initial = menu.title.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "M"
+    val formattedDate = remember(menu.eventDateIso) { formatReadableMenuDate(menu.eventDateIso) }
+    val dateLabel = formattedDate ?: stringResource(R.string.menu_no_date)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shapes.card)
+            .background(colors.surface)
+            .border(sizes.borderThin, colors.cardBorder, shapes.card)
+            .clickable(onClick = onClick)
+            .padding(horizontal = spacing.md, vertical = spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
-        recipes.forEachIndexed { idx, recipe ->
-            Box(
-                modifier = Modifier
-                    .offset(x = (sizes.overlapThumbSize - sizes.overlapThumbSpacing) * idx)
-                    .size(sizes.overlapThumbSize)
-                    .clip(CircleShape)
-                    .border(sizes.borderAccent, borderColor, CircleShape),
-            ) {
-                RecipeCoverArtwork(
-                    recipe = recipe,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
+        Box(
+            modifier = Modifier
+                .size(sizes.iconControl)
+                .clip(CircleShape)
+                .background(colors.mascotButtonBackground),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = initial,
+                style = typography.sectionHeading,
+                color = colors.accent,
+            )
         }
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(spacing.xxs),
+        ) {
+            Text(
+                text = menu.title.ifBlank { stringResource(R.string.menu_untitled_draft) },
+                style = typography.cardTitle,
+                color = colors.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "$dateLabel · " + stringResource(
+                    R.string.menu_meta_guests_dishes,
+                    menu.guestCount,
+                    menu.allDishes.size,
+                ),
+                style = typography.caption,
+                color = colors.inkMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = colors.accent,
+            modifier = Modifier.size(sizes.iconMd),
+        )
     }
 }
 
-@Composable
-fun countdownLabel(daysUntil: Int): String = when {
-    daysUntil == 0 -> stringResource(R.string.menu_countdown_today)
-    daysUntil > 0 -> stringResource(R.string.menu_countdown_in_days, daysUntil)
-    else -> stringResource(R.string.menu_countdown_past, -daysUntil)
+internal fun formatReadableMenuDate(isoDate: String?): String? {
+    val clean = isoDate?.trim().orEmpty()
+    if (clean.isEmpty()) return null
+    return runCatching {
+        val date = LocalDate.parse(clean)
+        date.format(DateTimeFormatter.ofPattern("d MMMM", Locale.getDefault()))
+    }.getOrDefault(clean)
 }
