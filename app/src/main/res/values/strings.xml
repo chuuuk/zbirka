@@ -263,7 +263,7 @@
     <string name="home_gemini_onboarding_body">Import recipes from photos, videos, links, and text in seconds using a free personal API key.</string>
     <string name="home_gemini_onboarding_action">Connect</string>
     <string name="cd_dismiss">Dismiss</string>
-    <string name="empty_search_mascot_title">Nothing like this tasted yet</string>
+    <string name="empty_search_mascot_title">Looks like we haven\'t created this recipe yet</string>
     <string name="empty_menus_mascot_title">Your weekly menu is still open</string>
     <string name="ai_import_loading_video">Analyzing recipe from video…</string>
     <string name="ai_import_loading_photo">Analyzing recipe from photo…</string>
@@ -504,7 +504,7 @@
     <string name="ai_chat_thinking_10">Analyzing</string>
     <string name="ai_chat_retry">Retry</string>
     <string name="cook_ask_ai_button">Ask</string>
-    <string name="cook_ai_panel_title">Cooking assistant</string>
+    <string name="cook_ai_panel_title">Assistant</string>
     <string name="cook_ai_step_badge">Step %1$d</string>
     <string name="cook_ai_more_questions">More questions</string>
     <string name="cook_ai_input_placeholder">Ask about this step or ingredients…</string>
@@ -562,6 +562,8 @@
     <string name="shopping_section_to_buy">To buy</string>
     <string name="shopping_section_at_home">Already at home / Bought</string>
     <string name="ai_processing_subtitle">Just a moment — preparing everything neatly for your review.</string>
+    <string name="changelog_1_2_2_title">1.2.2 — Compact Assistant Header, Crisp Borders, Blog Import &amp; Cover Fix</string>
+    <string name="changelog_1_2_2_body">• Shortened Cook Mode assistant header to \"Assistant\" / \"Помічник\" with a larger, comfortable close button.\n• Increased card/block border contrast across all six themes and added clear top dividers on bottom action bars.\n• Fixed web/blog URL import to extract full article recipe text (stripping nav/footer/newsletter noise) and show a clear retrieval fallback if page text is too sparse.\n• Fixed Review Gate cover deletion state, immediate gallery cover selection, tighter cover spacing, and single-baseline header symmetry.\n• Updated empty search state copy and simplified Shopping List deletion to the inline cross (×) button only.</string>
     <string name="changelog_1_2_1_title">1.2.1 — Smooth Step Swipes, Step Ingredients, Short Chat Chips &amp; Polish</string>
     <string name="changelog_1_2_1_body">• Fixed rounded corner clipping artifacts on Cook Mode step cards during horizontal swiping.\n• Embedded live-scaled step ingredients and quick substitutions right inside each step card below a dashed divider, removing the standalone Ingredients &amp; swaps button.\n• Shortened Culinary Chat contextual chips into a compact 3-row FlowRow with zero mid-phrase truncation or duplicate dish prompts.\n• Removed the boxed frame and circular mascot halo on the recipe processing screen over the gradient backdrop.\n• Tightened cover preview spacing on the Review Gate screen and enabled multi-frame cover selection for both photo and video imports.\n• Expanded localization of \"to taste\" and similar English quantity phrases, prevented saving completely empty drafts, added subtle 1dp borders across cards/screens, and fixed Recipes/Menus swipe alignment.</string>
     <string name="changelog_1_2_0_title">1.2.0 — Unified Snackbars, Contextual Chips, Theme Harmony &amp; Polish</string>

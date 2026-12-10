@@ -97,33 +97,40 @@ fun ReviewGateScreen(
 
     var title by remember(reviewDraft.draft.id) { mutableStateOf(reviewDraft.draft.title) }
     var description by remember(reviewDraft.draft.id) { mutableStateOf(reviewDraft.draft.description) }
+    var coverRemoved by remember(reviewDraft.draft.id) { mutableStateOf(false) }
     var selectedCoverPath by remember(reviewDraft.draft.id) {
         mutableStateOf(galleryOverrideCoverPath ?: reviewDraft.draft.coverImagePath)
     }
+    var lastAppliedGalleryPath by remember(reviewDraft.draft.id) { mutableStateOf(galleryOverrideCoverPath) }
     LaunchedEffect(galleryOverrideCoverPath) {
-        if (galleryOverrideCoverPath != null) {
+        if (galleryOverrideCoverPath != null && galleryOverrideCoverPath != lastAppliedGalleryPath) {
+            lastAppliedGalleryPath = galleryOverrideCoverPath
+            coverRemoved = false
             selectedCoverPath = galleryOverrideCoverPath
         }
     }
+    val effectiveCoverPath = if (coverRemoved) null else selectedCoverPath
     var ingredients by remember(reviewDraft.draft.id) {
         mutableStateOf(reviewDraft.draft.ingredientGroups.flatMap { it.ingredients })
     }
     var steps by remember(reviewDraft.draft.id) { mutableStateOf(reviewDraft.draft.steps) }
     var gateState by remember(reviewDraft.draft.id) { mutableStateOf(ReviewGateState(reviewDraft)) }
 
-    val allFrameOptions = remember(candidateCoverPaths, reviewDraft.draft.coverImagePath, galleryOverrideCoverPath) {
+    val allFrameOptions = remember(candidateCoverPaths, reviewDraft.draft.coverImagePath, galleryOverrideCoverPath, coverRemoved) {
         buildList {
             galleryOverrideCoverPath?.let { add(it) }
-            reviewDraft.draft.coverImagePath?.let { add(it) }
+            if (!coverRemoved) {
+                reviewDraft.draft.coverImagePath?.let { add(it) }
+            }
             addAll(candidateCoverPaths)
         }.distinct()
     }
 
-    val editedDraft = remember(title, description, selectedCoverPath, ingredients, steps, reviewDraft.draft) {
+    val editedDraft = remember(title, description, effectiveCoverPath, ingredients, steps, reviewDraft.draft) {
         reviewDraft.draft.copy(
             title = title,
             description = description,
-            coverImagePath = selectedCoverPath,
+            coverImagePath = effectiveCoverPath,
             ingredientGroups = if (ingredients.isNotEmpty()) {
                 listOf(IngredientGroup(title = null, ingredients = ingredients))
             } else {
@@ -189,7 +196,7 @@ fun ReviewGateScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(spacing.sm))
+                Spacer(modifier = Modifier.height(spacing.xs))
 
                 Text(
                     text = stringResource(R.string.review_gate_title),
@@ -197,9 +204,9 @@ fun ReviewGateScreen(
                     color = colors.ink,
                 )
 
-                // Compact cover preview + multi-frame selector carousel (zero excessive vertical gap)
+                // Compact, symmetric cover management row + live cover preview + multi-frame selector
                 if (allFrameOptions.isNotEmpty() || onPickGalleryCover != null) {
-                    Spacer(modifier = Modifier.height(spacing.sm))
+                    Spacer(modifier = Modifier.height(spacing.xs))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -209,18 +216,25 @@ fun ReviewGateScreen(
                             text = stringResource(R.string.review_cover_frames_title),
                             style = typography.overline,
                             color = colors.inkMuted,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
                         )
+                        Spacer(modifier = Modifier.width(spacing.xs))
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (selectedCoverPath != null) {
+                            if (effectiveCoverPath != null) {
                                 Row(
                                     modifier = Modifier
+                                        .heightIn(min = sizes.stepBadge)
                                         .clip(shapes.chip)
                                         .background(colors.surfaceMuted)
-                                        .border(sizes.borderThin, colors.cardBorder, shapes.chip)
+                                        .border(sizes.borderThin, colors.blockBorder, shapes.chip)
                                         .clickable {
+                                            coverRemoved = true
                                             selectedCoverPath = null
                                             onRemoveCover?.invoke()
                                         }
@@ -230,23 +244,26 @@ fun ReviewGateScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.DeleteOutline,
-                                        contentDescription = null,
+                                        contentDescription = stringResource(R.string.editor_cover_remove),
                                         tint = colors.inkMuted,
                                         modifier = Modifier.size(sizes.iconSm),
                                     )
                                     Text(
-                                        text = stringResource(R.string.editor_cover_remove),
+                                        text = stringResource(R.string.action_delete),
                                         style = typography.caption,
                                         color = colors.inkMuted,
+                                        maxLines = 1,
+                                        softWrap = false,
                                     )
                                 }
                             }
                             if (onPickGalleryCover != null) {
                                 Row(
                                     modifier = Modifier
+                                        .heightIn(min = sizes.stepBadge)
                                         .clip(shapes.chip)
                                         .background(colors.surface)
-                                        .border(sizes.borderThin, colors.cardBorder, shapes.chip)
+                                        .border(sizes.borderThin, colors.blockBorder, shapes.chip)
                                         .clickable(onClick = onPickGalleryCover)
                                         .padding(horizontal = spacing.sm, vertical = spacing.xxs),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -262,14 +279,16 @@ fun ReviewGateScreen(
                                         text = stringResource(R.string.review_cover_pick_gallery),
                                         style = typography.caption,
                                         color = colors.ink,
+                                        maxLines = 1,
+                                        softWrap = false,
                                     )
                                 }
                             }
                         }
                     }
 
-                    val activeCoverBitmap = remember(selectedCoverPath) {
-                        val rel = selectedCoverPath?.trim()?.removePrefix("/").orEmpty()
+                    val activeCoverBitmap = remember(effectiveCoverPath) {
+                        val rel = effectiveCoverPath?.trim()?.removePrefix("/").orEmpty()
                         if (rel.isEmpty()) {
                             null
                         } else {
@@ -308,7 +327,7 @@ fun ReviewGateScreen(
                             horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                         ) {
                             allFrameOptions.forEach { relPath ->
-                                val isSelected = selectedCoverPath == relPath
+                                val isSelected = effectiveCoverPath == relPath
                                 val frameBitmap = remember(relPath) {
                                     val file = File(context.filesDir, relPath.trim().removePrefix("/"))
                                     if (file.exists()) {
@@ -327,7 +346,10 @@ fun ReviewGateScreen(
                                                 color = if (isSelected) colors.accent else colors.cardBorder,
                                                 shape = shapes.iconControl,
                                             )
-                                            .clickable { selectedCoverPath = relPath },
+                                            .clickable {
+                                                coverRemoved = false
+                                                selectedCoverPath = relPath
+                                            },
                                     ) {
                                         Image(
                                             bitmap = frameBitmap,
@@ -647,16 +669,21 @@ fun ReviewGateScreen(
                 }
             }
 
-            // Bottom sticky Cancel + Save to Zbirka bar
-            Row(
+            // Bottom sticky Cancel + Save to Zbirka bar with clear top border
+            Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .background(colors.background)
-                    .navigationBarsPadding()
-                    .padding(horizontal = spacing.screenHorizontal, vertical = spacing.sm),
-                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                    .background(colors.background),
             ) {
+                HorizontalDivider(thickness = sizes.borderThin, color = colors.blockBorder)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = spacing.screenHorizontal, vertical = spacing.sm),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                ) {
                 Box(
                     modifier = Modifier
                         .weight(0.4f)
@@ -696,6 +723,7 @@ fun ReviewGateScreen(
                         style = typography.button,
                         color = if (canSave) colors.onAccent else colors.inkMuted,
                     )
+                }
                 }
             }
         }

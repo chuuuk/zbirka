@@ -620,6 +620,8 @@ fun CookModeScreen(
                                                     text = ing.name,
                                                     style = typography.bodyMedium,
                                                     color = colors.ink,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
                                                     modifier = Modifier.weight(1f),
                                                 )
                                                 if (qtyText.isNotBlank()) {
@@ -761,16 +763,18 @@ fun CookModeScreen(
                             Spacer(modifier = Modifier.weight(1f))
                             Box(
                                 modifier = Modifier
-                                    .size(sizes.stepBadge)
+                                    .size(sizes.minTouchTarget)
                                     .clip(CircleShape)
+                                    .background(colors.surfaceMuted)
+                                    .border(sizes.borderThin, colors.blockBorder, CircleShape)
                                     .clickable { showAiAssistantPanel = false },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
                                     contentDescription = stringResource(R.string.action_close),
-                                    tint = colors.inkMuted,
-                                    modifier = Modifier.size(sizes.iconSm),
+                                    tint = colors.ink,
+                                    modifier = Modifier.size(sizes.iconMd),
                                 )
                             }
                         }
@@ -950,6 +954,13 @@ fun CookModeScreen(
                         }
                     }
                 }
+
+                // Clear top divider separating scrolling/step content from bottom Previous / Next / Finish bar
+                HorizontalDivider(
+                    thickness = sizes.borderThin,
+                    color = colors.blockBorder,
+                    modifier = Modifier.padding(bottom = spacing.sm),
+                )
 
                 // Bottom Previous / Next / Finish buttons
                 Row(

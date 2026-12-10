@@ -696,10 +696,11 @@ private fun ZbirkaAppRoot(
                                         res.extractedText,
                                         parsed.url,
                                     )
-                                    if (isRestricted) {
+                                    val isTooSparseForBlog = res.extractedText.trim().length < 120
+                                    if (isRestricted || isTooSparseForBlog) {
                                         AppEventLogger.log(
                                             "LINK",
-                                            "$sourceKind blocked/restricted or missing recipe metadata ($safeUrl) — showing manual paste fallback",
+                                            "$sourceKind blocked/restricted or insufficient page text (${res.extractedText.length} chars, $safeUrl) — showing manual paste fallback",
                                         )
                                         linkRestrictedFallbackUrl = parsed.url
                                     } else {

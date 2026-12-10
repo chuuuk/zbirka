@@ -17,7 +17,7 @@
   <img src="https://img.shields.io/badge/Kotlin-2.0%2B-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
   <img src="https://img.shields.io/badge/AI-Google%20Gemini-1C4AFF?style=flat-square&logo=googlegemini&logoColor=white" alt="Gemini AI" />
-  <img src="https://img.shields.io/badge/Release-1.2.1-3358FF?style=flat-square" alt="Release 1.2.1" />
+  <img src="https://img.shields.io/badge/Release-1.2.2-3358FF?style=flat-square" alt="Release 1.2.2" />
 </p>
 
 ---

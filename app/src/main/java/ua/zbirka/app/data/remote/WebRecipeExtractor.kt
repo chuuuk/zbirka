@@ -78,6 +78,26 @@ object JsonLdRecipeParser {
     )
     private val titleTagRegex = Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val htmlTagRegex = Regex("<[^>]+>")
+    private val stripBoilerplateBlockRegex = Regex(
+        "<(script|style|noscript|svg|nav|header|footer|aside|form|iframe)[^>]*>.*?</\\1>",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
+    private val articleBlockRegex = Regex(
+        "<(article|main)[^>]*>(.*?)</\\1>",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
+    private val bodyBlockRegex = Regex(
+        "<body[^>]*>(.*?)</body>",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
+    private val blockBreakTagRegex = Regex(
+        "</?(?:p|div|li|br|h[1-6]|tr|section|ul|ol)[^>]*>",
+        RegexOption.IGNORE_CASE,
+    )
+    private val blogNoiseLineRegex = Regex(
+        "(?:читайте також|read also|related posts|схожі статті|підписатис|підпишітьс|newsletter|subscribe|поділитис|share this|залишити коментар|leave a comment|cookie|політика конфіденційності|privacy policy|усі права захищено|all rights reserved)",
+        RegexOption.IGNORE_CASE,
+    )
     private val videoPosterRegex = Regex(
         "<video[^>]+poster=[\"'](https?://[^\"']+)[\"']",
         setOf(RegexOption.IGNORE_CASE),
@@ -159,6 +179,32 @@ object JsonLdRecipeParser {
         return null
     }
 
+    /**
+     * Extracts clean main article/recipe body text from a general web/blog HTML document,
+     * stripping navigation, headers/footers, scripts, forms, newsletter prompts, and "read also" noise.
+     */
+    fun extractMainArticleText(html: String): String {
+        val withoutBoilerplate = stripBoilerplateBlockRegex.replace(html, "\n")
+        val primaryChunk = articleBlockRegex.findAll(withoutBoilerplate)
+            .map { it.groupValues[2] }
+            .maxByOrNull { it.length }
+            ?.takeIf { it.length >= 200 }
+            ?: bodyBlockRegex.find(withoutBoilerplate)?.groupValues?.get(1)
+            ?: withoutBoilerplate
+
+        val withBreaks = blockBreakTagRegex.replace(primaryChunk, "\n")
+        val plain = decodeHtmlEntities(htmlTagRegex.replace(withBreaks, " "))
+        val lines = plain.lineSequence()
+            .map { it.replace(Regex("[ \\t]+"), " ").trim() }
+            .filter { line ->
+                line.length >= 3 &&
+                    !blogNoiseLineRegex.containsMatchIn(line)
+            }
+            .distinct()
+            .toList()
+        return lines.joinToString("\n").take(12_000).trim()
+    }
+
     fun extractPageCaptionPreview(html: String, sourceUrl: String): WebExtractionResult.CaptionPreview {
         val rawTitle = ogTitleRegex.find(html)?.groupValues?.get(1)
             ?: titleTagRegex.find(html)?.groupValues?.get(1)
@@ -176,9 +222,18 @@ object JsonLdRecipeParser {
         }?.takeIf { it.length > 20 }
 
         val ogDesc = ogDescRegex.find(html)?.groupValues?.get(1)?.let(::decodeHtmlEntities)?.trim()
+        val isSocialHost = sourceUrl.contains("instagram.com", ignoreCase = true) ||
+            sourceUrl.contains("youtube.com", ignoreCase = true) ||
+            sourceUrl.contains("youtu.be", ignoreCase = true) ||
+            sourceUrl.contains("tiktok.com", ignoreCase = true)
+
+        val articleText = if (!isSocialHost) extractMainArticleText(html) else ""
+
         val rawBody = when {
             !ytDescription.isNullOrBlank() -> ytDescription
+            !isSocialHost && articleText.length > (ogDesc?.length ?: 0) -> articleText
             !ogDesc.isNullOrBlank() -> ogDesc
+            articleText.isNotBlank() -> articleText
             else -> htmlTagRegex.replace(html, "\n").let(::decodeHtmlEntities)
         }
         val cleanedBody = SocialCaptionExtractor.cleanCaptionNoise(rawBody)

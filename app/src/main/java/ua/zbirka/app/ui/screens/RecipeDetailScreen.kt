@@ -995,69 +995,75 @@ fun RecipeDetailScreen(
                 )
             }
 
-            // Sticky opaque bottom bar: neutral Edit (left) + primary accent Cook (right)
-            Row(
+            // Sticky opaque bottom bar with crisp top border: neutral Edit (left) + primary accent Cook (right)
+            Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .background(colors.background)
-                    .navigationBarsPadding()
-                    .padding(horizontal = spacing.screenHorizontal, vertical = spacing.sm),
-                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                    .background(colors.background),
             ) {
+                HorizontalDivider(thickness = sizes.borderThin, color = colors.blockBorder)
                 Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .height(sizes.primaryActionHeight)
-                        .clip(shapes.buttonLarge)
-                        .background(colors.surfaceMuted)
-                        .border(sizes.borderThin, colors.outline, shapes.buttonLarge)
-                        .clickable(enabled = onEditRecipe != null) {
-                            onEditRecipe?.invoke(recipe)
-                        },
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = spacing.screenHorizontal, vertical = spacing.sm),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Edit,
-                        contentDescription = null,
-                        tint = colors.ink,
-                        modifier = Modifier.size(sizes.iconSm),
-                    )
-                    Spacer(modifier = Modifier.width(spacing.xs))
-                    Text(
-                        text = stringResource(R.string.action_edit_recipe),
-                        style = typography.button,
-                        color = colors.ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(sizes.primaryActionHeight)
+                            .clip(shapes.buttonLarge)
+                            .background(colors.surfaceMuted)
+                            .border(sizes.borderThin, colors.outline, shapes.buttonLarge)
+                            .clickable(enabled = onEditRecipe != null) {
+                                onEditRecipe?.invoke(recipe)
+                            },
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = null,
+                            tint = colors.ink,
+                            modifier = Modifier.size(sizes.iconSm),
+                        )
+                        Spacer(modifier = Modifier.width(spacing.xs))
+                        Text(
+                            text = stringResource(R.string.action_edit_recipe),
+                            style = typography.button,
+                            color = colors.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
 
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(sizes.primaryActionHeight)
-                        .clip(shapes.buttonLarge)
-                        .background(colors.accent)
-                        .clickable { onStartCookMode(scaledRecipe) },
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        tint = colors.onAccent,
-                        modifier = Modifier.size(sizes.iconMd),
-                    )
-                    Spacer(modifier = Modifier.width(spacing.xxs))
-                    Text(
-                        text = stringResource(R.string.action_cook),
-                        style = typography.button,
-                        color = colors.onAccent,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(sizes.primaryActionHeight)
+                            .clip(shapes.buttonLarge)
+                            .background(colors.accent)
+                            .clickable { onStartCookMode(scaledRecipe) },
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            tint = colors.onAccent,
+                            modifier = Modifier.size(sizes.iconMd),
+                        )
+                        Spacer(modifier = Modifier.width(spacing.xxs))
+                        Text(
+                            text = stringResource(R.string.action_cook),
+                            style = typography.button,
+                            color = colors.onAccent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }

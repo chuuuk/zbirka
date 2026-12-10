@@ -53,13 +53,12 @@ import ua.zbirka.app.domain.model.MeasurementUnit
 import ua.zbirka.app.domain.policy.UnitTokenNormalizer
 import ua.zbirka.app.domain.model.ShoppingItem
 import ua.zbirka.app.domain.policy.MenuSchedulePolicy
-import ua.zbirka.app.ui.components.SwipeToDeleteRow
 import ua.zbirka.app.ui.components.ZbirkaScreenSurface
 import ua.zbirka.app.ui.theme.ZbirkaTheme
 
 /**
  * Full-screen opaque Shopping List supporting both Menu and Recipe/General shopping scopes:
- * add items, toggle bought/checked, swipe or tap to delete, clear checked / clear all, and Copy/Share.
+ * add items, toggle bought/checked, tap cross to delete, clear checked / clear all, and Copy/Share.
  */
 @Composable
 fun ShoppingListScreen(
@@ -285,57 +284,56 @@ fun ShoppingListScreen(
 
                     items(toBuyItems, key = { it.id }) { item ->
                         val qtyText = formatShoppingItemQuantity(item, unitLabels)
-                        SwipeToDeleteRow(onDelete = { onDeleteItem(item.id) }) {
-                            Row(
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(shapes.card)
+                                .background(colors.surface)
+                                .border(sizes.borderThin, colors.cardBorder, shapes.card)
+                                .clickable { onToggleItemChecked(item.id, !item.isChecked) }
+                                .padding(horizontal = spacing.md, vertical = spacing.sm),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(shapes.card)
+                                    .size(sizes.checkboxSize)
+                                    .clip(CircleShape)
                                     .background(colors.surface)
-                                    .clickable { onToggleItemChecked(item.id, !item.isChecked) }
-                                    .padding(horizontal = spacing.md, vertical = spacing.sm),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(sizes.checkboxSize)
-                                        .clip(CircleShape)
-                                        .background(colors.surface)
-                                        .border(sizes.borderThin, colors.outlineStrong, CircleShape),
-                                    contentAlignment = Alignment.Center,
-                                ) {}
+                                    .border(sizes.borderThin, colors.outlineStrong, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {}
 
+                            Spacer(modifier = Modifier.width(spacing.sm))
+
+                            Text(
+                                text = item.name,
+                                style = typography.body,
+                                color = colors.ink,
+                                modifier = Modifier.weight(1f),
+                            )
+
+                            if (qtyText.isNotBlank()) {
                                 Spacer(modifier = Modifier.width(spacing.sm))
-
                                 Text(
-                                    text = item.name,
-                                    style = typography.body,
+                                    text = qtyText,
+                                    style = typography.cardTitle,
                                     color = colors.ink,
-                                    modifier = Modifier.weight(1f),
                                 )
+                            }
 
-                                if (qtyText.isNotBlank()) {
-                                    Spacer(modifier = Modifier.width(spacing.sm))
-                                    Text(
-                                        text = qtyText,
-                                        style = typography.cardTitle,
-                                        color = colors.ink,
-                                    )
-                                }
-
-                                Box(
-                                    modifier = Modifier
-                                        .size(sizes.minTouchTarget)
-                                        .clip(CircleShape)
-                                        .clickable { onDeleteItem(item.id) },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = stringResource(R.string.cd_remove_item),
-                                        tint = colors.inkMuted,
-                                        modifier = Modifier.size(sizes.iconSm),
-                                    )
-                                }
+                            Box(
+                                modifier = Modifier
+                                    .size(sizes.minTouchTarget)
+                                    .clip(CircleShape)
+                                    .clickable { onDeleteItem(item.id) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.cd_remove_item),
+                                    tint = colors.inkMuted,
+                                    modifier = Modifier.size(sizes.iconSm),
+                                )
                             }
                         }
                     }
@@ -352,63 +350,62 @@ fun ShoppingListScreen(
 
                         items(atHomeItems, key = { it.id }) { item ->
                             val qtyText = formatShoppingItemQuantity(item, unitLabels)
-                            SwipeToDeleteRow(onDelete = { onDeleteItem(item.id) }) {
-                                Row(
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(shapes.card)
+                                    .background(colors.surfaceMuted)
+                                    .border(sizes.borderThin, colors.cardBorder, shapes.card)
+                                    .clickable { onToggleItemChecked(item.id, !item.isChecked) }
+                                    .padding(horizontal = spacing.md, vertical = spacing.sm),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(shapes.card)
-                                        .background(colors.surfaceMuted)
-                                        .clickable { onToggleItemChecked(item.id, !item.isChecked) }
-                                        .padding(horizontal = spacing.md, vertical = spacing.sm),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                        .size(sizes.checkboxSize)
+                                        .clip(CircleShape)
+                                        .background(colors.accent),
+                                    contentAlignment = Alignment.Center,
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(sizes.checkboxSize)
-                                            .clip(CircleShape)
-                                            .background(colors.accent),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            tint = colors.onAccent,
-                                            modifier = Modifier.size(sizes.iconSm),
-                                        )
-                                    }
-
-                                    Spacer(modifier = Modifier.width(spacing.sm))
-
-                                    Text(
-                                        text = item.name,
-                                        style = typography.body.copy(textDecoration = TextDecoration.LineThrough),
-                                        color = colors.inkMuted,
-                                        modifier = Modifier.weight(1f),
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        tint = colors.onAccent,
+                                        modifier = Modifier.size(sizes.iconSm),
                                     )
+                                }
 
-                                    if (qtyText.isNotBlank()) {
-                                        Spacer(modifier = Modifier.width(spacing.sm))
-                                        Text(
-                                            text = qtyText,
-                                            style = typography.cardTitle,
-                                            color = colors.inkMuted,
-                                        )
-                                    }
+                                Spacer(modifier = Modifier.width(spacing.sm))
 
-                                    Box(
-                                        modifier = Modifier
-                                            .size(sizes.minTouchTarget)
-                                            .clip(CircleShape)
-                                            .clickable { onDeleteItem(item.id) },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = stringResource(R.string.cd_remove_item),
-                                            tint = colors.inkMuted,
-                                            modifier = Modifier.size(sizes.iconSm),
-                                        )
-                                    }
+                                Text(
+                                    text = item.name,
+                                    style = typography.body.copy(textDecoration = TextDecoration.LineThrough),
+                                    color = colors.inkMuted,
+                                    modifier = Modifier.weight(1f),
+                                )
+
+                                if (qtyText.isNotBlank()) {
+                                    Spacer(modifier = Modifier.width(spacing.sm))
+                                    Text(
+                                        text = qtyText,
+                                        style = typography.cardTitle,
+                                        color = colors.inkMuted,
+                                    )
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .size(sizes.minTouchTarget)
+                                        .clip(CircleShape)
+                                        .clickable { onDeleteItem(item.id) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = stringResource(R.string.cd_remove_item),
+                                        tint = colors.inkMuted,
+                                        modifier = Modifier.size(sizes.iconSm),
+                                    )
                                 }
                             }
                         }
