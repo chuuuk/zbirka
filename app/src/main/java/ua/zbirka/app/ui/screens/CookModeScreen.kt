@@ -20,6 +20,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -62,6 +64,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -87,6 +90,7 @@ import ua.zbirka.app.domain.model.IngredientExplanation
 import ua.zbirka.app.domain.model.Recipe
 import ua.zbirka.app.domain.model.Step
 import ua.zbirka.app.domain.policy.ActiveCookingTimerPolicy
+import ua.zbirka.app.domain.policy.CookStepChipPolicy
 import ua.zbirka.app.domain.policy.PortionScaler
 import ua.zbirka.app.domain.policy.UncommonIngredientPolicy
 import ua.zbirka.app.ui.components.HighlightedStepInstructionText
@@ -104,6 +108,7 @@ import ua.zbirka.app.ui.theme.ZbirkaTheme
  * Full-screen distraction-free Cook Mode with keep-screen-on, swipe/button navigation,
  * quick ingredient checklist sheet, and parallel foreground-backed cooking timers.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CookModeScreen(
     recipe: Recipe,
@@ -115,6 +120,7 @@ fun CookModeScreen(
     onDismissTimer: (timerId: String) -> Unit,
     onAskCookingAi: (suspend (question: String, recipeContext: String, history: List<CookingChatTurn>) -> Result<String>)? = null,
     onResolveIngredientTooltip: (suspend (ingredientName: String, recipeTitle: String) -> Result<IngredientExplanation>)? = null,
+    isUkrainian: Boolean = true,
 ) {
     val context = LocalContext.current
     DisposableEffect(context) {
@@ -180,14 +186,11 @@ fun CookModeScreen(
         }
     }
 
-    val cookAiPrompts = listOf(
-        stringResource(R.string.cook_ai_prompt_1),
-        stringResource(R.string.cook_ai_prompt_2),
-        stringResource(R.string.cook_ai_prompt_3),
-        stringResource(R.string.cook_ai_prompt_4),
-        stringResource(R.string.cook_ai_prompt_5),
-        stringResource(R.string.cook_ai_prompt_6),
-    )
+    // Reset contextual chip page whenever the user advances or goes back across steps
+    LaunchedEffect(pagerState.currentPage) {
+        aiPromptPage = 0
+    }
+
     val cookThinkingWords = listOf(
         stringResource(R.string.ai_chat_thinking_1),
         stringResource(R.string.ai_chat_thinking_2),
@@ -320,8 +323,8 @@ fun CookModeScreen(
                                 modifier = Modifier
                                     .height(sizes.iconControl)
                                     .clip(shapes.iconControl)
-                                    .background(colors.bannerBackground)
-                                    .border(sizes.borderThin, colors.cardBorder, shapes.iconControl)
+                                    .background(colors.mascotButtonBackground)
+                                    .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.iconControl)
                                     .clickable { showAiAssistantPanel = true }
                                     .padding(horizontal = spacing.sm),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -688,8 +691,19 @@ fun CookModeScreen(
                     exit = shrinkVertically(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)) +
                         fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)),
                 ) {
-                    val visibleCookPrompts = remember(cookAiPrompts, aiPromptPage) {
-                        CookingPromptRotator.slicePrompts(cookAiPrompts, aiPromptPage, batchSize = 3)
+                    val activeStepIdx = pagerState.currentPage.coerceIn(0, steps.lastIndex)
+                    val activeStep = steps[activeStepIdx]
+                    val activeStepPool = remember(activeStepIdx, activeStep, steps.size, scaledRecipe.allIngredients, isUkrainian) {
+                        CookStepChipPolicy.buildStepPrompts(
+                            step = activeStep,
+                            stepIndex = activeStepIdx,
+                            totalSteps = steps.size,
+                            ingredients = scaledRecipe.allIngredients,
+                            isUkrainian = isUkrainian,
+                        )
+                    }
+                    val visibleCookPrompts = remember(activeStepPool, aiPromptPage) {
+                        CookStepChipPolicy.sliceForPage(activeStepPool, aiPromptPage, batchSize = 3)
                     }
                     Column(
                         modifier = Modifier
@@ -812,46 +826,20 @@ fun CookModeScreen(
                             }
                         }
 
-                        // Contextual quick-question chips + "More questions" refresh
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
+                        // Contextual step-aware quick-question chips wrapped cleanly without edge clipping
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                            verticalAlignment = Alignment.CenterVertically,
+                            verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                            maxLines = 3,
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .heightIn(min = sizes.stepBadge)
-                                    .clip(shapes.chip)
-                                    .background(colors.surfaceMuted)
-                                    .clickable { aiPromptPage += 1 }
-                                    .padding(horizontal = spacing.sm, vertical = spacing.xxs),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Refresh,
-                                    contentDescription = null,
-                                    tint = colors.ink,
-                                    modifier = Modifier.size(sizes.iconSm),
-                                )
-                                Spacer(modifier = Modifier.width(spacing.xxs))
-                                Text(
-                                    text = stringResource(R.string.cook_ai_more_questions),
-                                    style = typography.caption,
-                                    color = colors.ink,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                            }
-
                             visibleCookPrompts.forEach { prompt ->
                                 Box(
                                     modifier = Modifier
                                         .heightIn(min = sizes.stepBadge)
                                         .clip(shapes.chip)
                                         .background(colors.background)
-                                        .border(sizes.borderThin, colors.outline, shapes.chip)
+                                        .border(sizes.borderThin, colors.blockBorder, shapes.chip)
                                         .clickable(enabled = !isAiThinking) { sendCookAiQuestion(prompt) }
                                         .padding(horizontal = spacing.sm, vertical = spacing.xxs),
                                     contentAlignment = Alignment.Center,
@@ -861,9 +849,35 @@ fun CookModeScreen(
                                         style = typography.caption,
                                         color = colors.ink,
                                         maxLines = 1,
-                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .heightIn(min = sizes.stepBadge)
+                                    .clip(shapes.chip)
+                                    .background(colors.mascotButtonBackground)
+                                    .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
+                                    .clickable { aiPromptPage += 1 }
+                                    .padding(horizontal = spacing.sm, vertical = spacing.xxs),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = null,
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(sizes.iconSm),
+                                )
+                                Spacer(modifier = Modifier.width(spacing.xxs))
+                                Text(
+                                    text = stringResource(R.string.cook_ai_more_questions),
+                                    style = typography.caption,
+                                    color = colors.accent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
 

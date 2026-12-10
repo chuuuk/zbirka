@@ -39,7 +39,7 @@ enum class ZbirkaAccent(
         onInverseColor = Color(0xFFD4C9F3),
     ),
     Mint(
-        color = Color(0xFF277A4E),
+        color = Color(0xFF2F8055),
         onColor = Color(0xFFFFFFFF),
         onInverseColor = Color(0xFF9FE3BC),
     ),
@@ -69,9 +69,17 @@ data class ZbirkaColors(
     val surfaceElevated: Color,
     val surfaceInverse: Color,
     val cardBorder: Color,
+    val blockBorder: Color,
     val bannerBackground: Color,
     val bannerText: Color,
     val bannerSubtext: Color,
+    val mascotButtonBackground: Color,
+    val mascotBadgeBackground: Color,
+    val mascotBadgeBorder: Color,
+    val snackbarSurface: Color,
+    val snackbarBorder: Color,
+    val snackbarText: Color,
+    val inactiveSelectorSurface: Color,
     val sparkleIcon: Color,
     val darkCardSurface: Color,
     val darkCardTitle: Color,
@@ -116,7 +124,7 @@ object ZbirkaPalette {
     val ScrimLight = Color(0x881A1D18)
     val ScrimDark = Color(0xB3000000)
 
-    // 1. Light theme
+    // 1. Light theme (Pure Blue Palette — zero lavender tints)
     val LightBackground = Color(0xFFF5F4EF)
     val LightSurface = Color(0xFFFFFFFF)
     val LightSurfaceMuted = Color(0xFFE9E8E2)
@@ -124,10 +132,17 @@ object ZbirkaPalette {
     val LightInkMuted = Color(0xFF666A61)
     val LightAccent = Color(0xFF3358FF)
     val LightOnAccent = Color(0xFFFFFFFF)
-    val LightBannerBg = Color(0xFFDAD5F3)
+    val LightBannerBg = Color(0xFFE4E9FF)
     val LightBannerText = Color(0xFF1A1D18)
-    val LightSparkle = Color(0xFF2440D6)
-    val LightTile1 = Color(0xFFCFC8EE)
+    val LightMascotButtonBg = Color(0xFFDCE3FF)
+    val LightMascotBadgeBg = Color(0xFFDCE3FF)
+    val LightMascotBadgeBorder = Color(0x473358FF)
+    val LightCardBorder = Color(0xFFE5E3DA)
+    val LightBlockBorder = Color(0xFFE0DED5)
+    val LightSnackbarSurface = Color(0xFFFFFFFF)
+    val LightSnackbarBorder = Color(0xFFD8D6CD)
+    val LightSparkle = Color(0xFF3358FF)
+    val LightTile1 = Color(0xFFDCE3FF)
     val LightTile2 = Color(0xFFF3DFA0)
     val LightOutline = Color(0xFFDCDAD2)
     val LightWarningContainer = Color(0xFFFDF2C4)
@@ -142,64 +157,91 @@ object ZbirkaPalette {
     val LavenderOnAccent = Color(0xFFFFFFFF)
     val LavenderBannerBg = Color(0xFFDAD0F6)
     val LavenderBannerText = Color(0xFF231D3A)
+    val LavenderMascotButtonBg = Color(0xFFE1D9F7)
+    val LavenderMascotBadgeBorder = Color(0x476A4FCB)
+    val LavenderCardBorder = Color(0xFFDCD4EE)
+    val LavenderBlockBorder = Color(0xFFD5CCE9)
     val LavenderInverseSurface = Color(0xFF473A75)
     val LavenderInverseText = Color(0xFFFFFFFF)
     val LavenderTile1 = Color(0xFFD4C9F3)
     val LavenderTile2 = Color(0xFFF0D9E6)
 
-    // 3. Mint theme
+    // 3. Mint theme (Soft, light, harmonious sage-mint palette)
     val MintBackground = Color(0xFFEAF2EC)
     val MintSurface = Color(0xFFF8FCF9)
-    val MintSurfaceMuted = Color(0xFFD8E7DD)
+    val MintSurfaceMuted = Color(0xFFDCECE1)
     val MintInk = Color(0xFF16251C)
-    val MintInkMuted = Color(0xFF586C5F)
-    val MintAccent = Color(0xFF277A4E)
+    val MintInkMuted = Color(0xFF53695B)
+    val MintAccent = Color(0xFF2F8055)
     val MintOnAccent = Color(0xFFFFFFFF)
-    val MintBannerBg = Color(0xFF1F3B2C)
-    val MintBannerText = Color(0xFFFFFFFF)
+    val MintBannerBg = Color(0xFFD4ECDC)
+    val MintBannerText = Color(0xFF16251C)
+    val MintMascotButtonBg = Color(0xFFCDE7D5)
+    val MintMascotBadgeBorder = Color(0x472F8055)
+    val MintCardBorder = Color(0xFFCFE0D4)
+    val MintBlockBorder = Color(0xFFC6DACB)
+    val MintInverseSurface = Color(0xFF28533B)
     val MintTile1 = Color(0xFFBFE0CB)
     val MintTile2 = Color(0xFFE8E2B5)
 
-    // 4. Burgundy theme
+    // 4. Burgundy theme (Soft, light, harmonious rose-burgundy palette)
     val BurgundyBackground = Color(0xFFF7EFF1)
     val BurgundySurface = Color(0xFFFFFAFB)
-    val BurgundySurfaceMuted = Color(0xFFECDCE0)
+    val BurgundySurfaceMuted = Color(0xFFF0E1E5)
     val BurgundyInk = Color(0xFF2B161D)
     val BurgundyInkMuted = Color(0xFF6F535C)
-    val BurgundyAccent = Color(0xFF8E2442)
+    val BurgundyAccent = Color(0xFFA83B59)
     val BurgundyOnAccent = Color(0xFFFFFFFF)
-    val BurgundyBannerBg = Color(0xFF381622)
-    val BurgundyBannerText = Color(0xFFFFFFFF)
+    val BurgundyBannerBg = Color(0xFFF2D8DF)
+    val BurgundyBannerText = Color(0xFF2B161D)
+    val BurgundyMascotButtonBg = Color(0xFFEECFD8)
+    val BurgundyMascotBadgeBorder = Color(0x47A83B59)
+    val BurgundyCardBorder = Color(0xFFE6D4D9)
+    val BurgundyBlockBorder = Color(0xFFDFC8CE)
+    val BurgundyInverseSurface = Color(0xFF5D2637)
     val BurgundyTile1 = Color(0xFFEBC5CF)
     val BurgundyTile2 = Color(0xFFE7D3C5)
-    val BurgundySnackbarAction = Color(0xFFF2B8C6)
+    val BurgundySnackbarAction = Color(0xFFA83B59)
 
-    // 5. Dark theme
+    // 5. Dark theme (Balanced neutral slate without bright/lavender inactive pills)
     val DarkBackground = Color(0xFF16181D)
     val DarkSurface = Color(0xFF21242B)
-    val DarkSurfaceMuted = Color(0xFF2C3039)
+    val DarkSurfaceMuted = Color(0xFF2A2E37)
+    val DarkInactiveSelector = Color(0xFF252831)
+    val DarkCardBorder = Color(0xFF2E323D)
+    val DarkBlockBorder = Color(0xFF323743)
+    val DarkMascotButtonBg = Color(0xFF272C3A)
+    val DarkMascotBadgeBorder = Color(0x597C93FF)
+    val DarkSnackbarSurface = Color(0xFF282C36)
+    val DarkSnackbarBorder = Color(0xFF3A3F4D)
     val DarkInk = Color(0xFFECEEF2)
     val DarkInkMuted = Color(0xFFA0A5B0)
     val DarkAccent = Color(0xFF7C93FF)
     val DarkOnAccent = Color(0xFF0E1330)
-    val DarkBannerBg = Color(0xFF0D0F12)
+    val DarkBannerBg = Color(0xFF1C2029)
     val DarkBannerText = Color(0xFFECEEF2)
-    val DarkTile1 = Color(0xFF3A3F66)
+    val DarkTile1 = Color(0xFF313754)
     val DarkTile2 = Color(0xFF5A4E2E)
     val DarkWarningContainer = Color(0xFF3E3618)
 
-    // 6. OLED theme
+    // 6. OLED theme (Pure black with restrained dark borders & non-glowing inactive pills)
     val OledBackground = Color(0xFF000000)
     val OledSurface = Color(0xFF0C0C0E)
-    val OledSurfaceMuted = Color(0xFF1A1B1F)
+    val OledSurfaceMuted = Color(0xFF16171B)
+    val OledInactiveSelector = Color(0xFF121317)
     val OledBorder = Color(0xFF1E1F24)
+    val OledBlockBorder = Color(0xFF22242B)
+    val OledMascotButtonBg = Color(0xFF141722)
+    val OledMascotBadgeBorder = Color(0x598A9CFF)
+    val OledSnackbarSurface = Color(0xFF15161B)
+    val OledSnackbarBorder = Color(0xFF262832)
     val OledInk = Color(0xFFF2F2F4)
     val OledInkMuted = Color(0xFF92949D)
     val OledAccent = Color(0xFF8A9CFF)
     val OledOnAccent = Color(0xFF000000)
-    val OledBannerBg = Color(0xFF17181C)
+    val OledBannerBg = Color(0xFF14161D)
     val OledBannerText = Color(0xFFF2F2F4)
-    val OledTile1 = Color(0xFF25284A)
+    val OledTile1 = Color(0xFF22253F)
     val OledTile2 = Color(0xFF3D3522)
 
     val LightCardTints = ZbirkaCardTints(
@@ -289,10 +331,18 @@ fun zbirkaThemeColors(
             surfaceMuted = ZbirkaPalette.LavenderSurfaceMuted,
             surfaceElevated = ZbirkaPalette.LavenderSurface,
             surfaceInverse = ZbirkaPalette.LavenderInverseSurface,
-            cardBorder = Color.Transparent,
+            cardBorder = ZbirkaPalette.LavenderCardBorder,
+            blockBorder = ZbirkaPalette.LavenderBlockBorder,
             bannerBackground = ZbirkaPalette.LavenderBannerBg,
             bannerText = ZbirkaPalette.LavenderBannerText,
             bannerSubtext = ZbirkaPalette.LavenderInkMuted,
+            mascotButtonBackground = ZbirkaPalette.LavenderMascotButtonBg,
+            mascotBadgeBackground = ZbirkaPalette.LavenderMascotButtonBg,
+            mascotBadgeBorder = ZbirkaPalette.LavenderMascotBadgeBorder,
+            snackbarSurface = ZbirkaPalette.LavenderSurface,
+            snackbarBorder = ZbirkaPalette.LavenderBlockBorder,
+            snackbarText = ZbirkaPalette.LavenderInk,
+            inactiveSelectorSurface = ZbirkaPalette.LavenderSurfaceMuted,
             sparkleIcon = ZbirkaPalette.LavenderAccent,
             darkCardSurface = ZbirkaPalette.LavenderBannerBg,
             darkCardTitle = ZbirkaPalette.LavenderBannerText,
@@ -311,7 +361,7 @@ fun zbirkaThemeColors(
             onWarning = ZbirkaPalette.NeutralDarkCard,
             accent = accentOverride?.color ?: ZbirkaPalette.LavenderAccent,
             onAccent = accentOverride?.onColor ?: ZbirkaPalette.LavenderOnAccent,
-            snackbarAction = accentOverride?.onInverseColor ?: ZbirkaPalette.LavenderTile1,
+            snackbarAction = accentOverride?.color ?: ZbirkaPalette.LavenderAccent,
             accentOption = accentOverride ?: ZbirkaAccent.Lavender,
             scrim = ZbirkaPalette.ScrimLight,
             favorite = ZbirkaPalette.FavoriteCoral,
@@ -323,19 +373,27 @@ fun zbirkaThemeColors(
             surface = ZbirkaPalette.MintSurface,
             surfaceMuted = ZbirkaPalette.MintSurfaceMuted,
             surfaceElevated = ZbirkaPalette.MintSurface,
-            surfaceInverse = ZbirkaPalette.MintBannerBg,
-            cardBorder = Color.Transparent,
+            surfaceInverse = ZbirkaPalette.MintInverseSurface,
+            cardBorder = ZbirkaPalette.MintCardBorder,
+            blockBorder = ZbirkaPalette.MintBlockBorder,
             bannerBackground = ZbirkaPalette.MintBannerBg,
             bannerText = ZbirkaPalette.MintBannerText,
-            bannerSubtext = ZbirkaPalette.MintBannerText.copy(alpha = 0.72f),
+            bannerSubtext = ZbirkaPalette.MintInkMuted,
+            mascotButtonBackground = ZbirkaPalette.MintMascotButtonBg,
+            mascotBadgeBackground = ZbirkaPalette.MintMascotButtonBg,
+            mascotBadgeBorder = ZbirkaPalette.MintMascotBadgeBorder,
+            snackbarSurface = ZbirkaPalette.MintSurface,
+            snackbarBorder = ZbirkaPalette.MintBlockBorder,
+            snackbarText = ZbirkaPalette.MintInk,
+            inactiveSelectorSurface = ZbirkaPalette.MintSurfaceMuted,
             sparkleIcon = ZbirkaPalette.MintAccent,
             darkCardSurface = ZbirkaPalette.MintBannerBg,
             darkCardTitle = ZbirkaPalette.MintBannerText,
-            darkCardSecondary = ZbirkaPalette.DarkCardSecondary,
-            darkCardSoftLabel = ZbirkaPalette.MintBannerText.copy(alpha = 0.72f),
+            darkCardSecondary = ZbirkaPalette.MintInkMuted,
+            darkCardSoftLabel = ZbirkaPalette.MintInkMuted,
             ink = ZbirkaPalette.MintInk,
             inkMuted = ZbirkaPalette.MintInkMuted,
-            inkOnInverse = ZbirkaPalette.MintBannerText,
+            inkOnInverse = ZbirkaPalette.MintOnAccent,
             outline = ZbirkaPalette.MintInkMuted.copy(alpha = 0.35f),
             outlineStrong = ZbirkaPalette.MintInkMuted,
             lime = ZbirkaPalette.BrandLime,
@@ -346,7 +404,7 @@ fun zbirkaThemeColors(
             onWarning = ZbirkaPalette.NeutralDarkCard,
             accent = accentOverride?.color ?: ZbirkaPalette.MintAccent,
             onAccent = accentOverride?.onColor ?: ZbirkaPalette.MintOnAccent,
-            snackbarAction = accentOverride?.onInverseColor ?: ZbirkaAccent.Mint.onInverseColor,
+            snackbarAction = accentOverride?.color ?: ZbirkaPalette.MintAccent,
             accentOption = accentOverride ?: ZbirkaAccent.Mint,
             scrim = ZbirkaPalette.ScrimLight,
             favorite = ZbirkaPalette.FavoriteCoral,
@@ -358,19 +416,27 @@ fun zbirkaThemeColors(
             surface = ZbirkaPalette.BurgundySurface,
             surfaceMuted = ZbirkaPalette.BurgundySurfaceMuted,
             surfaceElevated = ZbirkaPalette.BurgundySurface,
-            surfaceInverse = ZbirkaPalette.BurgundyBannerBg,
-            cardBorder = Color.Transparent,
+            surfaceInverse = ZbirkaPalette.BurgundyInverseSurface,
+            cardBorder = ZbirkaPalette.BurgundyCardBorder,
+            blockBorder = ZbirkaPalette.BurgundyBlockBorder,
             bannerBackground = ZbirkaPalette.BurgundyBannerBg,
             bannerText = ZbirkaPalette.BurgundyBannerText,
-            bannerSubtext = ZbirkaPalette.BurgundyBannerText.copy(alpha = 0.72f),
+            bannerSubtext = ZbirkaPalette.BurgundyInkMuted,
+            mascotButtonBackground = ZbirkaPalette.BurgundyMascotButtonBg,
+            mascotBadgeBackground = ZbirkaPalette.BurgundyMascotButtonBg,
+            mascotBadgeBorder = ZbirkaPalette.BurgundyMascotBadgeBorder,
+            snackbarSurface = ZbirkaPalette.BurgundySurface,
+            snackbarBorder = ZbirkaPalette.BurgundyBlockBorder,
+            snackbarText = ZbirkaPalette.BurgundyInk,
+            inactiveSelectorSurface = ZbirkaPalette.BurgundySurfaceMuted,
             sparkleIcon = ZbirkaPalette.BurgundyAccent,
             darkCardSurface = ZbirkaPalette.BurgundyBannerBg,
             darkCardTitle = ZbirkaPalette.BurgundyBannerText,
-            darkCardSecondary = ZbirkaPalette.DarkCardSecondary,
-            darkCardSoftLabel = ZbirkaPalette.BurgundyBannerText.copy(alpha = 0.72f),
+            darkCardSecondary = ZbirkaPalette.BurgundyInkMuted,
+            darkCardSoftLabel = ZbirkaPalette.BurgundyInkMuted,
             ink = ZbirkaPalette.BurgundyInk,
             inkMuted = ZbirkaPalette.BurgundyInkMuted,
-            inkOnInverse = ZbirkaPalette.BurgundyBannerText,
+            inkOnInverse = ZbirkaPalette.BurgundyOnAccent,
             outline = ZbirkaPalette.BurgundyInkMuted.copy(alpha = 0.35f),
             outlineStrong = ZbirkaPalette.BurgundyInkMuted,
             lime = ZbirkaPalette.BrandLime,
@@ -381,7 +447,7 @@ fun zbirkaThemeColors(
             onWarning = ZbirkaPalette.NeutralDarkCard,
             accent = accentOverride?.color ?: ZbirkaPalette.BurgundyAccent,
             onAccent = accentOverride?.onColor ?: ZbirkaPalette.BurgundyOnAccent,
-            snackbarAction = accentOverride?.onInverseColor ?: ZbirkaPalette.BurgundySnackbarAction,
+            snackbarAction = accentOverride?.color ?: ZbirkaPalette.BurgundySnackbarAction,
             accentOption = accentOverride ?: ZbirkaAccent.Persimmon,
             scrim = ZbirkaPalette.ScrimLight,
             favorite = ZbirkaPalette.FavoriteCoral,
@@ -396,9 +462,17 @@ fun zbirkaThemeColors(
             surfaceElevated = ZbirkaPalette.OledSurface,
             surfaceInverse = ZbirkaPalette.OledBannerBg,
             cardBorder = ZbirkaPalette.OledBorder,
+            blockBorder = ZbirkaPalette.OledBlockBorder,
             bannerBackground = ZbirkaPalette.OledBannerBg,
             bannerText = ZbirkaPalette.OledBannerText,
             bannerSubtext = ZbirkaPalette.OledBannerText.copy(alpha = 0.72f),
+            mascotButtonBackground = ZbirkaPalette.OledMascotButtonBg,
+            mascotBadgeBackground = ZbirkaPalette.OledMascotButtonBg,
+            mascotBadgeBorder = ZbirkaPalette.OledMascotBadgeBorder,
+            snackbarSurface = ZbirkaPalette.OledSnackbarSurface,
+            snackbarBorder = ZbirkaPalette.OledSnackbarBorder,
+            snackbarText = ZbirkaPalette.OledInk,
+            inactiveSelectorSurface = ZbirkaPalette.OledInactiveSelector,
             sparkleIcon = ZbirkaPalette.OledAccent,
             darkCardSurface = ZbirkaPalette.OledBannerBg,
             darkCardTitle = ZbirkaPalette.OledBannerText,
@@ -417,7 +491,7 @@ fun zbirkaThemeColors(
             onWarning = ZbirkaPalette.NeutralDarkCard,
             accent = accentOverride?.color ?: ZbirkaPalette.OledAccent,
             onAccent = accentOverride?.onColor ?: ZbirkaPalette.OledOnAccent,
-            snackbarAction = accentOverride?.onInverseColor ?: ZbirkaPalette.OledAccent,
+            snackbarAction = accentOverride?.color ?: ZbirkaPalette.OledAccent,
             accentOption = accentOverride ?: ZbirkaAccent.Blue,
             scrim = ZbirkaPalette.ScrimDark,
             favorite = ZbirkaPalette.FavoriteCoral,
@@ -434,10 +508,18 @@ fun zbirkaLightColors(accent: ZbirkaAccent? = null): ZbirkaColors = ZbirkaColors
     surfaceMuted = ZbirkaPalette.LightSurfaceMuted,
     surfaceElevated = ZbirkaPalette.LightSurface,
     surfaceInverse = ZbirkaPalette.NeutralDarkCard,
-    cardBorder = Color.Transparent,
+    cardBorder = ZbirkaPalette.LightCardBorder,
+    blockBorder = ZbirkaPalette.LightBlockBorder,
     bannerBackground = ZbirkaPalette.LightBannerBg,
     bannerText = ZbirkaPalette.LightBannerText,
     bannerSubtext = ZbirkaPalette.LightInkMuted,
+    mascotButtonBackground = ZbirkaPalette.LightMascotButtonBg,
+    mascotBadgeBackground = ZbirkaPalette.LightMascotBadgeBg,
+    mascotBadgeBorder = ZbirkaPalette.LightMascotBadgeBorder,
+    snackbarSurface = ZbirkaPalette.LightSnackbarSurface,
+    snackbarBorder = ZbirkaPalette.LightSnackbarBorder,
+    snackbarText = ZbirkaPalette.LightInk,
+    inactiveSelectorSurface = ZbirkaPalette.LightSurfaceMuted,
     sparkleIcon = ZbirkaPalette.LightSparkle,
     darkCardSurface = ZbirkaPalette.NeutralDarkCard,
     darkCardTitle = ZbirkaPalette.DarkCardTitle,
@@ -456,7 +538,7 @@ fun zbirkaLightColors(accent: ZbirkaAccent? = null): ZbirkaColors = ZbirkaColors
     onWarning = ZbirkaPalette.NeutralDarkCard,
     accent = accent?.color ?: ZbirkaPalette.LightAccent,
     onAccent = accent?.onColor ?: ZbirkaPalette.LightOnAccent,
-    snackbarAction = accent?.onInverseColor ?: ZbirkaAccent.Blue.onInverseColor,
+    snackbarAction = accent?.color ?: ZbirkaPalette.LightAccent,
     accentOption = accent ?: ZbirkaAccent.Blue,
     scrim = ZbirkaPalette.ScrimLight,
     favorite = ZbirkaPalette.FavoriteCoral,
@@ -470,10 +552,18 @@ fun zbirkaDarkColors(accent: ZbirkaAccent? = null): ZbirkaColors = ZbirkaColors(
     surfaceMuted = ZbirkaPalette.DarkSurfaceMuted,
     surfaceElevated = ZbirkaPalette.DarkSurface,
     surfaceInverse = ZbirkaPalette.DarkBannerBg,
-    cardBorder = Color.Transparent,
+    cardBorder = ZbirkaPalette.DarkCardBorder,
+    blockBorder = ZbirkaPalette.DarkBlockBorder,
     bannerBackground = ZbirkaPalette.DarkBannerBg,
     bannerText = ZbirkaPalette.DarkBannerText,
     bannerSubtext = ZbirkaPalette.DarkInkMuted,
+    mascotButtonBackground = ZbirkaPalette.DarkMascotButtonBg,
+    mascotBadgeBackground = ZbirkaPalette.DarkMascotButtonBg,
+    mascotBadgeBorder = ZbirkaPalette.DarkMascotBadgeBorder,
+    snackbarSurface = ZbirkaPalette.DarkSnackbarSurface,
+    snackbarBorder = ZbirkaPalette.DarkSnackbarBorder,
+    snackbarText = ZbirkaPalette.DarkInk,
+    inactiveSelectorSurface = ZbirkaPalette.DarkInactiveSelector,
     sparkleIcon = ZbirkaPalette.DarkAccent,
     darkCardSurface = ZbirkaPalette.DarkBannerBg,
     darkCardTitle = ZbirkaPalette.DarkBannerText,
@@ -482,7 +572,7 @@ fun zbirkaDarkColors(accent: ZbirkaAccent? = null): ZbirkaColors = ZbirkaColors(
     ink = ZbirkaPalette.DarkInk,
     inkMuted = ZbirkaPalette.DarkInkMuted,
     inkOnInverse = ZbirkaPalette.DarkBannerText,
-    outline = ZbirkaPalette.DarkSurfaceMuted,
+    outline = ZbirkaPalette.DarkBlockBorder,
     outlineStrong = ZbirkaPalette.DarkInkMuted,
     lime = ZbirkaPalette.BrandLime,
     onLime = ZbirkaPalette.NeutralDarkCard,
@@ -492,7 +582,7 @@ fun zbirkaDarkColors(accent: ZbirkaAccent? = null): ZbirkaColors = ZbirkaColors(
     onWarning = ZbirkaPalette.NeutralDarkCard,
     accent = accent?.color ?: ZbirkaPalette.DarkAccent,
     onAccent = accent?.onColor ?: ZbirkaPalette.DarkOnAccent,
-    snackbarAction = accent?.onInverseColor ?: ZbirkaPalette.DarkAccent,
+    snackbarAction = accent?.color ?: ZbirkaPalette.DarkAccent,
     accentOption = accent ?: ZbirkaAccent.Blue,
     scrim = ZbirkaPalette.ScrimDark,
     favorite = ZbirkaPalette.FavoriteCoral,

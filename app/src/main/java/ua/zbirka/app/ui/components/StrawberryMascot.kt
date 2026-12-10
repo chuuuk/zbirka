@@ -301,13 +301,9 @@ fun StrawberryMascot(
     }
     val useOriginalForeground = !useThemeAccent && !colors.isDark && colors.accent == colors.splashBrandBlue
 
-    // Brighter, high-contrast halo across all 6 themes so the strawberry never blends into dark cards
-    val haloFill = if (colors.isDark) {
-        lerp(colors.surfaceElevated, colors.onAccent, 0.18f)
-    } else {
-        lerp(colors.surface, colors.bannerBackground, 0.16f)
-    }
-    val haloBorder = tintColor.copy(alpha = if (colors.isDark) 0.44f else 0.24f)
+    // Harmonious circular badge across all 6 themes (e.g., #DCE3FF fill + translucent #3358FF border in Light)
+    val haloFill = colors.mascotBadgeBackground
+    val haloBorder = colors.mascotBadgeBorder
 
     val baseArtZoom = if (showHalo) 1.22f else 1.28f
 

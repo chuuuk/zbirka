@@ -29,7 +29,6 @@ sealed interface ZbirkaRoute {
         val scope: ShoppingScope = if (menuId != null) ShoppingScope.MENU else ShoppingScope.RECIPE,
         val scopeId: String = menuId?.value ?: "global",
     ) : ZbirkaRoute
-    data object CreateRecipe : ZbirkaRoute
     data class ManualEditor(
         val draft: RecipeDraft? = null,
         val existingRecipeId: RecipeId? = null,

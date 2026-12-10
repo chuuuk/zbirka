@@ -4,6 +4,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -134,6 +135,7 @@ fun HomeSegmentSwitcher(
             .height(sizes.segmentedHeight)
             .clip(shapes.button)
             .background(colors.surfaceMuted)
+            .border(sizes.borderThin, colors.blockBorder, shapes.button)
             .padding(spacing.xxs)
             .onSizeChanged { trackWidthPx = it.width.toFloat() }
             .pointerInput(activeSegment) {

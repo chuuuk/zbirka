@@ -11,10 +11,11 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,7 +36,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -64,6 +64,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -71,7 +72,9 @@ import kotlin.random.Random
 import ua.zbirka.app.R
 import ua.zbirka.app.data.ai.CookingChatAnswer
 import ua.zbirka.app.data.ai.CookingChatTurn
+import ua.zbirka.app.domain.policy.ContextualChatChipPolicy
 import ua.zbirka.app.domain.policy.CookingChatRecipePolicy
+import java.time.LocalDateTime
 import ua.zbirka.app.ui.components.MissingApiKeyCard
 import ua.zbirka.app.ui.components.StrawberryMascot
 import ua.zbirka.app.ui.components.StrawberryMascotMood
@@ -164,9 +167,12 @@ fun ThinkingDotsText(
  * keyboard-safe input bar, full multi-sentence answers without truncation, inline retry on transient errors,
  * and rotating culinary suggestion chips.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AiCookingChatScreen(
     hasApiKey: Boolean = true,
+    recentRecipeTitles: List<String> = emptyList(),
+    isUkrainian: Boolean = true,
     onOpenSettings: () -> Unit = {},
     onBack: () -> Unit,
     onSaveMessageAsRecipe: ((String) -> Unit)? = null,
@@ -180,14 +186,16 @@ fun AiCookingChatScreen(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
-    val allPrompts = listOf(
-        stringResource(R.string.ai_chat_prompt_1),
-        stringResource(R.string.ai_chat_prompt_2),
-        stringResource(R.string.ai_chat_prompt_3),
-        stringResource(R.string.ai_chat_prompt_4),
-        stringResource(R.string.ai_chat_prompt_5),
-        stringResource(R.string.ai_chat_prompt_6),
-    )
+    val now = remember { LocalDateTime.now() }
+    val allPrompts = remember(recentRecipeTitles, isUkrainian, now.hour, now.monthValue, now.dayOfMonth) {
+        ContextualChatChipPolicy.buildPromptPool(
+            recentRecipeTitles = recentRecipeTitles,
+            hourOfDay = now.hour,
+            month = now.monthValue,
+            dayOfMonth = now.dayOfMonth,
+            isUkrainian = isUkrainian,
+        )
+    }
     val thinkingWords = listOf(
         stringResource(R.string.ai_chat_thinking_1),
         stringResource(R.string.ai_chat_thinking_2),
@@ -214,7 +222,7 @@ fun AiCookingChatScreen(
     }
 
     val visiblePrompts = remember(allPrompts, promptPage) {
-        CookingPromptRotator.slicePrompts(allPrompts, promptPage, batchSize = 3)
+        ContextualChatChipPolicy.sliceForPage(allPrompts, promptPage, batchSize = 5)
     }
 
     fun sendQuestion(rawQuestion: String, isRetry: Boolean = false) {
@@ -484,49 +492,24 @@ fun AiCookingChatScreen(
                     )
                 }
 
-                // Dynamic rotating culinary suggestion chips
-                Row(
+                // Dynamic multi-row contextual culinary suggestion chips (up to 3 rows, zero edge clipping)
+                FlowRow(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
                         .padding(horizontal = spacing.screenHorizontal, vertical = spacing.xs),
                     horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                    maxLines = 3,
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .heightIn(min = sizes.minTouchTarget)
-                            .clip(shapes.chip)
-                            .background(colors.surfaceMuted)
-                            .clickable { promptPage += 1 }
-                            .padding(horizontal = spacing.sm, vertical = spacing.xs),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = stringResource(R.string.ai_chat_refresh_prompts),
-                            tint = colors.ink,
-                            modifier = Modifier.size(sizes.iconSm),
-                        )
-                        Spacer(modifier = Modifier.width(spacing.xxs))
-                        Text(
-                            text = stringResource(R.string.ai_chat_refresh_prompts),
-                            style = typography.chip,
-                            color = colors.ink,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-
                     visiblePrompts.forEach { prompt ->
                         Box(
                             modifier = Modifier
                                 .heightIn(min = sizes.minTouchTarget)
                                 .clip(shapes.chip)
                                 .background(colors.surface)
-                                .border(sizes.borderThin, colors.outline, shapes.chip)
+                                .border(sizes.borderThin, colors.blockBorder, shapes.chip)
                                 .clickable(enabled = !isThinking) { sendQuestion(prompt) }
-                                .padding(horizontal = spacing.md, vertical = spacing.xs),
+                                .padding(horizontal = spacing.sm, vertical = spacing.xs),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
@@ -534,9 +517,35 @@ fun AiCookingChatScreen(
                                 style = typography.chip,
                                 color = colors.ink,
                                 maxLines = 1,
-                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = sizes.minTouchTarget)
+                            .clip(shapes.chip)
+                            .background(colors.mascotButtonBackground)
+                            .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
+                            .clickable { promptPage += 1 }
+                            .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = stringResource(R.string.ai_chat_refresh_prompts),
+                            tint = colors.accent,
+                            modifier = Modifier.size(sizes.iconSm),
+                        )
+                        Spacer(modifier = Modifier.width(spacing.xxs))
+                        Text(
+                            text = stringResource(R.string.ai_chat_refresh_prompts),
+                            style = typography.chip,
+                            color = colors.accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
 
@@ -556,6 +565,7 @@ fun AiCookingChatScreen(
                             .heightIn(min = sizes.searchBarHeight, max = sizes.chatInputMaxHeight)
                             .clip(shapes.card)
                             .background(colors.surface)
+                            .border(sizes.borderThin, colors.blockBorder, shapes.card)
                             .padding(horizontal = spacing.md, vertical = spacing.sm),
                         contentAlignment = Alignment.CenterStart,
                     ) {

@@ -1,5 +1,12 @@
 package ua.zbirka.app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -52,7 +59,9 @@ import ua.zbirka.app.ui.components.RecipeCoverArtwork
 import ua.zbirka.app.ui.components.StrawberryMascot
 import ua.zbirka.app.ui.components.StrawberryMascotMood
 import ua.zbirka.app.ui.components.SwipeToDeleteRow
+import ua.zbirka.app.ui.components.ZbirkaNotificationBanner
 import ua.zbirka.app.ui.components.ZbirkaScreenSurface
+import ua.zbirka.app.ui.theme.ZbirkaMotion
 import ua.zbirka.app.ui.theme.ZbirkaTheme
 import java.time.LocalDate
 
@@ -333,31 +342,25 @@ fun MenusListScreen(
                     .padding(horizontal = spacing.screenHorizontal, vertical = spacing.md),
                 verticalArrangement = Arrangement.spacedBy(spacing.xs),
             ) {
-                if (deletedMenuForUndo != null) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(shapes.button)
-                            .background(colors.surfaceInverse)
-                            .padding(horizontal = spacing.md, vertical = spacing.sm),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.menu_deleted_undo),
-                            style = typography.bodyMedium,
-                            color = colors.inkOnInverse,
-                        )
-                        Text(
-                            text = stringResource(R.string.action_undo),
-                            style = typography.button,
-                            color = colors.snackbarAction,
-                            modifier = Modifier
-                                .clip(shapes.chip)
-                                .clickable(onClick = onUndoDeleteMenu)
-                                .padding(horizontal = spacing.sm, vertical = spacing.xxs),
-                        )
-                    }
+                AnimatedVisibility(
+                    visible = deletedMenuForUndo != null,
+                    enter = fadeIn(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing)) +
+                        slideInVertically(
+                            animationSpec = tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing),
+                            initialOffsetY = { it / 2 },
+                        ),
+                    exit = fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)) +
+                        slideOutVertically(
+                            animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
+                            targetOffsetY = { it / 2 },
+                        ),
+                ) {
+                    ZbirkaNotificationBanner(
+                        message = stringResource(R.string.menu_deleted_undo),
+                        actionLabel = stringResource(R.string.action_undo),
+                        onActionClick = onUndoDeleteMenu,
+                        fillWidth = true,
+                    )
                 }
 
                 Row(

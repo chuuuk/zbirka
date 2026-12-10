@@ -119,6 +119,7 @@ import ua.zbirka.app.ui.components.SparkleStrawberryIcon
 import ua.zbirka.app.ui.components.StrawberryMascot
 import ua.zbirka.app.ui.components.StrawberryMascotMood
 import ua.zbirka.app.ui.components.SwipeToDeleteRow
+import ua.zbirka.app.ui.components.ZbirkaNotificationBanner
 import ua.zbirka.app.ui.components.ZbirkaScreenSurface
 import ua.zbirka.app.ui.components.zbirkaMarquee
 import ua.zbirka.app.ui.theme.ZbirkaMotion
@@ -450,7 +451,10 @@ fun RecipesHomeScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .zIndex(0f),
-                                    contentPadding = PaddingValues(start = sizes.minTouchTarget + spacing.sm),
+                                    contentPadding = PaddingValues(
+                                        start = sizes.minTouchTarget + spacing.sm,
+                                        end = spacing.md,
+                                    ),
                                     horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
@@ -738,35 +742,27 @@ fun RecipesHomeScreen(
             ) {
                 val showUndoRecipe = state.deletedRecipeForUndo != null
                 val showUndoDraft = !showUndoRecipe && state.deletedDraftForUndo != null
-                if (showUndoRecipe || showUndoDraft) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(shapes.button)
-                            .background(colors.surfaceInverse)
-                            .padding(horizontal = spacing.md, vertical = spacing.sm),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(
-                                if (showUndoRecipe) R.string.recipe_deleted_undo else R.string.draft_deleted_undo,
-                            ),
-                            style = typography.bodyMedium,
-                            color = colors.inkOnInverse,
-                        )
-                        Text(
-                            text = stringResource(R.string.action_undo),
-                            style = typography.button,
-                            color = colors.snackbarAction,
-                            modifier = Modifier
-                                .clip(shapes.chip)
-                                .clickable(
-                                    onClick = if (showUndoRecipe) onUndoDeleteRecipe else onUndoDeleteRecipeDraft,
-                                )
-                                .padding(horizontal = spacing.sm, vertical = spacing.xxs),
-                        )
-                    }
+                AnimatedVisibility(
+                    visible = showUndoRecipe || showUndoDraft,
+                    enter = fadeIn(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing)) +
+                        slideInVertically(
+                            animationSpec = tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing),
+                            initialOffsetY = { it / 2 },
+                        ),
+                    exit = fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)) +
+                        slideOutVertically(
+                            animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
+                            targetOffsetY = { it / 2 },
+                        ),
+                ) {
+                    ZbirkaNotificationBanner(
+                        message = stringResource(
+                            if (showUndoRecipe) R.string.recipe_deleted_undo else R.string.draft_deleted_undo,
+                        ),
+                        actionLabel = stringResource(R.string.action_undo),
+                        onActionClick = if (showUndoRecipe) onUndoDeleteRecipe else onUndoDeleteRecipeDraft,
+                        fillWidth = true,
+                    )
                 }
 
                 // Compact Quick Action Chips revealed by bottom + New Recipe or AI Sparkle button
@@ -888,8 +884,8 @@ fun RecipesHomeScreen(
                         modifier = Modifier
                             .size(sizes.primaryActionHeight)
                             .clip(shapes.buttonLarge)
-                            .background(colors.bannerBackground)
-                            .border(sizes.borderThin, colors.cardBorder, shapes.buttonLarge)
+                            .background(colors.mascotButtonBackground)
+                            .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.buttonLarge)
                             .clickable(onClick = onOpenAiMenu),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -1092,7 +1088,7 @@ private fun DailyRecipeBanner(
             .fillMaxWidth()
             .clip(shapes.button)
             .background(colors.bannerBackground)
-            .border(ZbirkaTheme.sizes.borderThin, colors.cardBorder, shapes.button)
+            .border(ZbirkaTheme.sizes.borderThin, colors.blockBorder, shapes.button)
             .clickable(onClick = onClick)
             .padding(horizontal = spacing.md, vertical = spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
@@ -1103,6 +1099,8 @@ private fun DailyRecipeBanner(
                 text = stringResource(R.string.daily_recipe_label),
                 style = typography.overline,
                 color = colors.bannerSubtext,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             Spacer(modifier = Modifier.height(spacing.xxs))
             Text(
@@ -1110,7 +1108,8 @@ private fun DailyRecipeBanner(
                 style = typography.cardTitle,
                 color = colors.bannerText,
                 maxLines = 1,
-                modifier = Modifier.zbirkaMarquee(),
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(end = spacing.xs),
             )
         }
         Spacer(modifier = Modifier.width(spacing.sm))
@@ -1118,6 +1117,8 @@ private fun DailyRecipeBanner(
             text = stringResource(R.string.meta_minutes, recipe.totalTimeMinutes.coerceAtLeast(1)),
             style = typography.chip,
             color = colors.onAccent,
+            maxLines = 1,
+            softWrap = false,
             modifier = Modifier
                 .clip(shapes.chip)
                 .background(colors.accent)

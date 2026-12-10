@@ -281,12 +281,12 @@ fun SettingsScreen(
                                 rowItems.forEach { (mode, label, swatchColor) ->
                                     val selected = settings.themeMode == mode
                                     val tileBg by animateColorAsState(
-                                        targetValue = if (selected) colors.accent else colors.surfaceMuted,
+                                        targetValue = if (selected) colors.accent else colors.inactiveSelectorSurface,
                                         animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
                                         label = "theme_tile_bg",
                                     )
                                     val tileBorder by animateColorAsState(
-                                        targetValue = if (selected) colors.accent else colors.cardBorder,
+                                        targetValue = if (selected) colors.accent else colors.blockBorder,
                                         animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
                                         label = "theme_tile_border",
                                     )
@@ -333,9 +333,14 @@ fun SettingsScreen(
 
                         val systemSelected = settings.themeMode == ThemeModePreference.SYSTEM
                         val systemBg by animateColorAsState(
-                            targetValue = if (systemSelected) colors.accent else colors.surfaceMuted,
+                            targetValue = if (systemSelected) colors.accent else colors.inactiveSelectorSurface,
                             animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
                             label = "system_theme_bg",
+                        )
+                        val systemBorder by animateColorAsState(
+                            targetValue = if (systemSelected) colors.accent else colors.blockBorder,
+                            animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
+                            label = "system_theme_border",
                         )
                         val systemInk by animateColorAsState(
                             targetValue = if (systemSelected) colors.onAccent else colors.ink,
@@ -348,6 +353,7 @@ fun SettingsScreen(
                                 .heightIn(min = sizes.minTouchTarget)
                                 .clip(shapes.iconControl)
                                 .background(systemBg)
+                                .border(sizes.borderThin, systemBorder, shapes.iconControl)
                                 .clickable { onUpdateThemeMode(ThemeModePreference.SYSTEM) }
                                 .padding(horizontal = spacing.sm),
                             contentAlignment = Alignment.Center,

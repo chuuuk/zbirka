@@ -28,6 +28,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -141,6 +142,7 @@ import ua.zbirka.app.domain.repository.AiImportInput
 import ua.zbirka.app.domain.usecase.CommitDraftResult
 import ua.zbirka.app.ui.components.AddRecipeActionSheet
 import ua.zbirka.app.ui.components.AiActionSheet
+import ua.zbirka.app.ui.components.AiAssistantProcessingOverlay
 import ua.zbirka.app.ui.components.AiEdgeGlowOverlay
 import ua.zbirka.app.ui.components.AiMenuAnchor
 import ua.zbirka.app.ui.components.AppUpdateDialog
@@ -150,6 +152,7 @@ import ua.zbirka.app.ui.components.QuickPreviewSheet
 import ua.zbirka.app.ui.components.SplashLaunchState
 import ua.zbirka.app.ui.components.StrawberryMascot
 import ua.zbirka.app.ui.components.StrawberryMascotMood
+import ua.zbirka.app.ui.components.ZbirkaNotificationBanner
 import ua.zbirka.app.ui.components.ZbirkaScreenSurface
 import ua.zbirka.app.ui.components.ZbirkaSplashOverlay
 import ua.zbirka.app.ui.navigation.ShareIntakeParser
@@ -160,7 +163,6 @@ import ua.zbirka.app.ui.components.NonRecipeErrorOverlay
 import ua.zbirka.app.ui.screens.AiCookingChatScreen
 import ua.zbirka.app.ui.screens.ThinkingWordPicker
 import ua.zbirka.app.ui.screens.CookModeScreen
-import ua.zbirka.app.ui.screens.CreateRecipeScreen
 import ua.zbirka.app.ui.screens.EngineeringMenuScreen
 import ua.zbirka.app.ui.screens.HomeSegment
 import ua.zbirka.app.ui.screens.ManualRecipeEditorScreen
@@ -699,10 +701,6 @@ private fun ZbirkaAppRoot(
                                             "$sourceKind blocked/restricted or missing recipe metadata ($safeUrl) — showing manual paste fallback",
                                         )
                                         linkRestrictedFallbackUrl = parsed.url
-                                    } else if (backStack.current == ZbirkaRoute.CreateRecipe) {
-                                        captionPreviewText = res.extractedText
-                                        captionPreviewUrl = parsed.url
-                                        captionPreviewImageUrl = res.imageUrl
                                     } else {
                                         AppEventLogger.log(
                                             "LINK",
@@ -1000,7 +998,7 @@ private fun ZbirkaAppRoot(
         val payload = incomingShare ?: return@LaunchedEffect
         onConsumeShare()
         AppEventLogger.log("SHARE", "Received shared payload: ${payload::class.simpleName}")
-        backStack = backStack.popToHome().push(ZbirkaRoute.CreateRecipe)
+        backStack = backStack.popToHome()
         when (payload) {
             is SharedIntakePayload.Url -> processLinkOrTextInput(payload.url)
             is SharedIntakePayload.Text -> processLinkOrTextInput(payload.text)
@@ -1279,7 +1277,7 @@ private fun ZbirkaAppRoot(
                             animationSpec = tween(ZbirkaMotion.ROUTE_EXIT_MS, easing = FastOutSlowInEasing),
                             targetOffsetX = { fullWidth -> if (goingHome) fullWidth / 14 else -(fullWidth / 14) },
                         )
-                        enterAnim togetherWith exitAnim
+                        enterAnim togetherWith exitAnim using SizeTransform(clip = false)
                     },
                     label = "zbirka_route_transition",
                 ) { route ->
@@ -1650,7 +1648,6 @@ private fun ZbirkaAppRoot(
                                                 },
                                                 onQuickVoiceClick = {
                                                     aiErrorMessage = null
-                                                    backStack = backStack.push(ZbirkaRoute.CreateRecipe)
                                                     val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                                                         putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                                                         putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (activeLanguageTag.startsWith("uk")) "uk-UA" else "en-US")
@@ -1660,12 +1657,10 @@ private fun ZbirkaAppRoot(
                                                 },
                                                 onQuickPhotoClick = {
                                                     aiErrorMessage = null
-                                                    backStack = backStack.push(ZbirkaRoute.CreateRecipe)
                                                     photoImportPicker.launch("image/*")
                                                 },
                                                 onQuickVideoClick = {
                                                     aiErrorMessage = null
-                                                    backStack = backStack.push(ZbirkaRoute.CreateRecipe)
                                                     videoImportPicker.launch("video/*")
                                                 },
                                                 onQuickLinkClick = {
@@ -1694,103 +1689,6 @@ private fun ZbirkaAppRoot(
                                     }
                                 }
                             }
-                        }
-
-                        ZbirkaRoute.CreateRecipe -> {
-                            CreateRecipeScreen(
-                                latestDraft = latestDraft,
-                                isProcessingAi = isProcessingAi,
-                                errorMessage = aiErrorMessage,
-                                captionPreviewText = captionPreviewText,
-                                captionPreviewUrl = captionPreviewUrl,
-                                hasApiKey = hasApiKey,
-                                onOpenSettings = { backStack = backStack.push(ZbirkaRoute.Settings) },
-                                onClose = {
-                                    aiErrorMessage = null
-                                    captionPreviewText = null
-                                    backStack = backStack.pop()
-                                },
-                                onManualClick = {
-                                    editorCoverImagePath = null
-                                    backStack = backStack.push(ZbirkaRoute.ManualEditor(draft = null))
-                                },
-                                onOpenManualWithText = { dictatedText ->
-                                    editorCoverImagePath = null
-                                    val draft = RecipeDraft(
-                                        id = DraftId(UUID.randomUUID().toString()),
-                                        title = dictatedText.lineSequence().firstOrNull()?.take(60).orEmpty(),
-                                        description = dictatedText,
-                                        sourceType = SourceType.VOICE,
-                                        rawInputText = dictatedText,
-                                        updatedAtEpochMs = System.currentTimeMillis(),
-                                    )
-                                    backStack = backStack.push(ZbirkaRoute.ManualEditor(draft = draft))
-                                },
-                                onPhotoImportClick = { photoImportPicker.launch("image/*") },
-                                onVideoImportClick = { videoImportPicker.launch("video/*") },
-                                onVoiceSpeechClick = {
-                                    val speechIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                        putExtra(
-                                            RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                                            RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
-                                        )
-                                        putExtra(
-                                            RecognizerIntent.EXTRA_LANGUAGE,
-                                            if (activeLanguageTag.startsWith("uk")) "uk-UA" else "en-US",
-                                        )
-                                        putExtra(
-                                            RecognizerIntent.EXTRA_PROMPT,
-                                            localizedContext.getString(R.string.voice_prompt_hint),
-                                        )
-                                    }
-                                    runCatching { voiceSpeechLauncher.launch(speechIntent) }
-                                        .onFailure {
-                                            aiErrorMessage = localizedContext.getString(R.string.dictate_dialog_hint)
-                                        }
-                                },
-                                onSubmitLinkOrText = { raw -> processLinkOrTextInput(raw) },
-                                onSubmitVoiceText = { voiceText -> processVoiceTranscript(voiceText) },
-                                onConfirmCaptionPreview = { editedText, sourceUrl ->
-                                    val pendingImage = captionPreviewImageUrl
-                                    captionPreviewText = null
-                                    captionPreviewUrl = null
-                                    captionPreviewImageUrl = null
-                                    runAiImport(
-                                        input = AiImportInput.RawText(editedText, sourceUrl = sourceUrl),
-                                        retryAction = {
-                                            runAiImport(
-                                                input = AiImportInput.RawText(editedText, sourceUrl = sourceUrl),
-                                                retryAction = {},
-                                                imageUrl = pendingImage,
-                                            )
-                                        },
-                                        imageUrl = pendingImage,
-                                    )
-                                },
-                                onDismissCaptionPreview = {
-                                    captionPreviewText = null
-                                    captionPreviewUrl = null
-                                    captionPreviewImageUrl = null
-                                },
-                                onRetryError = { lastFailedInput?.invoke() },
-                                onSaveOfflineDraft = { rawText ->
-                                    val decision = OfflineImportFallbackPolicy.evaluate(
-                                        isOnline = false,
-                                        rawInput = rawText,
-                                        nowEpochMs = System.currentTimeMillis(),
-                                    )
-                                    if (decision is OfflineImportDecision.OfflineFallback) {
-                                        scope.launch {
-                                            container.draftRepository.saveDraft(decision.suggestedDraft)
-                                            aiErrorMessage = localizedContext.getString(R.string.offline_draft_saved)
-                                        }
-                                    }
-                                },
-                                onResumeDraft = { draft ->
-                                    editorCoverImagePath = draft.coverImagePath
-                                    backStack = backStack.push(ZbirkaRoute.ManualEditor(draft = draft))
-                                },
-                            )
                         }
 
                         is ZbirkaRoute.ManualEditor -> {
@@ -2177,6 +2075,7 @@ private fun ZbirkaAppRoot(
                             CookModeScreen(
                                 recipe = route.recipe,
                                 activeTimers = activeTimers,
+                                isUkrainian = activeLanguageTag.startsWith("uk"),
                                 onExit = { backStack = backStack.pop() },
                                 onStartTimer = { label, seconds ->
                                     AppEventLogger.log("TIMER", "Started '$label' (${seconds}s)")
@@ -2467,8 +2366,17 @@ private fun ZbirkaAppRoot(
                         }
 
                         ZbirkaRoute.AiCookingChat -> {
+                            val recentTitles = remember(allRecipes) {
+                                allRecipes
+                                    .sortedByDescending { it.updatedAtEpochMs }
+                                    .map { it.title }
+                                    .filter { it.isNotBlank() }
+                                    .take(4)
+                            }
                             AiCookingChatScreen(
                                 hasApiKey = hasApiKey,
+                                recentRecipeTitles = recentTitles,
+                                isUkrainian = activeLanguageTag.startsWith("uk"),
                                 onOpenSettings = { backStack = backStack.push(ZbirkaRoute.Settings) },
                                 onBack = {
                                     coverExplicitlyRemoved = false
@@ -3111,9 +3019,9 @@ private fun ZbirkaAppRoot(
                     )
                 }
 
-                // Surface AI/import errors cleanly when triggered from Home or Manual Editor (not on CreateRecipeScreen)
+                // Surface AI/import errors cleanly when triggered from Home or Manual Editor
                 val visibleGlobalError = aiErrorMessage
-                if (visibleGlobalError != null && backStack.current != ZbirkaRoute.CreateRecipe) {
+                if (visibleGlobalError != null) {
                     val colors = ZbirkaTheme.colors
                     val typography = ZbirkaTheme.typography
                     val isKeyError = !hasApiKey ||
@@ -3298,7 +3206,42 @@ private fun ZbirkaAppRoot(
                     )
                 }
 
-                // Brief warm mascot confirmation mini-card after a recipe is saved to Zbirka
+                // Pick randomized warm assistant status phrase per AI processing request
+                var attachmentStatusIndex by remember { mutableStateOf(-1) }
+                LaunchedEffect(isProcessingAi) {
+                    if (isProcessingAi) {
+                        attachmentStatusIndex = ThinkingWordPicker.pickNextIndex(
+                            poolSize = 6,
+                            previousIndex = attachmentStatusIndex,
+                        )
+                    }
+                }
+                val variedAttachmentStatuses = listOf(
+                    R.string.ai_import_status_1,
+                    R.string.ai_import_status_2,
+                    R.string.ai_import_status_3,
+                    R.string.ai_import_status_4,
+                    R.string.ai_import_status_5,
+                    R.string.ai_import_status_6,
+                )
+                val activeStatusLabelRes = when (activeAiImportKind) {
+                    AiImportKind.VIDEO,
+                    AiImportKind.PHOTO,
+                    -> variedAttachmentStatuses[attachmentStatusIndex.coerceIn(0, variedAttachmentStatuses.lastIndex)]
+                    AiImportKind.TEXT -> R.string.ai_import_loading_text
+                    AiImportKind.LINK -> R.string.link_import_loading
+                }
+                val activeStatusMessage = stringResource(activeStatusLabelRes)
+
+                // Dedicated assistant processing state + edge gradient render BELOW banners so banners stay crisp
+                AiAssistantProcessingOverlay(
+                    visible = isProcessingAi,
+                    statusMessage = activeStatusMessage,
+                )
+
+                AiEdgeGlowOverlay(active = isProcessingAi)
+
+                // Brief warm mascot confirmation banner rendered cleanly ON TOP of any gradient
                 AnimatedVisibility(
                     visible = savedConfirmationTitle != null,
                     enter = fadeIn(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing)) +
@@ -3316,37 +3259,14 @@ private fun ZbirkaAppRoot(
                         .statusBarsPadding()
                         .padding(top = ZbirkaTheme.spacing.md, start = ZbirkaTheme.spacing.screenHorizontal, end = ZbirkaTheme.spacing.screenHorizontal),
                 ) {
-                    val colors = ZbirkaTheme.colors
-                    val spacing = ZbirkaTheme.spacing
-                    val sizes = ZbirkaTheme.sizes
-                    val shapes = ZbirkaTheme.shapes
-                    Surface(
-                        shape = shapes.button,
-                        color = colors.surface,
-                        shadowElevation = sizes.aiBannerElevation,
-                        border = androidx.compose.foundation.BorderStroke(sizes.borderThin, colors.accent.copy(alpha = 0.35f)),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .heightIn(min = sizes.aiBannerHeight)
-                                .padding(horizontal = spacing.md, vertical = spacing.xs),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            StrawberryMascot(
-                                mood = StrawberryMascotMood.CELEBRATE,
-                                size = sizes.mascotSm,
-                            )
-                            Spacer(modifier = Modifier.width(spacing.sm))
-                            Text(
-                                text = stringResource(R.string.recipe_saved_toast),
-                                style = ZbirkaTheme.typography.button,
-                                color = colors.ink,
-                            )
-                        }
-                    }
+                    ZbirkaNotificationBanner(
+                        message = stringResource(R.string.recipe_saved_toast),
+                        mascotMood = StrawberryMascotMood.CELEBRATE,
+                        useThemeAccentMascot = false,
+                    )
                 }
 
-                // Taller, elevated progress banner with thinking strawberry mascot and accurate import-kind copy
+                // Crisp unified AI progress notification banner rendered ON TOP of gradient
                 AnimatedVisibility(
                     visible = isProcessingAi,
                     enter = fadeIn(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing)) +
@@ -3360,62 +3280,12 @@ private fun ZbirkaAppRoot(
                         .statusBarsPadding()
                         .padding(top = ZbirkaTheme.spacing.md, start = ZbirkaTheme.spacing.screenHorizontal, end = ZbirkaTheme.spacing.screenHorizontal),
                 ) {
-                    val colors = ZbirkaTheme.colors
-                    val spacing = ZbirkaTheme.spacing
-                    val sizes = ZbirkaTheme.sizes
-                    val shapes = ZbirkaTheme.shapes
-                    var attachmentStatusIndex by remember { mutableStateOf(-1) }
-                    LaunchedEffect(isProcessingAi) {
-                        if (isProcessingAi) {
-                            attachmentStatusIndex = ThinkingWordPicker.pickNextIndex(
-                                poolSize = 6,
-                                previousIndex = attachmentStatusIndex,
-                            )
-                        }
-                    }
-                    val variedAttachmentStatuses = listOf(
-                        R.string.ai_import_status_1,
-                        R.string.ai_import_status_2,
-                        R.string.ai_import_status_3,
-                        R.string.ai_import_status_4,
-                        R.string.ai_import_status_5,
-                        R.string.ai_import_status_6,
+                    ZbirkaNotificationBanner(
+                        message = activeStatusMessage,
+                        mascotMood = StrawberryMascotMood.THINKING,
+                        useThemeAccentMascot = true,
                     )
-                    val statusLabelRes = when (activeAiImportKind) {
-                        AiImportKind.VIDEO,
-                        AiImportKind.PHOTO,
-                        -> variedAttachmentStatuses[attachmentStatusIndex.coerceIn(0, variedAttachmentStatuses.lastIndex)]
-                        AiImportKind.TEXT -> R.string.ai_import_loading_text
-                        AiImportKind.LINK -> R.string.link_import_loading
-                    }
-                    Surface(
-                        shape = shapes.button,
-                        color = colors.surface,
-                        shadowElevation = sizes.aiBannerElevation,
-                        border = androidx.compose.foundation.BorderStroke(sizes.borderThin, colors.cardBorder),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .heightIn(min = sizes.aiBannerHeight)
-                                .padding(horizontal = spacing.md, vertical = spacing.sm),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            StrawberryMascot(
-                                mood = StrawberryMascotMood.THINKING,
-                                size = sizes.mascotSm,
-                                useThemeAccent = true,
-                            )
-                            Spacer(modifier = Modifier.width(spacing.sm))
-                            Text(
-                                text = stringResource(statusLabelRes),
-                                style = ZbirkaTheme.typography.button,
-                                color = colors.ink,
-                            )
-                        }
-                    }
                 }
-
-                AiEdgeGlowOverlay(active = isProcessingAi)
 
                 ZbirkaSplashOverlay(visible = splashState.shouldShowSplash)
             }

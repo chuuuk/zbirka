@@ -9,7 +9,7 @@
 - **Splash Screen**: Uses the Android 12+ `SplashScreen` API with `windowSplashScreenAnimatedIcon` pointing to `@drawable/ic_launcher_foreground` on a plain `#F4F3EF` `windowSplashScreenBackground`, matched in-app by `ZbirkaSplashOverlay` at the same size with a smooth exit.
 - **Asset Rule**: Existing launcher and mascot icon assets are preserved verbatim; they are never regenerated or replaced with external raster drawings. Play Store 512 px listing asset lives at `docs/store/ic_launcher_512.png`.
 
-- **Theme Modes**: Six core themes (**Light**, **Lavender**, **Mint**, **Burgundy**, **Dark**, **OLED**) plus harmonious **System** (`Як у системі`) mapping, with no Material You `dynamicColorScheme`, ensuring `>= 4.5:1` text contrast across all states.
+- **Theme Modes**: Six core themes (**Light**, **Lavender**, **Mint**, **Burgundy**, **Dark**, **OLED**) plus harmonious **System** (`Як у системі`) mapping, with no Material You `dynamicColorScheme`, ensuring `>= 4.5:1` text contrast across all states. See [DESIGN_GUIDELINE.md](DESIGN_GUIDELINE.md) for locked Light blue palette tokens (`#E4E9FF` Recipe of the Day, `#DCE3FF` mascot button/badge), softened Mint/Burgundy palettes, restrained Dark/OLED inactive selectors, subtle `1dp` block borders (`blockBorder`/`cardBorder`), and the unified `ZbirkaNotificationBanner` standard rendered strictly above any AI gradient overlay.
 - **Typography Scale**:
   - `Unbounded` (600/700): wordmark (~34sp), screen titles (26–30sp), section headings (17–19sp), step badges, stat figures, with subtle tight tracking on large display text.
   - `Onest` (400/500/600/700): card titles (15sp Bold), body/ingredients/steps (15–16sp, ~1.5 line height), captions/chips/metadata (12–13sp).

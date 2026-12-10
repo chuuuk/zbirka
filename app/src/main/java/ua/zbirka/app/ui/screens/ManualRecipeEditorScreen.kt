@@ -20,15 +20,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -46,6 +50,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -89,6 +94,7 @@ import ua.zbirka.app.ui.components.MissingApiKeyCard
 import ua.zbirka.app.ui.components.SparkleStrawberryIcon
 import ua.zbirka.app.ui.components.StrawberryMascot
 import ua.zbirka.app.ui.components.StrawberryMascotMood
+import ua.zbirka.app.ui.components.ZbirkaNotificationBanner
 import ua.zbirka.app.ui.components.ZbirkaScreenSurface
 import ua.zbirka.app.ui.components.difficultyLabel
 import ua.zbirka.app.ui.components.formatIngredientQuantity
@@ -356,12 +362,13 @@ fun ManualRecipeEditorScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = spacing.screenHorizontal)
-                    .padding(top = spacing.xs, bottom = spacing.bottomBarClearance),
+                    .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
             ) {
+                // Pinned, cleanly aligned top header so title never clips or shifts during scrolling
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = spacing.screenHorizontal, vertical = spacing.sm),
                     horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -370,7 +377,7 @@ fun ManualRecipeEditorScreen(
                             .size(sizes.iconControl)
                             .clip(shapes.iconControl)
                             .background(colors.surface)
-                            .border(sizes.borderThin, colors.cardBorder, shapes.iconControl)
+                            .border(sizes.borderThin, colors.blockBorder, shapes.iconControl)
                             .clickable {
                                 if (validation.shouldAutoSave) onAutoSaveDraft(buildCurrentDraft())
                                 onBack()
@@ -390,18 +397,16 @@ fun ManualRecipeEditorScreen(
                         style = typography.screenTitle,
                         color = colors.ink,
                         maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier
-                            .weight(1f)
-                            .zbirkaMarquee(),
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
 
                     Box(
                         modifier = Modifier
                             .size(sizes.iconControl)
                             .clip(shapes.iconControl)
-                            .background(colors.bannerBackground)
-                            .border(sizes.borderThin, colors.cardBorder, shapes.iconControl)
+                            .background(colors.mascotButtonBackground)
+                            .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.iconControl)
                             .clickable(onClick = onOpenAiMenu),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -412,7 +417,16 @@ fun ManualRecipeEditorScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(spacing.md))
+                HorizontalDivider(thickness = sizes.borderThin, color = colors.blockBorder)
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = spacing.screenHorizontal)
+                        .padding(top = spacing.md, bottom = spacing.xl),
+                ) {
 
                 // Cover photo picker & optional removal action
                 Column(
@@ -1093,35 +1107,38 @@ fun ManualRecipeEditorScreen(
                         }
                     }
                 }
-            }
+                }
 
-            // Sticky bottom Save to Zbirka bar
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .background(colors.background)
-                    .navigationBarsPadding()
-                    .padding(horizontal = spacing.screenHorizontal, vertical = spacing.sm),
-            ) {
-                Box(
+                // Pinned bottom Save to Zbirka bar separated cleanly from scrollable form & IME-safe
+                HorizontalDivider(thickness = sizes.borderThin, color = colors.blockBorder)
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(sizes.primaryActionHeight)
-                        .clip(shapes.buttonLarge)
-                        .background(if (validation.isValidToSave) colors.accent else colors.surfaceMuted)
-                        .clickable(enabled = validation.isValidToSave) {
-                            onSaveDraftToLibrary(currentDraft)
-                        },
-                    contentAlignment = Alignment.Center,
+                        .background(colors.background)
+                        .padding(horizontal = spacing.screenHorizontal, vertical = spacing.sm),
                 ) {
-                    Text(
-                        text = stringResource(R.string.editor_save_to_zbirka),
-                        style = typography.button,
-                        color = if (validation.isValidToSave) colors.onAccent else colors.inkMuted,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(sizes.primaryActionHeight)
+                            .clip(shapes.buttonLarge)
+                            .background(if (validation.isValidToSave) colors.accent else colors.surfaceMuted)
+                            .clickable(enabled = validation.isValidToSave) {
+                                onSaveDraftToLibrary(currentDraft)
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.editor_save_to_zbirka),
+                            style = typography.button,
+                            color = if (validation.isValidToSave) colors.onAccent else colors.inkMuted,
+                        )
+                    }
                 }
             }
+
+            // Edge glow renders BELOW the top notification banner so gradient never bleeds into the banner
+            AiEdgeGlowOverlay(active = isGenerating || isGeneratingTags)
 
             // Top status banner with animated strawberry mascot while AI formats pasted text
             AnimatedVisibility(
@@ -1141,34 +1158,12 @@ fun ManualRecipeEditorScreen(
                     .statusBarsPadding()
                     .padding(top = spacing.md, start = spacing.screenHorizontal, end = spacing.screenHorizontal),
             ) {
-                Surface(
-                    shape = shapes.button,
-                    color = colors.surface,
-                    shadowElevation = sizes.aiBannerElevation,
-                    border = BorderStroke(sizes.borderThin, colors.cardBorder),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .heightIn(min = sizes.aiBannerHeight)
-                            .padding(horizontal = spacing.md, vertical = spacing.sm),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        StrawberryMascot(
-                            mood = StrawberryMascotMood.THINKING,
-                            size = sizes.mascotSm,
-                            useThemeAccent = true,
-                        )
-                        Spacer(modifier = Modifier.width(spacing.sm))
-                        Text(
-                            text = stringResource(R.string.editor_formatting_status_banner),
-                            style = typography.button,
-                            color = colors.ink,
-                        )
-                    }
-                }
+                ZbirkaNotificationBanner(
+                    message = stringResource(R.string.editor_formatting_status_banner),
+                    mascotMood = StrawberryMascotMood.THINKING,
+                    useThemeAccentMascot = true,
+                )
             }
-
-            AiEdgeGlowOverlay(active = isGenerating || isGeneratingTags)
         }
     }
 }
@@ -1261,6 +1256,7 @@ private fun SimpleInputBox(
             )
             .clip(shapes.button)
             .background(colors.surface)
+            .border(sizes.borderThin, colors.blockBorder, shapes.button)
             .padding(horizontal = spacing.md, vertical = spacing.sm),
         contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart,
     ) {
