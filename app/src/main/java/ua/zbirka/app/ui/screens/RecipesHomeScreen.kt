@@ -382,6 +382,7 @@ fun RecipesHomeScreen(
                                     .height(sizes.searchBarHeight)
                                     .clip(shapes.card)
                                     .background(colors.surface)
+                                    .border(sizes.borderThin, colors.blockBorder, shapes.card)
                                     .padding(horizontal = spacing.md),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -1457,6 +1458,7 @@ private fun RecipeListRowCard(
             .fillMaxWidth()
             .clip(shapes.card)
             .background(colors.surface)
+            .border(sizes.borderThin, colors.cardBorder, shapes.card)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onQuickPreview,

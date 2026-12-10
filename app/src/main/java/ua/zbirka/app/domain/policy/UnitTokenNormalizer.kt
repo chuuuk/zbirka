@@ -13,26 +13,44 @@ object UnitTokenNormalizer : DomainPolicy {
 
     private val separatorCollapseRegex = Regex("[_\\-\\s]+")
     private val trailingToTasteRegex = Regex(
-        "(?:\\s*[–—,:;-]\\s*|\\s+)(?:to[_\\s-]+taste|as[_\\s-]+needed|by[_\\s-]+taste|for[_\\s-]+taste)\\s*$",
+        "(?:\\s*[–—,:;-]\\s*|\\s+)\\(?(?:to[_\\s-]+taste|as[_\\s-]+needed|as[_\\s-]+desired|by[_\\s-]+taste|for[_\\s-]+taste|at[_\\s-]+taste|to[_\\s-]+serve|for[_\\s-]+serving|for[_\\s-]+garnish|optional|a[_\\s-]+little)\\)?\\s*$",
         RegexOption.IGNORE_CASE,
     )
 
     private val toTasteTokens: Set<String> = setOf(
         "to taste",
         "as needed",
+        "as desired",
         "by taste",
         "for taste",
+        "at taste",
+        "to serve",
+        "for serving",
+        "for garnish",
+        "optional",
+        "a little",
+        "some",
         "за смаком",
         "до смаку",
+        "для подачі",
     )
 
     private val canonicalTokenMap: Map<String, MeasurementUnit> = mapOf(
         "to taste" to MeasurementUnit.TO_TASTE,
         "as needed" to MeasurementUnit.TO_TASTE,
+        "as desired" to MeasurementUnit.TO_TASTE,
         "by taste" to MeasurementUnit.TO_TASTE,
         "for taste" to MeasurementUnit.TO_TASTE,
+        "at taste" to MeasurementUnit.TO_TASTE,
+        "to serve" to MeasurementUnit.TO_TASTE,
+        "for serving" to MeasurementUnit.TO_TASTE,
+        "for garnish" to MeasurementUnit.TO_TASTE,
+        "optional" to MeasurementUnit.TO_TASTE,
+        "a little" to MeasurementUnit.TO_TASTE,
+        "some" to MeasurementUnit.TO_TASTE,
         "за смаком" to MeasurementUnit.TO_TASTE,
         "до смаку" to MeasurementUnit.TO_TASTE,
+        "для подачі" to MeasurementUnit.TO_TASTE,
         "g" to MeasurementUnit.G,
         "gr" to MeasurementUnit.G,
         "gram" to MeasurementUnit.G,
@@ -191,7 +209,7 @@ object UnitTokenNormalizer : DomainPolicy {
         val trimmed = rawToken?.trim().orEmpty()
         if (trimmed.isEmpty()) return ""
         return separatorCollapseRegex
-            .replace(trimmed.lowercase(Locale.ROOT), " ")
+            .replace(trimmed.lowercase(Locale.ROOT).trim('(', ')'), " ")
             .trim()
             .trimEnd('.', ',', ';', ':')
             .trim()

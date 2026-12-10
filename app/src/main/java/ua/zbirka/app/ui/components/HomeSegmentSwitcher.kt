@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -33,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -129,7 +131,7 @@ fun HomeSegmentSwitcher(
     val recipesContentColor = lerp(colors.onAccent, colors.ink, displayFraction)
     val menusContentColor = lerp(colors.ink, colors.onAccent, displayFraction)
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .height(sizes.segmentedHeight)
@@ -137,6 +139,7 @@ fun HomeSegmentSwitcher(
             .background(colors.surfaceMuted)
             .border(sizes.borderThin, colors.blockBorder, shapes.button)
             .padding(spacing.xxs)
+            .clipToBounds()
             .onSizeChanged { trackWidthPx = it.width.toFloat() }
             .pointerInput(activeSegment) {
                 detectHorizontalDragGestures(
@@ -167,13 +170,15 @@ fun HomeSegmentSwitcher(
                 )
             },
     ) {
-        // Sliding accent pill indicator
+        val pillWidth = maxWidth / 2
+        // Sliding accent pill indicator strictly aligned to exact inner half-width
         Box(
             modifier = Modifier
-                .fillMaxWidth(0.5f)
+                .width(pillWidth)
                 .fillMaxHeight()
                 .graphicsLayer {
-                    translationX = halfWidthPx * displayFraction
+                    val travelPx = (size.width).coerceAtLeast(0f)
+                    translationX = travelPx * displayFraction
                 }
                 .clip(shapes.iconControl)
                 .background(colors.accent),

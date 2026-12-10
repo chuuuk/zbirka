@@ -1081,6 +1081,7 @@ private fun RecipeStatCard(
         modifier = modifier
             .clip(shapes.card)
             .background(colors.surface)
+            .border(sizes.borderThin, colors.cardBorder, shapes.card)
             .padding(spacing.sm),
     ) {
         Icon(

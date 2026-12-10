@@ -85,6 +85,7 @@ import ua.zbirka.app.ui.components.MissingApiKeyCard
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.Composable
@@ -781,10 +782,30 @@ private fun ZbirkaAppRoot(
                         sourceUri = uris.first(),
                         cropBox = parsed.cropBox,
                     ).getOrNull()
+                    val candidateCovers = buildList {
+                        coverPath?.let { add(it) }
+                        if (parsed.cropBox != null) {
+                            container.mediaStorage.importAndProcessImage(
+                                sourceUri = uris.first(),
+                                cropBox = null,
+                            ).getOrNull()?.let { add(it) }
+                        }
+                        uris.drop(1).take(5).forEach { extraUri ->
+                            container.mediaStorage.importAndProcessImage(
+                                sourceUri = extraUri,
+                                cropBox = null,
+                            ).getOrNull()?.let { add(it) }
+                        }
+                    }.distinct()
                     val updatedReview = parsed.reviewDraft.copy(
                         draft = parsed.reviewDraft.draft.copy(coverImagePath = coverPath),
                     )
-                    backStack = backStack.push(ZbirkaRoute.ReviewGate(updatedReview))
+                    backStack = backStack.push(
+                        ZbirkaRoute.ReviewGate(
+                            reviewDraft = updatedReview,
+                            candidateCoverPaths = candidateCovers,
+                        ),
+                    )
                 }
             }.onFailure { err ->
                 AppEventLogger.logException("AI", "Photo import failed (model=${settings.aiModelName})", err)
@@ -1342,38 +1363,29 @@ private fun ZbirkaAppRoot(
                                                 horizontalArrangement = Arrangement.spacedBy(homeSpacing.xs),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
-                                                AnimatedVisibility(
-                                                    visible = pagerOffsetFraction < 0.5f,
-                                                    enter = fadeIn(
-                                                        tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
-                                                    ) + scaleIn(
-                                                        initialScale = 0.85f,
-                                                        animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
-                                                    ),
-                                                    exit = fadeOut(
-                                                        tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
-                                                    ) + scaleOut(
-                                                        targetScale = 0.85f,
-                                                        animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
-                                                    ),
+                                                val cartVisibility = (1f - pagerOffsetFraction * 2f).coerceIn(0f, 1f)
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(homeSizes.iconControl)
+                                                        .graphicsLayer {
+                                                            alpha = cartVisibility
+                                                            scaleX = 0.85f + 0.15f * cartVisibility
+                                                            scaleY = 0.85f + 0.15f * cartVisibility
+                                                        }
+                                                        .clip(homeShapes.iconControl)
+                                                        .background(homeColors.surface)
+                                                        .border(homeSizes.borderThin, homeColors.blockBorder, homeShapes.iconControl)
+                                                        .clickable(enabled = cartVisibility > 0.25f) {
+                                                            backStack = backStack.push(ZbirkaRoute.ShoppingList())
+                                                        },
+                                                    contentAlignment = Alignment.Center,
                                                 ) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(homeSizes.iconControl)
-                                                            .clip(homeShapes.iconControl)
-                                                            .background(homeColors.surface)
-                                                            .clickable {
-                                                                backStack = backStack.push(ZbirkaRoute.ShoppingList())
-                                                            },
-                                                        contentAlignment = Alignment.Center,
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = Icons.Rounded.ShoppingCart,
-                                                            contentDescription = stringResource(R.string.shopping_title),
-                                                            tint = homeColors.ink,
-                                                            modifier = Modifier.size(homeSizes.iconMd),
-                                                        )
-                                                    }
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.ShoppingCart,
+                                                        contentDescription = stringResource(R.string.shopping_title),
+                                                        tint = homeColors.ink,
+                                                        modifier = Modifier.size(homeSizes.iconMd),
+                                                    )
                                                 }
 
                                                 Box(
@@ -1381,6 +1393,7 @@ private fun ZbirkaAppRoot(
                                                         .size(homeSizes.iconControl)
                                                         .clip(homeShapes.iconControl)
                                                         .background(homeColors.surface)
+                                                        .border(homeSizes.borderThin, homeColors.blockBorder, homeShapes.iconControl)
                                                         .clickable {
                                                             backStack = backStack.push(ZbirkaRoute.Settings)
                                                         },
@@ -1418,6 +1431,8 @@ private fun ZbirkaAppRoot(
 
                                     HorizontalPager(
                                         state = homePagerState,
+                                        beyondViewportPageCount = 1,
+                                        pageSpacing = homeSpacing.md,
                                         modifier = Modifier
                                             .weight(1f)
                                             .fillMaxWidth()

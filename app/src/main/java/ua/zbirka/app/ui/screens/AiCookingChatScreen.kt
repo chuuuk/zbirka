@@ -222,7 +222,7 @@ fun AiCookingChatScreen(
     }
 
     val visiblePrompts = remember(allPrompts, promptPage) {
-        ContextualChatChipPolicy.sliceForPage(allPrompts, promptPage, batchSize = 5)
+        ContextualChatChipPolicy.sliceForPage(allPrompts, promptPage, batchSize = 6)
     }
 
     fun sendQuestion(rawQuestion: String, isRetry: Boolean = false) {
@@ -492,7 +492,7 @@ fun AiCookingChatScreen(
                     )
                 }
 
-                // Dynamic multi-row contextual culinary suggestion chips (up to 3 rows, zero edge clipping)
+                // Compact 3-row FlowRow of short scannable chips (multiple per row, zero mid-phrase truncation)
                 FlowRow(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -504,7 +504,7 @@ fun AiCookingChatScreen(
                     visiblePrompts.forEach { prompt ->
                         Box(
                             modifier = Modifier
-                                .heightIn(min = sizes.minTouchTarget)
+                                .heightIn(min = sizes.stepBadge)
                                 .clip(shapes.chip)
                                 .background(colors.surface)
                                 .border(sizes.borderThin, colors.blockBorder, shapes.chip)
@@ -517,14 +517,14 @@ fun AiCookingChatScreen(
                                 style = typography.chip,
                                 color = colors.ink,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                softWrap = false,
                             )
                         }
                     }
 
                     Row(
                         modifier = Modifier
-                            .heightIn(min = sizes.minTouchTarget)
+                            .heightIn(min = sizes.stepBadge)
                             .clip(shapes.chip)
                             .background(colors.mascotButtonBackground)
                             .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
@@ -544,7 +544,7 @@ fun AiCookingChatScreen(
                             style = typography.chip,
                             color = colors.accent,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            softWrap = false,
                         )
                     }
                 }

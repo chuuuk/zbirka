@@ -189,7 +189,7 @@ fun ReviewGateScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(spacing.md))
+                Spacer(modifier = Modifier.height(spacing.sm))
 
                 Text(
                     text = stringResource(R.string.review_gate_title),
@@ -197,9 +197,9 @@ fun ReviewGateScreen(
                     color = colors.ink,
                 )
 
-                // Horizontal cover frame picker carousel (for video / multi-frame imports + gallery fallback)
+                // Compact cover preview + multi-frame selector carousel (zero excessive vertical gap)
                 if (allFrameOptions.isNotEmpty() || onPickGalleryCover != null) {
-                    Spacer(modifier = Modifier.height(spacing.md))
+                    Spacer(modifier = Modifier.height(spacing.sm))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -267,7 +267,39 @@ fun ReviewGateScreen(
                             }
                         }
                     }
-                    if (allFrameOptions.isNotEmpty()) {
+
+                    val activeCoverBitmap = remember(selectedCoverPath) {
+                        val rel = selectedCoverPath?.trim()?.removePrefix("/").orEmpty()
+                        if (rel.isEmpty()) {
+                            null
+                        } else {
+                            val file = File(context.filesDir, rel)
+                            if (file.exists()) {
+                                runCatching { BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap() }.getOrNull()
+                            } else {
+                                null
+                            }
+                        }
+                    }
+                    if (activeCoverBitmap != null) {
+                        Spacer(modifier = Modifier.height(spacing.xs))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(sizes.quickPreviewCoverHeight)
+                                .clip(shapes.card)
+                                .border(sizes.borderThin, colors.cardBorder, shapes.card),
+                        ) {
+                            Image(
+                                bitmap = activeCoverBitmap,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
+
+                    if (allFrameOptions.size > 1 || (allFrameOptions.isNotEmpty() && activeCoverBitmap == null)) {
                         Spacer(modifier = Modifier.height(spacing.xs))
                         Row(
                             modifier = Modifier

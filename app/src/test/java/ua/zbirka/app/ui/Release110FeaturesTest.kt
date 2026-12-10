@@ -167,10 +167,10 @@ class Release110FeaturesTest {
         assertTrue(enXml.contains("name=\"ai_import_loading_video\""))
         assertTrue(ukXml.contains("name=\"ai_import_loading_video\""))
 
-        assertTrue(File("../README.md").readText().contains("Release-1.2.0"))
-        assertTrue(File("../README.uk.md").readText().contains("1.2.0"))
-        assertTrue(enXml.contains("name=\"changelog_1_2_0_title\""))
-        assertTrue(ukXml.contains("name=\"changelog_1_2_0_title\""))
+        assertTrue(File("../README.md").readText().contains("Release-1.2.1"))
+        assertTrue(File("../README.uk.md").readText().contains("1.2.1"))
+        assertTrue(enXml.contains("name=\"changelog_1_2_1_title\""))
+        assertTrue(ukXml.contains("name=\"changelog_1_2_1_title\""))
         for (i in 1..6) {
             assertTrue("Missing ai_import_status_$i in uk", ukXml.contains("name=\"ai_import_status_$i\""))
             assertTrue("Missing ai_import_status_$i in en", enXml.contains("name=\"ai_import_status_$i\""))

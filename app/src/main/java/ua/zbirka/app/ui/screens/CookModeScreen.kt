@@ -13,6 +13,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -75,7 +76,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -92,6 +96,7 @@ import ua.zbirka.app.domain.model.Step
 import ua.zbirka.app.domain.policy.ActiveCookingTimerPolicy
 import ua.zbirka.app.domain.policy.CookStepChipPolicy
 import ua.zbirka.app.domain.policy.PortionScaler
+import ua.zbirka.app.domain.policy.StepIngredientMatcher
 import ua.zbirka.app.domain.policy.UncommonIngredientPolicy
 import ua.zbirka.app.ui.components.HighlightedStepInstructionText
 import ua.zbirka.app.ui.components.IngredientTooltipDialog
@@ -148,7 +153,6 @@ fun CookModeScreen(
     val scaledRecipe = remember(recipe, targetServings) {
         PortionScaler.scaleRecipe(recipe, targetServings)
     }
-    var showIngredientsPanel by remember { mutableStateOf(false) }
     var showCustomTimerDialog by remember { mutableStateOf(false) }
     var customTimerLabel by remember { mutableStateOf("") }
     var customTimerMinutes by remember { mutableStateOf("10") }
@@ -371,7 +375,7 @@ fun CookModeScreen(
 
                 Spacer(modifier = Modifier.height(spacing.xs))
 
-                // Compact live portion scaler, quick ingredients/substitutes toggle, and + Timer control
+                // Compact live portion scaler and + Timer control (step ingredients live inside each step card)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -384,7 +388,7 @@ fun CookModeScreen(
                             .heightIn(min = sizes.stepBadge)
                             .clip(shapes.chip)
                             .background(colors.surface)
-                            .border(sizes.borderThin, colors.outline, shapes.chip)
+                            .border(sizes.borderThin, colors.blockBorder, shapes.chip)
                             .padding(horizontal = spacing.xs, vertical = spacing.xxs),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(spacing.xs),
@@ -428,44 +432,12 @@ fun CookModeScreen(
                         }
                     }
 
-                    if (scaledRecipe.allIngredients.isNotEmpty()) {
-                        Row(
-                            modifier = Modifier
-                                .heightIn(min = sizes.stepBadge)
-                                .clip(shapes.chip)
-                                .background(if (showIngredientsPanel) colors.accent else colors.surface)
-                                .border(
-                                    sizes.borderThin,
-                                    if (showIngredientsPanel) colors.accent else colors.outline,
-                                    shapes.chip,
-                                )
-                                .clickable { showIngredientsPanel = !showIngredientsPanel }
-                                .padding(horizontal = spacing.sm, vertical = spacing.xs),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.SwapHoriz,
-                                contentDescription = null,
-                                tint = if (showIngredientsPanel) colors.onAccent else colors.accent,
-                                modifier = Modifier.size(sizes.iconSm),
-                            )
-                            Text(
-                                text = stringResource(R.string.cook_mode_ingredients_chip),
-                                style = typography.caption,
-                                color = if (showIngredientsPanel) colors.onAccent else colors.ink,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        }
-                    }
-
                     Row(
                         modifier = Modifier
                             .heightIn(min = sizes.stepBadge)
                             .clip(shapes.chip)
                             .background(colors.surface)
-                            .border(sizes.borderThin, colors.outline, shapes.chip)
+                            .border(sizes.borderThin, colors.blockBorder, shapes.chip)
                             .clickable {
                                 customTimerLabel = ""
                                 customTimerMinutes = "10"
@@ -488,70 +460,6 @@ fun CookModeScreen(
                             maxLines = 1,
                             softWrap = false,
                         )
-                    }
-                }
-
-                // Inline live-scaled ingredients & one-tap quick substitution panel
-                AnimatedVisibility(
-                    visible = showIngredientsPanel && scaledRecipe.allIngredients.isNotEmpty(),
-                    enter = expandVertically(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing)) +
-                        fadeIn(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing)),
-                    exit = shrinkVertically(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)) +
-                        fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = spacing.xs)
-                            .heightIn(max = sizes.dialogNotesMaxHeight)
-                            .clip(shapes.card)
-                            .background(colors.surface)
-                            .border(sizes.borderThin, colors.cardBorder, shapes.card)
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = spacing.md, vertical = spacing.xs),
-                    ) {
-                        val scaledList = scaledRecipe.allIngredients
-                        scaledList.forEachIndexed { idx, ing ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = spacing.xs),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                            ) {
-                                Text(
-                                    text = ing.name,
-                                    style = typography.caption,
-                                    color = colors.ink,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Text(
-                                    text = formatIngredientQuantity(ing),
-                                    style = typography.caption,
-                                    color = colors.inkMuted,
-                                )
-                                if (onResolveIngredientTooltip != null) {
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(shapes.chip)
-                                            .background(colors.bannerBackground)
-                                            .clickable { openIngredientTooltip(ing.name) }
-                                            .padding(horizontal = spacing.xs, vertical = spacing.xxs),
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.cook_mode_substitute_action),
-                                            style = typography.overline,
-                                            color = colors.accent,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                        )
-                                    }
-                                }
-                            }
-                            if (idx < scaledList.lastIndex) {
-                                HorizontalDivider(thickness = sizes.borderThin, color = colors.outline)
-                            }
-                        }
                     }
                 }
 
@@ -581,101 +489,208 @@ fun CookModeScreen(
 
                 Spacer(modifier = Modifier.height(spacing.lg))
 
-                // Swipeable step pager
+                // Swipeable step pager with strict per-frame rounded corner clipping & embedded step ingredients
                 HorizontalPager(
                     state = pagerState,
+                    pageSpacing = spacing.sm,
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth(),
+                        .fillMaxWidth()
+                        .clip(shapes.card),
                 ) { page ->
                     val step = steps[page]
-                    Column(
+                    val stepIngredients = remember(step, scaledRecipe, steps.size) {
+                        StepIngredientMatcher.matchForStep(
+                            step = step,
+                            scaledIngredients = scaledRecipe.allIngredients,
+                            totalSteps = steps.size,
+                        )
+                    }
+                    Surface(
                         modifier = Modifier
                             .fillMaxSize()
-                            .clip(shapes.card)
-                            .background(colors.surface)
-                            .padding(spacing.lg)
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.SpaceBetween,
+                            .graphicsLayer {
+                                shape = shapes.card
+                                clip = true
+                            },
+                        shape = shapes.card,
+                        color = colors.surface,
+                        border = BorderStroke(sizes.borderThin, colors.cardBorder),
                     ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Box(
-                                modifier = Modifier
-                                    .size(sizes.iconControl)
-                                    .clip(shapes.badge)
-                                    .background(colors.accent),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = (page + 1).toString(),
-                                    style = typography.statValue,
-                                    color = colors.onAccent,
-                                )
-                            }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(spacing.lg)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(sizes.iconControl)
+                                        .clip(shapes.badge)
+                                        .background(colors.accent),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = (page + 1).toString(),
+                                        style = typography.statValue,
+                                        color = colors.onAccent,
+                                    )
+                                }
 
-                            Spacer(modifier = Modifier.height(spacing.md))
+                                Spacer(modifier = Modifier.height(spacing.md))
 
-                            if (!step.title.isNullOrBlank()) {
-                                Text(
-                                    text = step.title,
-                                    style = typography.sectionHeading,
+                                if (!step.title.isNullOrBlank()) {
+                                    Text(
+                                        text = step.title,
+                                        style = typography.sectionHeading,
+                                        color = colors.ink,
+                                        softWrap = true,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    Spacer(modifier = Modifier.height(spacing.sm))
+                                }
+
+                                HighlightedStepInstructionText(
+                                    instruction = step.instruction,
+                                    highlightedIngredients = if (onResolveIngredientTooltip != null) {
+                                        highlightedIngredients
+                                    } else {
+                                        emptyList()
+                                    },
+                                    style = typography.bodyMedium,
                                     color = colors.ink,
-                                    softWrap = true,
+                                    onIngredientClick = { openIngredientTooltip(it) },
                                     modifier = Modifier.fillMaxWidth(),
                                 )
-                                Spacer(modifier = Modifier.height(spacing.sm))
+
+                                if (stepIngredients.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(spacing.lg))
+                                    Canvas(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(sizes.borderThin),
+                                    ) {
+                                        drawLine(
+                                            color = colors.outlineStrong.copy(alpha = 0.45f),
+                                            start = Offset(0f, size.height / 2f),
+                                            end = Offset(size.width, size.height / 2f),
+                                            strokeWidth = sizes.borderThin.toPx(),
+                                            pathEffect = PathEffect.dashPathEffect(
+                                                floatArrayOf(
+                                                    sizes.dashedBorderDashLength.toPx(),
+                                                    sizes.dashedBorderGapLength.toPx(),
+                                                ),
+                                                0f,
+                                            ),
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(spacing.md))
+                                    Text(
+                                        text = stringResource(R.string.section_ingredients),
+                                        style = typography.overline,
+                                        color = colors.inkMuted,
+                                    )
+                                    Spacer(modifier = Modifier.height(spacing.xs))
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                                    ) {
+                                        stepIngredients.forEach { ing ->
+                                            val qtyText = formatIngredientQuantity(ing)
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(shapes.iconControl)
+                                                    .background(colors.background)
+                                                    .border(sizes.borderThin, colors.blockBorder, shapes.iconControl)
+                                                    .then(
+                                                        if (onResolveIngredientTooltip != null) {
+                                                            Modifier.clickable { openIngredientTooltip(ing.name) }
+                                                        } else {
+                                                            Modifier
+                                                        },
+                                                    )
+                                                    .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                                            ) {
+                                                Text(
+                                                    text = ing.name,
+                                                    style = typography.bodyMedium,
+                                                    color = colors.ink,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                if (qtyText.isNotBlank()) {
+                                                    Text(
+                                                        text = qtyText,
+                                                        style = typography.chip,
+                                                        color = colors.inkMuted,
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                    )
+                                                }
+                                                if (onResolveIngredientTooltip != null) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .clip(shapes.chip)
+                                                            .background(colors.mascotButtonBackground)
+                                                            .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
+                                                            .padding(horizontal = spacing.xs, vertical = spacing.xxs),
+                                                    ) {
+                                                        Text(
+                                                            text = stringResource(R.string.cook_mode_substitute_action),
+                                                            style = typography.overline,
+                                                            color = colors.accent,
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
 
-                            HighlightedStepInstructionText(
-                                instruction = step.instruction,
-                                highlightedIngredients = if (onResolveIngredientTooltip != null) {
-                                    highlightedIngredients
-                                } else {
-                                    emptyList()
-                                },
-                                style = typography.bodyMedium,
-                                color = colors.ink,
-                                onIngredientClick = { openIngredientTooltip(it) },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-
-                        val timerSeconds = step.timerSeconds
-                        val showTimerButton = timerSeconds != null && timerSeconds > 0 && ActiveCookingTimerPolicy.shouldShowTimer(step)
-                        if (showTimerButton && timerSeconds != null) {
-                            Spacer(modifier = Modifier.height(spacing.lg))
-                            val timerLabel = step.title?.takeIf { it.isNotBlank() }
-                                ?: "${recipe.title} · #${page + 1}"
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .animateContentSize(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing))
-                                    .heightIn(min = sizes.primaryActionHeight)
-                                    .clip(shapes.buttonLarge)
-                                    .background(colors.bannerBackground)
-                                    .border(sizes.borderThin, colors.cardBorder, shapes.buttonLarge)
-                                    .clickable { onStartTimer(timerLabel, timerSeconds) }
-                                    .padding(horizontal = spacing.md, vertical = spacing.xs),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Timer,
-                                    contentDescription = null,
-                                    tint = colors.accent,
-                                    modifier = Modifier.size(sizes.iconMd),
-                                )
-                                Spacer(modifier = Modifier.width(spacing.xs))
-                                Text(
-                                    text = stringResource(
-                                        R.string.cook_mode_start_timer,
-                                        formatShortTimerLabel(timerSeconds),
-                                    ),
-                                    style = typography.button,
-                                    color = colors.bannerText,
-                                    maxLines = 2,
-                                    softWrap = true,
-                                )
+                            val timerSeconds = step.timerSeconds
+                            val showTimerButton = timerSeconds != null && timerSeconds > 0 && ActiveCookingTimerPolicy.shouldShowTimer(step)
+                            if (showTimerButton && timerSeconds != null) {
+                                Spacer(modifier = Modifier.height(spacing.lg))
+                                val timerLabel = step.title?.takeIf { it.isNotBlank() }
+                                    ?: "${recipe.title} · #${page + 1}"
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .animateContentSize(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing))
+                                        .heightIn(min = sizes.primaryActionHeight)
+                                        .clip(shapes.buttonLarge)
+                                        .background(colors.bannerBackground)
+                                        .border(sizes.borderThin, colors.cardBorder, shapes.buttonLarge)
+                                        .clickable { onStartTimer(timerLabel, timerSeconds) }
+                                        .padding(horizontal = spacing.md, vertical = spacing.xs),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Timer,
+                                        contentDescription = null,
+                                        tint = colors.accent,
+                                        modifier = Modifier.size(sizes.iconMd),
+                                    )
+                                    Spacer(modifier = Modifier.width(spacing.xs))
+                                    Text(
+                                        text = stringResource(
+                                            R.string.cook_mode_start_timer,
+                                            formatShortTimerLabel(timerSeconds),
+                                        ),
+                                        style = typography.button,
+                                        color = colors.bannerText,
+                                        maxLines = 2,
+                                        softWrap = true,
+                                    )
+                                }
                             }
                         }
                     }

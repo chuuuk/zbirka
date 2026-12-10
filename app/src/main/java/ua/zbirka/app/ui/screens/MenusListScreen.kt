@@ -519,6 +519,7 @@ private fun StandardMenuCard(
             .fillMaxWidth()
             .clip(shapes.card)
             .background(colors.surface)
+            .border(sizes.borderThin, colors.cardBorder, shapes.card)
             .clickable(onClick = onClick)
             .padding(spacing.md),
     ) {

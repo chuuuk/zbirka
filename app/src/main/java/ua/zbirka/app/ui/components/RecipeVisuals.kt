@@ -90,7 +90,9 @@ fun formatIngredientQuantity(ingredient: Ingredient): String {
         unit = ingredient.unit,
         customUnit = ingredient.customUnit,
     )
-    if (effectiveUnit == MeasurementUnit.TO_TASTE) {
+    if (effectiveUnit == MeasurementUnit.TO_TASTE ||
+        (ingredient.amount == null && effectiveUnit == null && UnitTokenNormalizer.isToTasteToken(ingredient.note))
+    ) {
         return stringResource(R.string.unit_to_taste)
     }
     val amountText = PortionScaler.formatAmount(

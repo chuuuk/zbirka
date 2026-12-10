@@ -27,13 +27,8 @@ object DraftValidationPolicy : DomainPolicy {
             .any { it.name.isNotBlank() }
         val hasValidStep = draft.steps.any { it.instruction.isNotBlank() }
 
-        val shouldAutoSave = hasTitle ||
-            draft.description.isNotBlank() ||
-            !draft.rawInputText.isNullOrBlank() ||
-            !draft.coverImagePath.isNullOrBlank() ||
-            !draft.sourceUrl.isNullOrBlank() ||
-            hasValidIngredient ||
-            hasValidStep
+        // Never auto-save a completely empty draft lacking a title, ingredients, and cooking steps.
+        val shouldAutoSave = hasTitle || hasValidIngredient || hasValidStep
 
         val errors = mutableListOf<DraftValidationError>()
         if (!hasTitle) {
