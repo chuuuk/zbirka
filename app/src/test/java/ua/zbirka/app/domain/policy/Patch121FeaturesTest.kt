@@ -44,7 +44,7 @@ class Patch121FeaturesTest {
         assertEquals(batch.size, batch.distinct().size)
         assertTrue(batch.all { it.length <= 24 })
         assertTrue(batch.none { it.contains("...") || it.contains("…") })
-        assertEquals(1, pool.count { it.contains("Борщ") })
+        assertEquals(1, pool.count { it.contains("борщ", ignoreCase = true) })
     }
 
     @Test

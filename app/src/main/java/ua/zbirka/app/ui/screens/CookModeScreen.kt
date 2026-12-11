@@ -463,26 +463,40 @@ fun CookModeScreen(
                     }
                 }
 
-                // Active parallel timers strip — horizontally centered below the progress bar
+                // Active parallel timers: sorted by nearest completion, collapsed into an expandable stack when > 1
                 if (activeTimers.isNotEmpty()) {
+                    val sortedTimers = remember(activeTimers) {
+                        activeTimers.sortedWith(
+                            compareBy<CookTimer> { it.status != CookTimerStatus.FINISHED }
+                                .thenBy { it.remainingSeconds },
+                        )
+                    }
+                    var timersExpanded by remember { mutableStateOf(false) }
+                    val visibleTimers = if (timersExpanded || sortedTimers.size == 1) {
+                        sortedTimers
+                    } else {
+                        listOf(sortedTimers.first())
+                    }
+                    val hiddenTimerCount = (sortedTimers.size - 1).coerceAtLeast(0)
+
                     Spacer(modifier = Modifier.height(spacing.sm))
-                    Box(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center,
+                        verticalArrangement = Arrangement.spacedBy(spacing.xs),
                     ) {
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(spacing.xs, Alignment.CenterHorizontally),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            activeTimers.forEach { timer ->
-                                ActiveTimerPill(
-                                    timer = timer,
-                                    onPause = { onPauseTimer(timer.id) },
-                                    onResume = { onResumeTimer(timer.id) },
-                                    onDismiss = { onDismissTimer(timer.id) },
-                                )
-                            }
+                        visibleTimers.forEachIndexed { idx, timer ->
+                            ActiveTimerPill(
+                                timer = timer,
+                                extraCountBadge = if (!timersExpanded && idx == 0 && hiddenTimerCount > 0) hiddenTimerCount else 0,
+                                onToggleExpand = if (sortedTimers.size > 1) {
+                                    { timersExpanded = !timersExpanded }
+                                } else {
+                                    null
+                                },
+                                onPause = { onPauseTimer(timer.id) },
+                                onResume = { onResumeTimer(timer.id) },
+                                onDismiss = { onDismissTimer(timer.id) },
+                            )
                         }
                     }
                 }
@@ -499,11 +513,11 @@ fun CookModeScreen(
                         .clip(shapes.card),
                 ) { page ->
                     val step = steps[page]
-                    val stepIngredients = remember(step, scaledRecipe, steps.size) {
-                        StepIngredientMatcher.matchForStep(
-                            step = step,
+                    val stepIngredients = remember(steps, page, scaledRecipe) {
+                        StepIngredientMatcher.matchForStepInSequence(
+                            steps = steps,
+                            stepIndex = page,
                             scaledIngredients = scaledRecipe.allIngredients,
-                            totalSteps = steps.size,
                         )
                     }
                     Surface(
@@ -1226,6 +1240,8 @@ fun CookModeScreen(
 @Composable
 private fun ActiveTimerPill(
     timer: CookTimer,
+    extraCountBadge: Int = 0,
+    onToggleExpand: (() -> Unit)? = null,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onDismiss: () -> Unit,
@@ -1242,9 +1258,12 @@ private fun ActiveTimerPill(
 
     Row(
         modifier = Modifier
+            .fillMaxWidth()
             .clip(shapes.button)
             .clipToBounds()
             .background(bg)
+            .border(sizes.borderThin, colors.cardBorder, shapes.button)
+            .then(if (onToggleExpand != null) Modifier.clickable(onClick = onToggleExpand) else Modifier)
             .padding(horizontal = spacing.sm, vertical = spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(spacing.xs),
@@ -1259,7 +1278,7 @@ private fun ActiveTimerPill(
             useThemeAccent = true,
             showHalo = true,
         )
-        Column {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = timer.label,
                 style = typography.caption,
@@ -1275,7 +1294,27 @@ private fun ActiveTimerPill(
                 },
                 style = typography.cardTitle,
                 color = timeColor,
+                maxLines = 1,
+                softWrap = false,
             )
+        }
+
+        if (extraCountBadge > 0) {
+            Box(
+                modifier = Modifier
+                    .clip(shapes.chip)
+                    .background(colors.accent)
+                    .padding(horizontal = spacing.xs, vertical = spacing.xxs),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "+$extraCountBadge",
+                    style = typography.caption,
+                    color = colors.onAccent,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
 
         if (timer.status != CookTimerStatus.FINISHED) {

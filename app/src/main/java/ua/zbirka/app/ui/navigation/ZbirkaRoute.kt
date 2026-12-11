@@ -60,11 +60,16 @@ object ShareIntakeParser {
         val clean = rawText?.trim().orEmpty()
         if (clean.isEmpty()) return null
         val urlMatch = urlRegex.find(clean)
-        return if (urlMatch != null && clean.length <= urlMatch.value.length + 32) {
-            SharedIntakePayload.Url(urlMatch.value)
-        } else {
-            SharedIntakePayload.Text(clean)
+        if (urlMatch != null) {
+            val cleanUrl = urlMatch.value.trimEnd('.', ',', ';', ':', '!', '?', ')', ']', '>', '"', '\'')
+            val extraChars = (clean.length - urlMatch.value.length).coerceAtLeast(0)
+            val lineCount = clean.lines().count { it.isNotBlank() }
+            // Treat shared title/caption + URL as a URL import unless it is clearly a full pasted multi-line recipe
+            if (extraChars <= 320 && lineCount <= 5) {
+                return SharedIntakePayload.Url(cleanUrl)
+            }
         }
+        return SharedIntakePayload.Text(clean)
     }
 }
 

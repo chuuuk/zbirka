@@ -25,7 +25,7 @@ class Patch120FeaturesTest {
             dayOfMonth = 24,
             isUkrainian = true,
         )
-        assertTrue(winterBreakfastUk.any { it.contains("Борщ") })
+        assertTrue(winterBreakfastUk.any { it.contains("борщ", ignoreCase = true) })
         assertTrue(winterBreakfastUk.any { it.contains("снідан", ignoreCase = true) })
         assertTrue(winterBreakfastUk.any { it.contains("святков", ignoreCase = true) })
         assertTrue(winterBreakfastUk.any { it.contains("зимов", ignoreCase = true) })

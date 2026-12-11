@@ -103,6 +103,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import ua.zbirka.app.data.ai.AiModelConfig
 import ua.zbirka.app.data.ai.GeminiAiImportClient
 import ua.zbirka.app.data.ai.ImportErrorMapper
 import ua.zbirka.app.data.local.AppEventLogger
@@ -1900,6 +1901,77 @@ private fun ZbirkaAppRoot(
                                 customListCount = customLists.size,
                                 hasApiKey = hasApiKey,
                                 isOnline = container.networkChecker.isOnline(),
+                                onSaveAiConfig = { primary, fallbacks, apiKeyOverride ->
+                                    val safePrimary = AiModelConfig.sanitizeModelName(primary)
+                                    AiModelConfig.setFallbackModels(fallbacks)
+                                    scope.launch {
+                                        container.settingsRepository.updateSettings { it.copy(aiModelName = safePrimary) }
+                                        if (!apiKeyOverride.isNullOrBlank()) {
+                                            container.secretStore.saveGeminiApiKey(apiKeyOverride)
+                                            hasApiKey = container.secretStore.hasGeminiApiKey()
+                                        }
+                                    }
+                                },
+                                onExportAiConfigJson = {
+                                    val savedKey = container.secretStore.readGeminiApiKey()
+                                    AiModelConfig.exportConfigJson(
+                                        ua.zbirka.app.data.ai.AiConfigBundle(
+                                            primaryModel = settings.aiModelName,
+                                            fallbackModels = AiModelConfig.getFallbackModels(),
+                                            apiKeys = listOfNotNull(savedKey),
+                                        ),
+                                    )
+                                },
+                                onRunUrlDiagnostic = {
+                                    val sampleUrl = "https://www.allrecipes.com/recipe/21014/good-old-fashioned-pancakes/"
+                                    val startMs = System.currentTimeMillis()
+                                    val result = container.webRecipeExtractor.fetchAndExtract(sampleUrl)
+                                    val elapsedMs = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
+                                    val summary = result.fold(
+                                        onSuccess = { extracted ->
+                                            val title = when (extracted) {
+                                                is WebExtractionResult.StructuredDraft -> extracted.draft.title
+                                                is WebExtractionResult.CaptionPreview -> extracted.pageTitle.orEmpty()
+                                            }
+                                            val core = ua.zbirka.app.domain.policy.DishMetadataPolicy.resolveDishCore(title)
+                                            val type = ua.zbirka.app.domain.policy.DishMetadataPolicy.resolveDishType(title)
+                                            "URL OK (${elapsedMs}ms): title='$title', dishCore='$core', dishType='${type ?: "-"}'"
+                                        },
+                                        onFailure = { err ->
+                                            "URL FAIL (${elapsedMs}ms): ${err.message}"
+                                        },
+                                    )
+                                    AppEventLogger.log("DIAG_URL", summary)
+                                    summary
+                                },
+                                onRunApiPingDiagnostic = {
+                                    val key = container.secretStore.readGeminiApiKey()
+                                    if (key == null) {
+                                        "API key missing."
+                                    } else {
+                                        container.geminiAiImportClient.pingActiveModel(key, settings.aiModelName).fold(
+                                            onSuccess = { (model, ms) ->
+                                                val msg = "Ping OK: model=$model (${ms}ms)"
+                                                AppEventLogger.log("DIAG_PING", msg)
+                                                msg
+                                            },
+                                            onFailure = { err ->
+                                                val msg = "Ping FAIL: ${err.message}"
+                                                AppEventLogger.log("DIAG_PING", msg)
+                                                msg
+                                            },
+                                        )
+                                    }
+                                },
+                                onRunIntegrityDiagnostic = {
+                                    val report = ua.zbirka.app.domain.policy.LibraryIntegrityPolicy.inspect(
+                                        recipes = allRecipes,
+                                        menus = allMenus,
+                                    )
+                                    val summary = report.toConciseSummary()
+                                    AppEventLogger.log("DIAG_INTEGRITY", summary)
+                                    summary
+                                },
                                 onBack = {
                                     coverExplicitlyRemoved = false
                                     backStack = backStack.pop()

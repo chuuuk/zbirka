@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -268,143 +269,87 @@ fun ShoppingListScreen(
                         }
                     }
                 } else {
-                    val toBuyItems = items.filter { !it.isChecked }
-                    val atHomeItems = items.filter { it.isChecked }
-
-                    if (toBuyItems.isNotEmpty() && atHomeItems.isNotEmpty()) {
-                        item(key = "section_to_buy") {
-                            Text(
-                                text = stringResource(R.string.shopping_section_to_buy),
-                                style = typography.overline,
-                                color = colors.inkMuted,
-                                modifier = Modifier.padding(top = spacing.xs, bottom = spacing.xxs),
-                            )
-                        }
-                    }
-
-                    items(toBuyItems, key = { it.id }) { item ->
-                        val qtyText = formatShoppingItemQuantity(item, unitLabels)
-                        Row(
+                    val sortedItems = items.sortedBy { it.isChecked }
+                    item(key = "unified_shopping_card") {
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(shapes.card)
                                 .background(colors.surface)
-                                .border(sizes.borderThin, colors.cardBorder, shapes.card)
-                                .clickable { onToggleItemChecked(item.id, !item.isChecked) }
-                                .padding(horizontal = spacing.md, vertical = spacing.sm),
-                            verticalAlignment = Alignment.CenterVertically,
+                                .border(sizes.borderThin, colors.cardBorder, shapes.card),
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(sizes.checkboxSize)
-                                    .clip(CircleShape)
-                                    .background(colors.surface)
-                                    .border(sizes.borderThin, colors.outlineStrong, CircleShape),
-                                contentAlignment = Alignment.Center,
-                            ) {}
-
-                            Spacer(modifier = Modifier.width(spacing.sm))
-
-                            Text(
-                                text = item.name,
-                                style = typography.body,
-                                color = colors.ink,
-                                modifier = Modifier.weight(1f),
-                            )
-
-                            if (qtyText.isNotBlank()) {
-                                Spacer(modifier = Modifier.width(spacing.sm))
-                                Text(
-                                    text = qtyText,
-                                    style = typography.cardTitle,
-                                    color = colors.ink,
-                                )
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .size(sizes.minTouchTarget)
-                                    .clip(CircleShape)
-                                    .clickable { onDeleteItem(item.id) },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = stringResource(R.string.cd_remove_item),
-                                    tint = colors.inkMuted,
-                                    modifier = Modifier.size(sizes.iconSm),
-                                )
-                            }
-                        }
-                    }
-
-                    if (atHomeItems.isNotEmpty()) {
-                        item(key = "section_at_home") {
-                            Text(
-                                text = stringResource(R.string.shopping_section_at_home),
-                                style = typography.overline,
-                                color = colors.inkMuted,
-                                modifier = Modifier.padding(top = spacing.sm, bottom = spacing.xxs),
-                            )
-                        }
-
-                        items(atHomeItems, key = { it.id }) { item ->
-                            val qtyText = formatShoppingItemQuantity(item, unitLabels)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(shapes.card)
-                                    .background(colors.surfaceMuted)
-                                    .border(sizes.borderThin, colors.cardBorder, shapes.card)
-                                    .clickable { onToggleItemChecked(item.id, !item.isChecked) }
-                                    .padding(horizontal = spacing.md, vertical = spacing.sm),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(
+                            sortedItems.forEachIndexed { idx, item ->
+                                val qtyText = formatShoppingItemQuantity(item, unitLabels)
+                                Row(
                                     modifier = Modifier
-                                        .size(sizes.checkboxSize)
-                                        .clip(CircleShape)
-                                        .background(colors.accent),
-                                    contentAlignment = Alignment.Center,
+                                        .fillMaxWidth()
+                                        .clickable { onToggleItemChecked(item.id, !item.isChecked) }
+                                        .padding(horizontal = spacing.md, vertical = spacing.xs),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = null,
-                                        tint = colors.onAccent,
-                                        modifier = Modifier.size(sizes.iconSm),
-                                    )
-                                }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(sizes.checkboxSize)
+                                            .clip(CircleShape)
+                                            .background(if (item.isChecked) colors.accent else colors.surface)
+                                            .then(
+                                                if (item.isChecked) Modifier
+                                                else Modifier.border(sizes.borderThin, colors.outlineStrong, CircleShape),
+                                            ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (item.isChecked) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = null,
+                                                tint = colors.onAccent,
+                                                modifier = Modifier.size(sizes.iconSm),
+                                            )
+                                        }
+                                    }
 
-                                Spacer(modifier = Modifier.width(spacing.sm))
-
-                                Text(
-                                    text = item.name,
-                                    style = typography.body.copy(textDecoration = TextDecoration.LineThrough),
-                                    color = colors.inkMuted,
-                                    modifier = Modifier.weight(1f),
-                                )
-
-                                if (qtyText.isNotBlank()) {
                                     Spacer(modifier = Modifier.width(spacing.sm))
-                                    Text(
-                                        text = qtyText,
-                                        style = typography.cardTitle,
-                                        color = colors.inkMuted,
-                                    )
-                                }
 
-                                Box(
-                                    modifier = Modifier
-                                        .size(sizes.minTouchTarget)
-                                        .clip(CircleShape)
-                                        .clickable { onDeleteItem(item.id) },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = stringResource(R.string.cd_remove_item),
-                                        tint = colors.inkMuted,
-                                        modifier = Modifier.size(sizes.iconSm),
+                                    Text(
+                                        text = item.name,
+                                        style = if (item.isChecked) {
+                                            typography.body.copy(textDecoration = TextDecoration.LineThrough)
+                                        } else {
+                                            typography.body
+                                        },
+                                        color = if (item.isChecked) colors.inkMuted else colors.ink,
+                                        modifier = Modifier.weight(1f),
+                                    )
+
+                                    if (qtyText.isNotBlank()) {
+                                        Spacer(modifier = Modifier.width(spacing.sm))
+                                        Text(
+                                            text = qtyText,
+                                            style = typography.cardTitle,
+                                            color = if (item.isChecked) colors.inkMuted else colors.ink,
+                                        )
+                                    }
+
+                                    Box(
+                                        modifier = Modifier
+                                            .size(sizes.minTouchTarget)
+                                            .clip(CircleShape)
+                                            .clickable { onDeleteItem(item.id) },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = stringResource(R.string.cd_remove_item),
+                                            tint = colors.inkMuted,
+                                            modifier = Modifier.size(sizes.iconSm),
+                                        )
+                                    }
+                                }
+                                if (idx < sortedItems.lastIndex) {
+                                    HorizontalDivider(
+                                        thickness = sizes.borderThin,
+                                        color = colors.blockBorder,
+                                        modifier = Modifier.padding(horizontal = spacing.md),
                                     )
                                 }
                             }

@@ -3,6 +3,8 @@ package ua.zbirka.app.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -29,6 +31,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -41,16 +44,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import ua.zbirka.app.BuildConfig
 import ua.zbirka.app.R
+import ua.zbirka.app.data.ai.AiConfigBundle
+import ua.zbirka.app.data.ai.AiModelConfig
 import ua.zbirka.app.data.local.AppEventLogger
 import ua.zbirka.app.domain.model.AppSettings
 import ua.zbirka.app.ui.components.ZbirkaScreenSurface
@@ -72,6 +80,11 @@ fun EngineeringMenuScreen(
     customListCount: Int,
     hasApiKey: Boolean,
     isOnline: Boolean,
+    onSaveAiConfig: (primaryModel: String, fallbacks: List<String>, apiKeyOverride: String?) -> Unit = { _, _, _ -> },
+    onExportAiConfigJson: () -> String = { AiModelConfig.exportConfigJson(AiConfigBundle(primaryModel = settings.aiModelName)) },
+    onRunUrlDiagnostic: (suspend () -> String)? = null,
+    onRunApiPingDiagnostic: (suspend () -> String)? = null,
+    onRunIntegrityDiagnostic: (() -> String)? = null,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -80,15 +93,63 @@ fun EngineeringMenuScreen(
     val spacing = ZbirkaTheme.spacing
     val sizes = ZbirkaTheme.sizes
     val shapes = ZbirkaTheme.shapes
+    val scope = rememberCoroutineScope()
 
     val logEntries by AppEventLogger.entries.collectAsStateWithLifecycle()
 
-    var versionExpanded by remember { mutableStateOf(true) }
+    // All spoiler sections start collapsed by default
+    var versionExpanded by remember { mutableStateOf(false) }
+    var aiConfigExpanded by remember { mutableStateOf(false) }
     var diagnosticsExpanded by remember { mutableStateOf(false) }
-    var logsExpanded by remember { mutableStateOf(true) }
+    var logsExpanded by remember { mutableStateOf(false) }
     var copiedLogs by remember { mutableStateOf(false) }
     var diagFeedback by remember { mutableStateOf<String?>(null) }
+    var configFeedback by remember { mutableStateOf<String?>(null) }
+    var primaryModelInput by remember(settings.aiModelName) { mutableStateOf(settings.aiModelName) }
+    var fallbacksInput by remember { mutableStateOf(AiModelConfig.getFallbackModels().joinToString(", ")) }
+    var apiKeyOverrideInput by remember { mutableStateOf("") }
+    var isRunningDiag by remember { mutableStateOf(false) }
     val diagDoneLabel = stringResource(R.string.engineering_diag_done)
+
+    val importConfigLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            val raw = runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+            }.getOrNull().orEmpty()
+            AiModelConfig.parseConfigJson(raw).onSuccess { bundle ->
+                primaryModelInput = bundle.primaryModel
+                fallbacksInput = bundle.fallbackModels.joinToString(", ")
+                val firstKey = bundle.apiKeys.firstOrNull()
+                onSaveAiConfig(bundle.primaryModel, bundle.fallbackModels, firstKey)
+                configFeedback = "Imported JSON config: primary=${bundle.primaryModel}, fallbacks=${bundle.fallbackModels.size}"
+                AppEventLogger.log("AI_CONFIG", configFeedback.orEmpty())
+            }.onFailure { err ->
+                configFeedback = "Config import failed: ${err.message}"
+                AppEventLogger.log("AI_CONFIG", configFeedback.orEmpty())
+            }
+        }
+    }
+
+    val exportConfigLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val payload = onExportAiConfigJson()
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(payload.toByteArray(Charsets.UTF_8))
+                }
+            }.onSuccess {
+                configFeedback = "Exported AI config JSON successfully."
+                AppEventLogger.log("AI_CONFIG", configFeedback.orEmpty())
+            }.onFailure { err ->
+                configFeedback = "Config export failed: ${err.message}"
+                AppEventLogger.log("AI_CONFIG", configFeedback.orEmpty())
+            }
+        }
+    }
 
     ZbirkaScreenSurface {
         Column(
@@ -156,6 +217,17 @@ fun EngineeringMenuScreen(
                         )
                     }
 
+                    Text(
+                        text = stringResource(R.string.changelog_1_2_4_title),
+                        style = typography.cardTitle,
+                        color = colors.accent,
+                    )
+                    Text(
+                        text = stringResource(R.string.changelog_1_2_4_body),
+                        style = typography.caption,
+                        color = colors.ink,
+                    )
+                    Spacer(modifier = Modifier.height(spacing.xs))
                     Text(
                         text = stringResource(R.string.changelog_1_2_3_title),
                         style = typography.cardTitle,
@@ -301,7 +373,128 @@ fun EngineeringMenuScreen(
                 }
             }
 
-            // Accordion 2: Testing & diagnostics
+            // Accordion 2: AI Config & Fallback Chain (manual edit + JSON import/export)
+            EngineeringAccordionCard(
+                title = stringResource(R.string.engineering_section_ai_config),
+                expanded = aiConfigExpanded,
+                onToggle = { aiConfigExpanded = !aiConfigExpanded },
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                    Text(
+                        text = stringResource(R.string.engineering_ai_primary_label),
+                        style = typography.overline,
+                        color = colors.inkMuted,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shapes.button)
+                            .background(colors.background)
+                            .border(sizes.borderThin, colors.blockBorder, shapes.button)
+                            .padding(horizontal = spacing.md, vertical = spacing.sm),
+                    ) {
+                        BasicTextField(
+                            value = primaryModelInput,
+                            onValueChange = { primaryModelInput = it },
+                            singleLine = true,
+                            textStyle = typography.bodyMedium.copy(color = colors.ink),
+                            cursorBrush = SolidColor(colors.accent),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    Text(
+                        text = stringResource(R.string.engineering_ai_fallbacks_label),
+                        style = typography.overline,
+                        color = colors.inkMuted,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shapes.button)
+                            .background(colors.background)
+                            .border(sizes.borderThin, colors.blockBorder, shapes.button)
+                            .padding(horizontal = spacing.md, vertical = spacing.sm),
+                    ) {
+                        BasicTextField(
+                            value = fallbacksInput,
+                            onValueChange = { fallbacksInput = it },
+                            singleLine = true,
+                            textStyle = typography.bodyMedium.copy(color = colors.ink),
+                            cursorBrush = SolidColor(colors.accent),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    Text(
+                        text = stringResource(R.string.engineering_ai_apikey_label),
+                        style = typography.overline,
+                        color = colors.inkMuted,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shapes.button)
+                            .background(colors.background)
+                            .border(sizes.borderThin, colors.blockBorder, shapes.button)
+                            .padding(horizontal = spacing.md, vertical = spacing.sm),
+                    ) {
+                        BasicTextField(
+                            value = apiKeyOverrideInput,
+                            onValueChange = { apiKeyOverrideInput = it },
+                            singleLine = true,
+                            textStyle = typography.bodyMedium.copy(color = colors.ink),
+                            cursorBrush = SolidColor(colors.accent),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    DiagnosticActionButton(
+                        label = stringResource(R.string.engineering_ai_save_config),
+                        onClick = {
+                            val parsedFallbacks = fallbacksInput
+                                .split(',')
+                                .map { it.trim() }
+                                .filter { it.isNotEmpty() }
+                            onSaveAiConfig(
+                                primaryModelInput.trim(),
+                                parsedFallbacks,
+                                apiKeyOverrideInput.trim().ifEmpty { null },
+                            )
+                            apiKeyOverrideInput = ""
+                            configFeedback = "Saved AI config (primary=${AiModelConfig.sanitizeModelName(primaryModelInput)})."
+                            AppEventLogger.log("AI_CONFIG", configFeedback.orEmpty())
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    ) {
+                        DiagnosticActionButton(
+                            label = stringResource(R.string.engineering_ai_import_json),
+                            onClick = { importConfigLauncher.launch(arrayOf("application/json", "*/*")) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        DiagnosticActionButton(
+                            label = stringResource(R.string.engineering_ai_export_json),
+                            onClick = { exportConfigLauncher.launch("zbirka-ai-config.json") },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+
+                    if (configFeedback != null) {
+                        Text(
+                            text = configFeedback.orEmpty(),
+                            style = typography.caption,
+                            color = colors.accent,
+                        )
+                    }
+                }
+            }
+
+            // Accordion 3: Testing & diagnostics (built-in tests 1, 2, 3)
             EngineeringAccordionCard(
                 title = stringResource(R.string.engineering_section_diagnostics),
                 expanded = diagnosticsExpanded,
@@ -319,6 +512,7 @@ fun EngineeringMenuScreen(
                         DiagnosticRow("Theme", settings.themeMode.name)
                         DiagnosticRow("Language", settings.language.name)
                         DiagnosticRow("AI Model", settings.aiModelName)
+                        DiagnosticRow("Session Model", AiModelConfig.getSessionWorkingModel() ?: "auto")
                         DiagnosticRow(
                             "Gemini API Key",
                             stringResource(
@@ -336,6 +530,43 @@ fun EngineeringMenuScreen(
                             "$recipeCount recipes · $menuCount menus · $customListCount lists · $draftCount drafts",
                         )
                     }
+
+                    // Built-in Diagnostic Tests 1, 2, 3
+                    DiagnosticActionButton(
+                        label = stringResource(R.string.engineering_diag_test_url),
+                        onClick = {
+                            if (!isRunningDiag) {
+                                isRunningDiag = true
+                                diagFeedback = "Running URL fetch & parse..."
+                                scope.launch {
+                                    diagFeedback = onRunUrlDiagnostic?.invoke() ?: diagDoneLabel
+                                    isRunningDiag = false
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    DiagnosticActionButton(
+                        label = stringResource(R.string.engineering_diag_test_ping),
+                        onClick = {
+                            if (!isRunningDiag) {
+                                isRunningDiag = true
+                                diagFeedback = "Pinging Gemini API..."
+                                scope.launch {
+                                    diagFeedback = onRunApiPingDiagnostic?.invoke() ?: diagDoneLabel
+                                    isRunningDiag = false
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    DiagnosticActionButton(
+                        label = stringResource(R.string.engineering_diag_test_integrity),
+                        onClick = {
+                            diagFeedback = onRunIntegrityDiagnostic?.invoke() ?: diagDoneLabel
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),

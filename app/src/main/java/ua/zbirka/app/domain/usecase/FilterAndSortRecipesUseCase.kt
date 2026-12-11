@@ -3,6 +3,7 @@ package ua.zbirka.app.domain.usecase
 import ua.zbirka.app.domain.model.Recipe
 import ua.zbirka.app.domain.model.RecipeFilter
 import ua.zbirka.app.domain.model.RecipeSortOption
+import ua.zbirka.app.domain.policy.DishMetadataPolicy
 import ua.zbirka.app.domain.policy.UkrainianSearchNormalizer
 
 /**
@@ -30,14 +31,20 @@ class FilterAndSortRecipesUseCase : DomainUseCase {
             }
 
             if (filter.query.isNotBlank()) {
+                val resolvedCore = DishMetadataPolicy.resolveDishCore(recipe.title, recipe.dishCore)
+                val resolvedType = DishMetadataPolicy.resolveDishType(recipe.title, recipe.description, recipe.dishType)
                 val searchableFields = buildList {
                     add(recipe.title)
                     add(recipe.description)
+                    if (resolvedCore.isNotBlank()) add(resolvedCore)
+                    if (!resolvedType.isNullOrBlank()) add(resolvedType)
                     recipe.tags.forEach { add(it.name) }
                     recipe.allIngredients.forEach { add(it.name) }
                 }.toTypedArray()
 
-                if (!UkrainianSearchNormalizer.matchesAllTerms(filter.query, *searchableFields)) {
+                val standardMatch = UkrainianSearchNormalizer.matchesAllTerms(filter.query, *searchableFields)
+                val spellingMatch = DishMetadataPolicy.matchesSpellingQuery(filter.query, *searchableFields)
+                if (!standardMatch && !spellingMatch) {
                     return@filter false
                 }
             }

@@ -52,13 +52,14 @@ class Phase28ThemeIconAndRetryTest {
     @Test
     fun geminiRetryableErrorClassifierMatchesTransient503AndTimeoutOnly() {
         assertTrue(AiModelConfig.isRetryableError(GeminiHttpException(503)))
+        assertTrue(AiModelConfig.isRetryableError(GeminiHttpException(429)))
         assertTrue(AiModelConfig.isRetryableError(GeminiHttpException(502)))
         assertTrue(AiModelConfig.isRetryableError(GeminiHttpException(504)))
         assertTrue(AiModelConfig.isRetryableError(SocketTimeoutException("timeout")))
 
         assertFalse(AiModelConfig.isRetryableError(GeminiHttpException(401)))
         assertFalse(AiModelConfig.isRetryableError(GeminiHttpException(403)))
-        assertFalse(AiModelConfig.isRetryableError(GeminiHttpException(429)))
+        assertFalse(AiModelConfig.isRetryableError(GeminiHttpException(404)))
         assertFalse(AiModelConfig.isRetryableError(IllegalArgumentException("bad input")))
     }
 }

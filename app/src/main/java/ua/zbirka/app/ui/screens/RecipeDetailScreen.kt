@@ -731,7 +731,6 @@ fun RecipeDetailScreen(
                                                     .clip(shapes.chip)
                                                     .background(colors.surfaceMuted)
                                                     .border(sizes.borderThin, colors.outline, shapes.chip)
-                                                    .clickable { onStartStepTimer(timerLabel, timerSec) }
                                                     .padding(horizontal = spacing.md, vertical = spacing.xs),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {

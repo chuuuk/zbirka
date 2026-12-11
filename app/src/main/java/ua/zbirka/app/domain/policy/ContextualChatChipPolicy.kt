@@ -159,7 +159,8 @@ object ContextualChatChipPolicy {
     }
 
     private fun shortenDishName(raw: String): String {
-        val firstWord = raw.trim().split(Regex("\\s+")).firstOrNull().orEmpty()
-        return if (firstWord.length <= 12) firstWord else firstWord.take(12)
+        val core = DishMetadataPolicy.resolveDishCore(raw)
+        val clean = core.ifBlank { raw.trim().split(Regex("\\s+")).firstOrNull().orEmpty() }
+        return if (clean.length <= 14) clean else clean.take(14)
     }
 }

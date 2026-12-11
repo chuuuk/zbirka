@@ -35,6 +35,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -151,17 +152,17 @@ fun HighlightedStepInstructionText(
                 withLink(
                     LinkAnnotation.Clickable(
                         tag = "ingredient_${match.start}",
+                        styles = TextLinkStyles(
+                            style = SpanStyle(
+                                color = color,
+                                fontWeight = FontWeight.Medium,
+                                textDecoration = TextDecoration.None,
+                            ),
+                        ),
                         linkInteractionListener = { onIngredientClick(match.ingredientName) },
                     ),
                 ) {
-                    withStyle(
-                        SpanStyle(
-                            color = color,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                    ) {
-                        append(slice)
-                    }
+                    append(slice)
                 }
                 cursor = match.end
             }

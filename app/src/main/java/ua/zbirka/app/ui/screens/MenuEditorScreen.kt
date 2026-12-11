@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -67,6 +68,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.launch
@@ -367,40 +369,12 @@ fun MenuEditorScreen(
                         .padding(top = spacing.xs, bottom = spacing.xl),
                     verticalArrangement = Arrangement.spacedBy(spacing.md),
                 ) {
-                    // 1. Mascot greeting & contextual hint bubble
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-                    ) {
-                        StrawberryMascot(
-                            mood = StrawberryMascotMood.WELCOME,
-                            size = sizes.iconControl,
-                            useThemeAccent = true,
-                            showHalo = false,
-                        )
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(shapes.card)
-                                .background(colors.surface)
-                                .border(sizes.borderThin, colors.cardBorder, shapes.card)
-                                .padding(horizontal = spacing.md, vertical = spacing.sm),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.menu_editor_mascot_greeting),
-                                style = typography.bodyMedium,
-                                color = colors.ink,
-                            )
-                        }
-                    }
-
-                    // 2. Title ("НАЗВА") + Quick occasion chips
+                    // 1. Title ("Назва" — prominent) + Quick occasion chips pulled upward
                     Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
                         Text(
                             text = stringResource(R.string.menu_field_title),
-                            style = typography.overline,
-                            color = colors.inkMuted,
+                            style = typography.cardTitle,
+                            color = colors.ink,
                         )
                         EditorTextField(
                             value = title,
@@ -440,7 +414,7 @@ fun MenuEditorScreen(
                         }
                     }
 
-                    // 3. Combined Date & Guests card
+                    // 2. Combined Date & Guests card
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -530,7 +504,7 @@ fun MenuEditorScreen(
                         }
                     }
 
-                    // 4. Inline AI Menu Builder Card ("Скласти меню з ШІ")
+                    // 3. Inline "Menu assistance" ("Допомога з меню") card with strawberry mascot + hint inside
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -542,19 +516,26 @@ fun MenuEditorScreen(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
-                                contentDescription = null,
-                                tint = colors.accent,
-                                modifier = Modifier.size(sizes.iconSm),
+                            StrawberryMascot(
+                                mood = StrawberryMascotMood.WELCOME,
+                                size = sizes.mascotSm,
+                                useThemeAccent = true,
+                                showHalo = false,
                             )
-                            Text(
-                                text = stringResource(R.string.menu_ai_builder_title),
-                                style = typography.cardTitle,
-                                color = colors.bannerText,
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.menu_ai_builder_title),
+                                    style = typography.cardTitle,
+                                    color = colors.bannerText,
+                                )
+                                Text(
+                                    text = stringResource(R.string.menu_editor_mascot_greeting),
+                                    style = typography.caption,
+                                    color = colors.bannerSubtext,
+                                )
+                            }
                         }
 
                         EditorTextField(
@@ -782,7 +763,8 @@ fun MenuEditorScreen(
                                 }
                             }
 
-                            // Inline quick-add dish row: [Dish name] [Qty] [Link existing recipe] [+]
+                            // Inline quick-add row: fast dot-split entry for Drinks, or dish + qty + recipe link for food
+                            val isDrinksSection = MenuDrinksHelper.isDrinksCourse(course.title)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(spacing.xs),
@@ -799,7 +781,9 @@ fun MenuEditorScreen(
                                 ) {
                                     if (dishNameInput.isEmpty()) {
                                         Text(
-                                            text = stringResource(R.string.menu_dish_name_placeholder),
+                                            text = stringResource(
+                                                if (isDrinksSection) R.string.menu_drink_fast_placeholder else R.string.menu_dish_name_placeholder,
+                                            ),
                                             style = typography.caption,
                                             color = colors.inkMuted,
                                             maxLines = 1,
@@ -816,49 +800,51 @@ fun MenuEditorScreen(
                                     )
                                 }
 
-                                Box(
-                                    modifier = Modifier
-                                        .width(sizes.listThumbnailCompact)
-                                        .height(sizes.minTouchTarget)
-                                        .clip(shapes.iconControl)
-                                        .background(colors.surfaceMuted)
-                                        .padding(horizontal = spacing.xs),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (dishQtyInput.isEmpty()) {
-                                        Text(
-                                            text = stringResource(R.string.menu_dish_qty_placeholder),
-                                            style = typography.caption,
-                                            color = colors.inkMuted,
-                                            maxLines = 1,
-                                            softWrap = false,
+                                if (!isDrinksSection) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(sizes.listThumbnailCompact)
+                                            .height(sizes.minTouchTarget)
+                                            .clip(shapes.iconControl)
+                                            .background(colors.surfaceMuted)
+                                            .padding(horizontal = spacing.xs),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (dishQtyInput.isEmpty()) {
+                                            Text(
+                                                text = stringResource(R.string.menu_dish_qty_placeholder),
+                                                style = typography.caption,
+                                                color = colors.inkMuted,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                            )
+                                        }
+                                        BasicTextField(
+                                            value = dishQtyInput,
+                                            onValueChange = { draftDishQtys[course.id] = it },
+                                            singleLine = true,
+                                            textStyle = typography.caption.copy(color = colors.ink),
+                                            cursorBrush = SolidColor(colors.accent),
+                                            modifier = Modifier.fillMaxWidth(),
                                         )
                                     }
-                                    BasicTextField(
-                                        value = dishQtyInput,
-                                        onValueChange = { draftDishQtys[course.id] = it },
-                                        singleLine = true,
-                                        textStyle = typography.caption.copy(color = colors.ink),
-                                        cursorBrush = SolidColor(colors.accent),
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-                                }
 
-                                Box(
-                                    modifier = Modifier
-                                        .size(sizes.minTouchTarget)
-                                        .clip(shapes.iconControl)
-                                        .background(colors.mascotButtonBackground)
-                                        .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.iconControl)
-                                        .clickable { pickerCourseId = course.id },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Description,
-                                        contentDescription = stringResource(R.string.menu_pick_dishes_title),
-                                        tint = colors.accent,
-                                        modifier = Modifier.size(sizes.iconSm),
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(sizes.minTouchTarget)
+                                            .clip(shapes.iconControl)
+                                            .background(colors.mascotButtonBackground)
+                                            .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.iconControl)
+                                            .clickable { pickerCourseId = course.id },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Description,
+                                            contentDescription = stringResource(R.string.menu_pick_dishes_title),
+                                            tint = colors.accent,
+                                            modifier = Modifier.size(sizes.iconSm),
+                                        )
+                                    }
                                 }
 
                                 Box(
@@ -869,33 +855,44 @@ fun MenuEditorScreen(
                                         .clickable {
                                             val cleanName = dishNameInput.trim()
                                             if (cleanName.isNotEmpty()) {
+                                                val entries = if (isDrinksSection) {
+                                                    cleanName.split('.').map { it.trim() }.filter { it.isNotEmpty() }
+                                                } else {
+                                                    listOf(cleanName)
+                                                }
                                                 val parsedIntQty = dishQtyInput.trim().toIntOrNull()
                                                 val customQtyLabel = if (parsedIntQty == null) dishQtyInput.trim().ifEmpty { null } else null
-                                                val matchedRecipe = MenuDishLinkPolicy.findBestMatchingRecipe(cleanName, realRecipes)
-                                                val newDish = if (matchedRecipe != null && customQtyLabel == null) {
-                                                    MenuDish(
-                                                        recipeId = matchedRecipe.id,
-                                                        order = course.dishes.size + 1,
-                                                        servingsOverride = parsedIntQty ?: guestCount,
-                                                    )
-                                                } else {
-                                                    MenuDishLinkPolicy.createUnlinkedDish(
-                                                        title = cleanName,
-                                                        order = course.dishes.size + 1,
-                                                        servingsOverride = parsedIntQty ?: guestCount,
-                                                        quantityLabel = customQtyLabel,
-                                                    )
+                                                var nextOrder = course.dishes.size + 1
+                                                val addedDishes = entries.map { entryName ->
+                                                    val matchedRecipe = MenuDishLinkPolicy.findBestMatchingRecipe(entryName, realRecipes)
+                                                    val item = if (matchedRecipe != null && customQtyLabel == null) {
+                                                        MenuDish(
+                                                            recipeId = matchedRecipe.id,
+                                                            order = nextOrder,
+                                                            servingsOverride = parsedIntQty ?: guestCount,
+                                                        )
+                                                    } else {
+                                                        MenuDishLinkPolicy.createUnlinkedDish(
+                                                            title = entryName,
+                                                            order = nextOrder,
+                                                            servingsOverride = parsedIntQty ?: guestCount,
+                                                            quantityLabel = customQtyLabel,
+                                                        )
+                                                    }
+                                                    nextOrder += 1
+                                                    item
                                                 }
                                                 courses = courses.map { c ->
-                                                    if (c.id == course.id && c.dishes.none { it.recipeId == newDish.recipeId }) {
-                                                        c.copy(dishes = c.dishes + newDish)
+                                                    if (c.id == course.id) {
+                                                        val existingIds = c.dishes.map { it.recipeId }.toSet()
+                                                        c.copy(dishes = c.dishes + addedDishes.filterNot { it.recipeId in existingIds })
                                                     } else {
                                                         c
                                                     }
                                                 }
                                                 draftDishNames[course.id] = ""
                                                 draftDishQtys[course.id] = ""
-                                            } else {
+                                            } else if (!isDrinksSection) {
                                                 pickerCourseId = course.id
                                             }
                                         },
@@ -949,39 +946,40 @@ fun MenuEditorScreen(
                     }
                 }
 
-                // Pinned bottom Save CTA with crisp top border
-                HorizontalDivider(thickness = sizes.borderThin, color = colors.blockBorder)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(colors.background)
-                        .padding(horizontal = spacing.screenHorizontal, vertical = spacing.sm),
-                ) {
-                    val canSave = title.isNotBlank() || courses.any { it.dishes.isNotEmpty() }
-                    Box(
+                // Pinned bottom Save CTA: hidden while IME is open, enabled only when both title & >= 1 dish exist
+                val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+                if (!isImeVisible) {
+                    HorizontalDivider(thickness = sizes.borderThin, color = colors.blockBorder)
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(sizes.primaryActionHeight)
-                            .clip(shapes.buttonLarge)
-                            .background(if (canSave) colors.accent else colors.surfaceMuted)
-                            .clickable(enabled = canSave) {
-                                val finalTitle = title.trim().ifBlank { defaultMains }
-                                title = finalTitle
-                                onSave(buildMenuSnapshot(isDraft = false))
-                            },
-                        contentAlignment = Alignment.Center,
+                            .background(colors.background)
+                            .padding(horizontal = spacing.screenHorizontal, vertical = spacing.sm),
                     ) {
-                        Text(
-                            text = stringResource(
-                                if (existingMenu == null || existingMenu.isDraft) {
-                                    R.string.menu_create_cta
-                                } else {
-                                    R.string.action_save
+                        val canSave = title.isNotBlank() && courses.any { it.dishes.isNotEmpty() }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(sizes.primaryActionHeight)
+                                .clip(shapes.buttonLarge)
+                                .background(if (canSave) colors.accent else colors.surfaceMuted)
+                                .clickable(enabled = canSave) {
+                                    onSave(buildMenuSnapshot(isDraft = false))
                                 },
-                            ),
-                            style = typography.button,
-                            color = if (canSave) colors.onAccent else colors.inkMuted,
-                        )
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    if (existingMenu == null || existingMenu.isDraft) {
+                                        R.string.menu_create_cta
+                                    } else {
+                                        R.string.action_save
+                                    },
+                                ),
+                                style = typography.button,
+                                color = if (canSave) colors.onAccent else colors.inkMuted,
+                            )
+                        }
                     }
                 }
             }
@@ -1168,6 +1166,7 @@ fun DishPickerOverlay(
     val sizes = ZbirkaTheme.sizes
     val shapes = ZbirkaTheme.shapes
     var customDishInput by remember { mutableStateOf("") }
+    var lastAddedCustomDish by remember { mutableStateOf<String?>(null) }
 
     BackHandler(onBack = onDismiss)
 
@@ -1185,6 +1184,7 @@ fun DishPickerOverlay(
                 .background(colors.background)
                 .border(sizes.borderThin, colors.cardBorder, shapes.sheetTop)
                 .clickable(enabled = false, onClick = {})
+                .imePadding()
                 .navigationBarsPadding()
                 .padding(horizontal = spacing.screenHorizontal, vertical = spacing.lg)
                 .verticalScroll(rememberScrollState()),
@@ -1225,7 +1225,7 @@ fun DishPickerOverlay(
                         EditorTextField(
                             value = customDishInput,
                             onValueChange = { customDishInput = it },
-                            placeholder = stringResource(R.string.menu_add_custom_dish_hint),
+                            placeholder = stringResource(R.string.menu_add_custom_dish_hint_short),
                             singleLine = true,
                         )
                     }
@@ -1238,6 +1238,7 @@ fun DishPickerOverlay(
                                 val clean = customDishInput.trim()
                                 if (clean.isNotEmpty()) {
                                     onAddCustomDish(clean)
+                                    lastAddedCustomDish = clean
                                     customDishInput = ""
                                 }
                             },
@@ -1248,6 +1249,32 @@ fun DishPickerOverlay(
                             contentDescription = stringResource(R.string.menu_add_dish_action),
                             tint = if (customDishInput.isNotBlank()) colors.onAccent else colors.inkMuted,
                             modifier = Modifier.size(sizes.iconMd),
+                        )
+                    }
+                }
+                if (!lastAddedCustomDish.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(spacing.xs))
+                    Row(
+                        modifier = Modifier
+                            .clip(shapes.chip)
+                            .background(colors.mascotButtonBackground)
+                            .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
+                            .padding(horizontal = spacing.sm, vertical = spacing.xxs),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = colors.accent,
+                            modifier = Modifier.size(sizes.iconSm),
+                        )
+                        Text(
+                            text = stringResource(R.string.menu_custom_dish_added, lastAddedCustomDish.orEmpty()),
+                            style = typography.caption,
+                            color = colors.accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }

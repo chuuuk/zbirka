@@ -36,6 +36,7 @@ import ua.zbirka.app.domain.model.Step
 import ua.zbirka.app.domain.model.Tag
 import ua.zbirka.app.domain.policy.CookingChatRecipePolicy
 import ua.zbirka.app.domain.policy.CookingOilEstimationPolicy
+import ua.zbirka.app.domain.policy.DishMetadataPolicy
 import ua.zbirka.app.domain.policy.IngredientGroupingPolicy
 import ua.zbirka.app.domain.policy.IngredientParser
 import ua.zbirka.app.domain.policy.MenuDishTextNormalizer
@@ -58,6 +59,8 @@ data class GeminiRecipeResponseDto(
     val contentKind: String = "RECIPE",
     val title: String = "",
     val description: String = "",
+    val dishCore: String? = null,
+    val dishType: String? = null,
     val servings: Int? = null,
     val prepTimeMinutes: Int? = null,
     val cookTimeMinutes: Int? = null,
@@ -328,7 +331,7 @@ object GeminiResponseParser {
                 )
             }
 
-        val tags = dto.tags
+        val rawTags = dto.tags
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .distinctBy { UkrainianSearchNormalizer.normalize(it) }
@@ -339,6 +342,22 @@ object GeminiResponseParser {
                     normalizedName = UkrainianSearchNormalizer.normalize(name),
                 )
             }
+
+        val resolvedDishCore = DishMetadataPolicy.resolveDishCore(dto.title, dto.dishCore)
+        val resolvedDishType = DishMetadataPolicy.resolveDishType(
+            title = dto.title,
+            description = dto.description,
+            aiDishType = dto.dishType,
+        )
+        val tags = DishMetadataPolicy.appendMetadataTags(
+            existingTags = rawTags,
+            dishType = resolvedDishType,
+            dishCore = resolvedDishCore,
+        )
+        AppEventLogger.log(
+            "AI",
+            "Dish metadata resolved: dishCore='${resolvedDishCore.ifBlank { "-" }}', dishType='${resolvedDishType ?: "-"}'",
+        )
 
         val cropBox = dto.cropBox
             ?.takeIf { it.size == 4 }
@@ -351,6 +370,8 @@ object GeminiResponseParser {
                 id = DraftId(UUID.randomUUID().toString()),
                 title = dto.title.trim(),
                 description = MetricUnitNormalizer.normalizeTemperaturesInText(dto.description.trim()),
+                dishCore = resolvedDishCore.ifBlank { null },
+                dishType = resolvedDishType,
                 difficulty = dto.difficulty
                     ?.let { runCatching { Difficulty.valueOf(it.uppercase()) }.getOrNull() }
                     ?: Difficulty.MEDIUM,
@@ -438,7 +459,7 @@ class GeminiAiImportClient : AiImportClient {
             If the input (photo, video, link, voice transcript, or text) is NOT a recipe, NOT cooking content, and NOT a food menu (e.g., random objects, selfies, landscapes, memes, unreadable blur, gibberish, or unrelated text), DO NOT invent, guess, or hallucinate fake ingredients, steps, or dishes. Return contentKind = "NOT_A_RECIPE", title = "", ingredients = [], steps = [].
             Return strictly valid JSON with keys:
             contentKind ("RECIPE"|"MENU"|"NOT_A_RECIPE"),
-            title (string), description (string), servings (int), prepTimeMinutes (int), cookTimeMinutes (int),
+            title (string), description (string), dishCore (core dish noun without generic adjectives, e.g. "різотто", "буябес"), dishType (single category like "суп", "паста", "салат", "десерт", "випічка", "сніданок", "закуска", "напій", "основне"), servings (int), prepTimeMinutes (int), cookTimeMinutes (int),
             difficulty ("EASY"|"MEDIUM"|"HARD"), tags (string[]),
             ingredients ([{name, group, amount, unit, note, confidence: "HIGH"|"LOW", conflictNote}]),
             When a recipe has distinct dish components (e.g. marinade, coating, sauce, dough, filling, base), populate each ingredient's "group" with the concise component header in $targetLang instead of repeating the component prefix inside "name"; leave "group" null for standard single-list recipes.
@@ -900,6 +921,53 @@ class GeminiAiImportClient : AiImportClient {
         )
     }
 
+    /**
+     * Quick diagnostic ping against the active model fallback chain returning `(workingModel, latencyMs)`.
+     */
+    suspend fun pingActiveModel(
+        apiKey: String,
+        modelName: String = AiModelConfig.DEFAULT_GEMINI_MODEL,
+    ): Result<Pair<String, Long>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val startedMs = System.currentTimeMillis()
+            val body = buildJsonObject {
+                put(
+                    "contents",
+                    buildJsonArray {
+                        add(
+                            buildJsonObject {
+                                put("role", "user")
+                                put(
+                                    "parts",
+                                    buildJsonArray {
+                                        add(buildJsonObject { put("text", "Reply with OK") })
+                                    },
+                                )
+                            },
+                        )
+                    },
+                )
+                put(
+                    "generationConfig",
+                    buildJsonObject {
+                        put("maxOutputTokens", 8)
+                        put("temperature", 0.0)
+                    },
+                )
+            }.toString()
+            executeWithRetryAndFallback(
+                apiKey = apiKey,
+                primaryModel = modelName,
+                requestBody = body,
+                readTimeoutMs = 15_000,
+                logCategory = "PING",
+            )
+            val latencyMs = (System.currentTimeMillis() - startedMs).coerceAtLeast(1L)
+            val activeModel = AiModelConfig.getSessionWorkingModel() ?: AiModelConfig.sanitizeModelName(modelName)
+            activeModel to latencyMs
+        }
+    }
+
     private suspend fun executeWithRetryAndFallback(
         apiKey: String,
         primaryModel: String,
@@ -907,63 +975,95 @@ class GeminiAiImportClient : AiImportClient {
         readTimeoutMs: Int,
         logCategory: String,
     ): String {
-        val attempts = AiModelConfig.buildAttemptPlan(primaryModel)
+        val modelChain = AiModelConfig.buildModelChain(primaryModel)
+        val transientBackoffsMs = listOf(0L, 1_000L, 2_200L)
         var lastError: Throwable? = null
 
-        for ((index, attempt) in attempts.withIndex()) {
-            if (attempt.delayBeforeMs > 0L) {
-                delay(attempt.delayBeforeMs)
-            }
-            if (attempt.isFallbackModel) {
+        for ((modelIdx, modelName) in modelChain.withIndex()) {
+            val hasNextModel = modelIdx < modelChain.lastIndex
+            if (modelIdx > 0) {
                 AppEventLogger.log(
                     logCategory,
-                    "Primary model $primaryModel unavailable after retries; falling back to ${attempt.modelName}",
+                    "Fallback transition -> switching to model=$modelName (step ${modelIdx + 1}/${modelChain.size})",
                 )
             }
 
-            val endpoint = "$BASE_URL/v1beta/models/${attempt.modelName}:generateContent?key=$apiKey"
-            val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 20_000
-                readTimeout = readTimeoutMs
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-            }
+            for ((retryIdx, backoffMs) in transientBackoffsMs.withIndex()) {
+                if (backoffMs > 0L) {
+                    delay(backoffMs)
+                }
+                val startedMs = System.currentTimeMillis()
+                val endpoint = "$BASE_URL/v1beta/models/$modelName:generateContent?key=$apiKey"
+                val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 20_000
+                    readTimeout = readTimeoutMs
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                }
 
-            try {
-                conn.outputStream.use { it.write(requestBody.toByteArray(Charsets.UTF_8)) }
-                val code = conn.responseCode
-                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-                val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-                if (code in 200..299) {
-                    return extractCandidateText(body)
-                }
-                val httpErr = GeminiHttpException(code)
-                lastError = httpErr
-                val hasMoreAttempts = index < attempts.lastIndex
-                if (AiModelConfig.isRetryableError(httpErr) && hasMoreAttempts) {
-                    val nextAttempt = attempts[index + 1]
-                    AppEventLogger.log(
-                        logCategory,
-                        "Transient HTTP $code from ${attempt.modelName} (attempt ${index + 1}/${attempts.size}); next=${nextAttempt.modelName} in ${nextAttempt.delayBeforeMs}ms",
-                    )
-                } else {
+                try {
+                    conn.outputStream.use { it.write(requestBody.toByteArray(Charsets.UTF_8)) }
+                    val code = conn.responseCode
+                    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                    val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                    if (code in 200..299) {
+                        val elapsedMs = (System.currentTimeMillis() - startedMs).coerceAtLeast(1L)
+                        AiModelConfig.cacheWorkingModel(modelName)
+                        AppEventLogger.log(
+                            logCategory,
+                            "Request handled by model=$modelName (${elapsedMs}ms)",
+                        )
+                        return extractCandidateText(body)
+                    }
+                    val httpErr = GeminiHttpException(code)
+                    lastError = httpErr
+
+                    if (AiModelConfig.isModelUnavailableError(httpErr) && hasNextModel) {
+                        AppEventLogger.log(
+                            logCategory,
+                            "Model unavailable (HTTP $code) on $modelName; switching immediately to ${modelChain[modelIdx + 1]}",
+                        )
+                        break
+                    }
+                    if (AiModelConfig.isRetryableError(httpErr)) {
+                        val hasMoreRetries = retryIdx < transientBackoffsMs.lastIndex
+                        if (hasMoreRetries) {
+                            AppEventLogger.log(
+                                logCategory,
+                                "Transient HTTP $code from $modelName (retry ${retryIdx + 1}/${transientBackoffsMs.size}); backoff=${transientBackoffsMs[retryIdx + 1]}ms",
+                            )
+                            continue
+                        } else if (hasNextModel) {
+                            AppEventLogger.log(
+                                logCategory,
+                                "Transient HTTP $code persisted on $modelName; moving to fallback ${modelChain[modelIdx + 1]}",
+                            )
+                            break
+                        }
+                    }
                     throw httpErr
+                } catch (timeout: SocketTimeoutException) {
+                    lastError = timeout
+                    val hasMoreRetries = retryIdx < transientBackoffsMs.lastIndex
+                    if (hasMoreRetries) {
+                        AppEventLogger.log(
+                            logCategory,
+                            "SocketTimeoutException from $modelName (retry ${retryIdx + 1}/${transientBackoffsMs.size})",
+                        )
+                        continue
+                    } else if (hasNextModel) {
+                        AppEventLogger.log(
+                            logCategory,
+                            "Timeout persisted on $modelName; moving to fallback ${modelChain[modelIdx + 1]}",
+                        )
+                        break
+                    } else {
+                        throw timeout
+                    }
+                } finally {
+                    conn.disconnect()
                 }
-            } catch (timeout: SocketTimeoutException) {
-                lastError = timeout
-                val hasMoreAttempts = index < attempts.lastIndex
-                if (hasMoreAttempts) {
-                    val nextAttempt = attempts[index + 1]
-                    AppEventLogger.log(
-                        logCategory,
-                        "SocketTimeoutException from ${attempt.modelName} (attempt ${index + 1}/${attempts.size}); next=${nextAttempt.modelName} in ${nextAttempt.delayBeforeMs}ms",
-                    )
-                } else {
-                    throw timeout
-                }
-            } finally {
-                conn.disconnect()
             }
         }
         throw lastError ?: GeminiHttpException(503)

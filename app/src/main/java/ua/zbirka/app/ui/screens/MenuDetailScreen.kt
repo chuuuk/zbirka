@@ -3,6 +3,7 @@ package ua.zbirka.app.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -53,6 +55,9 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -532,10 +537,13 @@ fun MenuDetailScreen(
                                     val durationPart = linkedRecipe?.totalTimeMinutes?.takeIf { it > 0 }?.let { mins ->
                                         " · " + stringResource(R.string.meta_minutes, mins)
                                     }.orEmpty()
+                                    var dragOffsetY by remember(dish.recipeId) { mutableFloatStateOf(0f) }
 
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .zIndex(if (dragOffsetY != 0f) 2f else 0f)
+                                            .graphicsLayer { translationY = dragOffsetY }
                                             .clip(shapes.card)
                                             .background(colors.surface)
                                             .border(sizes.borderThin, colors.cardBorder, shapes.card)
@@ -590,23 +598,41 @@ fun MenuDetailScreen(
                                             tint = colors.inkMuted,
                                             modifier = Modifier
                                                 .size(sizes.iconMd)
-                                                .clickable(enabled = sortedDishes.size > 1) {
-                                                    val mutable = sortedDishes.toMutableList()
-                                                    val item = mutable.removeAt(dishIdx)
-                                                    val nextIdx = (dishIdx + 1) % (mutable.size + 1)
-                                                    mutable.add(nextIdx, item)
-                                                    val updatedCourses = menu.courses.map { c ->
-                                                        if (c.id == course.id) {
-                                                            c.copy(dishes = mutable.mapIndexed { i, d -> d.copy(order = i + 1) })
-                                                        } else {
-                                                            c
-                                                        }
-                                                    }
-                                                    onUpdateMenu(
-                                                        menu.copy(
-                                                            courses = updatedCourses,
-                                                            updatedAtEpochMs = System.currentTimeMillis(),
-                                                        ),
+                                                .pointerInput(sortedDishes, dishIdx) {
+                                                    if (sortedDishes.size <= 1) return@pointerInput
+                                                    detectVerticalDragGestures(
+                                                        onDragEnd = {
+                                                            val thresholdPx = 48f
+                                                            val targetIdx = when {
+                                                                dragOffsetY > thresholdPx && dishIdx < sortedDishes.lastIndex -> dishIdx + 1
+                                                                dragOffsetY < -thresholdPx && dishIdx > 0 -> dishIdx - 1
+                                                                else -> dishIdx
+                                                            }
+                                                            dragOffsetY = 0f
+                                                            if (targetIdx != dishIdx) {
+                                                                val mutable = sortedDishes.toMutableList()
+                                                                val moved = mutable.removeAt(dishIdx)
+                                                                mutable.add(targetIdx, moved)
+                                                                val updatedCourses = menu.courses.map { c ->
+                                                                    if (c.id == course.id) {
+                                                                        c.copy(dishes = mutable.mapIndexed { i, d -> d.copy(order = i + 1) })
+                                                                    } else {
+                                                                        c
+                                                                    }
+                                                                }
+                                                                onUpdateMenu(
+                                                                    menu.copy(
+                                                                        courses = updatedCourses,
+                                                                        updatedAtEpochMs = System.currentTimeMillis(),
+                                                                    ),
+                                                                )
+                                                            }
+                                                        },
+                                                        onDragCancel = { dragOffsetY = 0f },
+                                                        onVerticalDrag = { change, dragAmount ->
+                                                            change.consume()
+                                                            dragOffsetY = (dragOffsetY + dragAmount).coerceIn(-120f, 120f)
+                                                        },
                                                     )
                                                 },
                                         )
