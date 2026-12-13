@@ -35,33 +35,35 @@ object AiEdgeGlowSpec {
     const val INTERIOR_IS_TRANSPARENT = true
     const val USES_SOFT_FEATHER_BLUR = true
     const val USES_THEME_ACCENT_PALETTE = true
-    const val ANIMATION_DURATION_MS = 2600
-    const val PULSE_DURATION_MS = 1800
+    const val ANIMATION_DURATION_MS = 2200
+    const val PULSE_DURATION_MS = 1600
     const val MAX_LIGHT_THEME_ALPHA = 0.84f
     const val MAX_DARK_THEME_ALPHA = 0.89f
     const val MULTI_TONE_STOP_COUNT = 5
 
     /**
-     * Builds a vivid, saturated tonal gradient derived dynamically from the active theme's
-     * primary/accent color (e.g., cobalt blue in Light, lavender in Lavender, mint in Mint,
-     * burgundy in Burgundy, and matching accent tones in Dark & OLED).
+     * Builds a crisp, animated multi-tone traveling light wave derived dynamically from the
+     * active theme's accent palette, alternating luminous crests with softer translucent troughs
+     * so the rotating perimeter motion is clearly visible without washing out the screen center.
      */
     fun buildHarmonizedStops(colors: ZbirkaColors, pulseScale: Float = 1f): List<Color> {
-        val baseAlpha = (if (colors.isDark) MAX_DARK_THEME_ALPHA else MAX_LIGHT_THEME_ALPHA) *
-            pulseScale.coerceIn(0.78f, 1f)
-        val accentCore = colors.accent.copy(alpha = baseAlpha)
-        val accentLuminous = lerp(colors.accent, colors.onAccent, 0.26f)
-            .copy(alpha = (baseAlpha * 0.96f).coerceIn(0f, 1f))
-        val accentDeep = lerp(colors.accent, colors.ink, if (colors.isDark) 0.10f else 0.24f)
-            .copy(alpha = (baseAlpha * 0.88f).coerceIn(0f, 1f))
-        val accentSoft = lerp(colors.accent, colors.bannerBackground, 0.22f)
-            .copy(alpha = (baseAlpha * 0.82f).coerceIn(0f, 1f))
+        val peakAlpha = (if (colors.isDark) MAX_DARK_THEME_ALPHA else MAX_LIGHT_THEME_ALPHA) *
+            pulseScale.coerceIn(0.82f, 1f)
+        val troughAlpha = (peakAlpha * 0.46f).coerceIn(0.36f, 0.55f)
+        val accentCrest = lerp(colors.accent, colors.onAccent, 0.34f)
+            .copy(alpha = peakAlpha.coerceIn(0f, 0.90f))
+        val accentCore = colors.accent
+            .copy(alpha = (peakAlpha * 0.92f).coerceIn(0f, 0.90f))
+        val accentDeep = lerp(colors.accent, colors.ink, if (colors.isDark) 0.14f else 0.28f)
+            .copy(alpha = (peakAlpha * 0.68f).coerceIn(0.36f, 0.90f))
+        val accentTrough = lerp(colors.accent, colors.bannerBackground, 0.30f)
+            .copy(alpha = troughAlpha)
         return listOf(
+            accentCrest,
             accentCore,
-            accentLuminous,
+            accentTrough,
             accentDeep,
-            accentSoft,
-            accentCore,
+            accentCrest,
         )
     }
 }
@@ -147,7 +149,7 @@ fun AiEdgeGlowOverlay(
 
         drawIntoCanvas { canvas ->
             val native = canvas.nativeCanvas
-            val inset = strokePx * 0.22f
+            val inset = strokePx * 0.10f
             native.drawRoundRect(
                 inset,
                 inset,

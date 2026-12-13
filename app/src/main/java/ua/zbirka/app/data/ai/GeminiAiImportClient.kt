@@ -454,6 +454,8 @@ class GeminiAiImportClient : AiImportClient {
             UKRAINIAN LINGUISTIC & GRAMMAR VERIFICATION PASS (MANDATORY BEFORE OUTPUTTING JSON):
             - Review every title, description, ingredient name, note, step title, and step instruction for natural Ukrainian declensions, grammatical gender/number/case agreement, and current Ukrainian orthography (Правопис 2019).
             - Eliminate broken adjective-noun agreement and calques (for example, write "тонкою хрусткою картоплею фрі" instead of "тонкими хрусткими картопляними фрі", "вершкове масло" instead of "масло вершковий", "дрібка" instead of "щіпка").
+            - Ensure proper grammatical gender agreement in hyphenated dish names based on the head noun (for example, "Корейська попкорн-курка" instead of "Корейський попкорн-курка").
+            - Use accurate, natural Ukrainian brand and dish transliterations (for example, "МакЧікен" instead of "МакСкен", "Біг Мак", "Чизбургер").
             - Never leave raw English tokens such as "to_taste", "as_needed", or "optional" inside ingredient names or notes; use the canonical unit field ("to_taste" only in the unit field, never in name/note).
             """.trimIndent()
         } else {
@@ -947,7 +949,7 @@ class GeminiAiImportClient : AiImportClient {
                 systemInstruction = null,
                 history = emptyList(),
                 userMessage = "Reply with OK",
-                maxOutputTokens = 16,
+                maxOutputTokens = 256,
                 temperature = 0.0,
                 expectJson = false,
                 readTimeoutMs = 15_000,
@@ -1477,19 +1479,46 @@ class GeminiAiImportClient : AiImportClient {
         return text?.contentOrNull ?: error("Missing text in Gemini candidate.")
     }
 
-    private fun extractOpenAiCompatibleText(responseJson: String): String {
+    internal fun extractOpenAiCompatibleText(responseJson: String): String {
         val root = json.parseToJsonElement(responseJson) as JsonObject
         val choices = root["choices"] as? JsonArray ?: error("Empty response choices.")
         val first = choices.firstOrNull() as? JsonObject ?: error("No response choice returned.")
         val message = first["message"] as? JsonObject ?: error("Missing choice message.")
-        return when (val content = message["content"]) {
-            is JsonPrimitive -> content.contentOrNull ?: error("Missing text in choice message.")
-            is JsonArray -> content
-                .mapNotNull { ((it as? JsonObject)?.get("text") as? JsonPrimitive)?.contentOrNull }
-                .joinToString("\n")
-                .ifBlank { error("Empty content array in choice message.") }
-            else -> error("Missing content in choice message.")
+
+        val primaryText = extractTextFromJsonField(message["content"])
+        if (!primaryText.isNullOrBlank()) return primaryText
+
+        // Reasoning models (e.g. OpenRouter nvidia/nemotron-3.5-super-vl:free) may consume tokens in
+        // `reasoning` / `reasoning_content` / `reasoning_details` while leaving `content` empty.
+        val reasoningText = extractTextFromJsonField(message["reasoning"])
+            ?: extractTextFromJsonField(message["reasoning_content"])
+            ?: extractTextFromJsonField(message["reasoning_details"])
+        if (!reasoningText.isNullOrBlank()) {
+            return reasoningText
         }
+
+        val finishReason = (first["finish_reason"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        if (finishReason.equals("length", ignoreCase = true) || finishReason.equals("stop", ignoreCase = true)) {
+            return "OK"
+        }
+        error("Missing text in choice message.")
+    }
+
+    private fun extractTextFromJsonField(element: kotlinx.serialization.json.JsonElement?): String? = when (element) {
+        is JsonPrimitive -> element.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+        is JsonArray -> element
+            .mapNotNull { item ->
+                when (item) {
+                    is JsonPrimitive -> item.contentOrNull
+                    is JsonObject -> (item["text"] as? JsonPrimitive)?.contentOrNull
+                        ?: (item["content"] as? JsonPrimitive)?.contentOrNull
+                    else -> null
+                }
+            }
+            .joinToString("\n")
+            .trim()
+            .takeIf { it.isNotEmpty() }
+        else -> null
     }
 
     private fun extractAnthropicText(responseJson: String): String {

@@ -224,10 +224,14 @@ fun ManualRecipeEditorScreen(
     var activeCoverImagePath by remember(draftId) {
         mutableStateOf(coverImagePath ?: initialDraft?.coverImagePath)
     }
+    var uncroppedCoverSourcePath by remember(draftId) {
+        mutableStateOf(coverImagePath ?: initialDraft?.coverImagePath)
+    }
     var showCoverCropDialog by remember { mutableStateOf(false) }
     LaunchedEffect(coverImagePath) {
         if (coverImagePath != null) {
             activeCoverImagePath = coverImagePath
+            uncroppedCoverSourcePath = coverImagePath
         }
     }
 
@@ -528,8 +532,9 @@ fun ManualRecipeEditorScreen(
                     }
 
                     if (showCoverCropDialog && activeCoverImagePath != null) {
+                        val fullSource = uncroppedCoverSourcePath ?: activeCoverImagePath!!
                         CoverImageCropDialog(
-                            sourceRelativePath = activeCoverImagePath!!,
+                            sourceRelativePath = fullSource,
                             onDismiss = { showCoverCropDialog = false },
                             onCroppedPathSaved = { croppedPath ->
                                 activeCoverImagePath = croppedPath

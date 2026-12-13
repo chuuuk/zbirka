@@ -23,6 +23,7 @@ enum class ImportErrorKind {
     SERVICE_UNAVAILABLE,
     RATE_LIMITED,
     AUTH_INVALID,
+    PAYMENT_REQUIRED,
     MODEL_UNAVAILABLE,
     SPARSE_EXTRACTION,
     VIDEO_TOO_LARGE,
@@ -45,10 +46,14 @@ object ImportErrorMapper {
             val detailLower = throwable.detail.lowercase()
             return when (throwable.statusCode) {
                 401, 403 -> ImportErrorKind.AUTH_INVALID
+                402 -> ImportErrorKind.PAYMENT_REQUIRED
                 400, 404 -> when {
                     detailLower.contains("api key") || detailLower.contains("api_key") ||
                         detailLower.contains("permission") || detailLower.contains("unauthorized") ->
                         ImportErrorKind.AUTH_INVALID
+                    detailLower.contains("credit") || detailLower.contains("billing") ||
+                        detailLower.contains("payment") || detailLower.contains("insufficient balance") ->
+                        ImportErrorKind.PAYMENT_REQUIRED
                     else -> ImportErrorKind.MODEL_UNAVAILABLE
                 }
                 429 -> ImportErrorKind.RATE_LIMITED
@@ -64,6 +69,8 @@ object ImportErrorMapper {
             msg.contains("offline") || msg.contains("unknownhost") || msg.contains("unable to resolve host") ||
                 msg.contains("failed to connect") || msg.contains("network is unreachable") -> ImportErrorKind.OFFLINE
             msg.contains("timeout") || msg.contains("timed out") -> ImportErrorKind.TIMEOUT
+            msg.contains("(402)") || msg.contains(" 402") || msg.contains("payment required") ||
+                msg.contains("insufficient credits") || msg.contains("credit balance") -> ImportErrorKind.PAYMENT_REQUIRED
             msg.contains("(503)") || msg.contains(" 503") || msg.contains("(502)") || msg.contains("(504)") ||
                 msg.contains("unavailable") || msg.contains("overloaded") -> ImportErrorKind.SERVICE_UNAVAILABLE
             msg.contains("(429)") || msg.contains("quota") || msg.contains("rate limit") -> ImportErrorKind.RATE_LIMITED
@@ -86,6 +93,7 @@ object ImportErrorMapper {
             ImportErrorKind.SERVICE_UNAVAILABLE -> context.getString(R.string.import_error_service_busy)
             ImportErrorKind.RATE_LIMITED -> context.getString(R.string.import_error_rate_limited)
             ImportErrorKind.AUTH_INVALID -> context.getString(R.string.import_error_auth_invalid)
+            ImportErrorKind.PAYMENT_REQUIRED -> context.getString(R.string.import_error_payment_required)
             ImportErrorKind.MODEL_UNAVAILABLE -> context.getString(R.string.import_error_model_unavailable)
             ImportErrorKind.SPARSE_EXTRACTION -> context.getString(R.string.ai_sparse_extraction_error)
             ImportErrorKind.VIDEO_TOO_LARGE -> context.getString(R.string.import_error_video_too_large)

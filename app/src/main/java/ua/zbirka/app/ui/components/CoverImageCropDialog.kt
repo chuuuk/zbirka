@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
@@ -41,6 +42,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.window.Dialog
@@ -230,19 +232,43 @@ fun CoverImageCropDialog(
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                if (imageBitmap != null) {
+                val bmp = previewBitmap
+                if (imageBitmap != null && bmp != null && viewportSize.width > 0 && viewportSize.height > 0) {
+                    val density = LocalDensity.current
+                    val baseScale = max(
+                        viewportSize.width.toFloat() / bmp.width.toFloat(),
+                        viewportSize.height.toFloat() / bmp.height.toFloat(),
+                    )
+                    val dispWidthDp = with(density) { (bmp.width * baseScale).toDp() }
+                    val dispHeightDp = with(density) { (bmp.height * baseScale).toDp() }
+                    val (safeOffsetX, safeOffsetY) = CoverCropMath.clampOffset(
+                        offsetX = offsetX,
+                        offsetY = offsetY,
+                        scale = scale,
+                        imageWidth = bmp.width,
+                        imageHeight = bmp.height,
+                        viewportWidth = viewportSize.width.toFloat(),
+                        viewportHeight = viewportSize.height.toFloat(),
+                    )
+                    Image(
+                        bitmap = imageBitmap,
+                        contentDescription = null,
+                        contentScale = ContentScale.FillBounds,
+                        modifier = Modifier
+                            .requiredSize(width = dispWidthDp, height = dispHeightDp)
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                                translationX = safeOffsetX
+                                translationY = safeOffsetY
+                            },
+                    )
+                } else if (imageBitmap != null) {
                     Image(
                         bitmap = imageBitmap,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                scaleX = scale
-                                scaleY = scale
-                                translationX = offsetX
-                                translationY = offsetY
-                            },
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
             }

@@ -47,74 +47,98 @@ sealed interface WebExtractionResult {
  */
 object JsonLdRecipeParser {
 
-    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
-    private val jsonLdScriptRegex = Regex(
-        "<script[^>]*type\\s*=\\s*[\"']application/ld\\+json[\"'][^>]*>(.*?)</script>",
-        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
-    )
-    private val isoDurationRegex = Regex("PT(?:(\\d+)H)?(?:(\\d+)M)?", RegexOption.IGNORE_CASE)
-    private val firstIntRegex = Regex("\\d+")
-    private val ogDescRegex = Regex(
-        "<meta[^>]+(?:property|name)=[\"'](?:og:description|description)[\"'][^>]+content=[\"'](.*?)[\"']",
-        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
-    )
-    private val ogTitleRegex = Regex(
-        "<meta[^>]+(?:property|name)=[\"'](?:og:title|title)[\"'][^>]+content=[\"'](.*?)[\"']",
-        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
-    )
-    private val ytShortDescRegex = Regex(
-        "\"shortDescription\":\"((?:\\\\.|[^\"\\\\])*)\"",
-    )
-    private val ogImageRegex = Regex(
-        "<meta[^>]+(?:property|name)=[\"'](?:og:image|twitter:image)[\"'][^>]+content=[\"'](.*?)[\"']",
-        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
-    )
-    private val ogImageContentFirstRegex = Regex(
-        "<meta[^>]+content=[\"'](.*?)[\"'][^>]+(?:property|name)=[\"'](?:og:image|twitter:image)[\"']",
-        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
-    )
-    private val linkImageSrcRegex = Regex(
-        "<link[^>]+rel=[\"']image_src[\"'][^>]+href=[\"'](.*?)[\"']",
-        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
-    )
-    private val titleTagRegex = Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-    private val htmlTagRegex = Regex("<[^>]+>")
-    private val stripBoilerplateBlockRegex = Regex(
-        "<(script|style|noscript|svg|nav|header|footer|aside|form|iframe)[^>]*>.*?</\\1>",
-        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
-    )
-    private val articleBlockRegex = Regex(
-        "<(article|main)[^>]*>(.*?)</\\1>",
-        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
-    )
-    private val bodyBlockRegex = Regex(
-        "<body[^>]*>(.*?)</body>",
-        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
-    )
-    private val blockBreakTagRegex = Regex(
-        "</?(?:p|div|li|br|h[1-6]|tr|section|ul|ol)[^>]*>",
-        RegexOption.IGNORE_CASE,
-    )
-    private val blogNoiseLineRegex = Regex(
-        "(?:читайте також|read also|related posts|схожі статті|схожі рецепти|рекомендуємо|підписатис|підпишітьс|newsletter|subscribe|поділитис|share this|залишити коментар|leave a comment|коментар[іів]?|відгук[иів]?|cookie|політика конфіденційності|privacy policy|усі права захищено|all rights reserved|харчова цінність|енергетична цінність|калорійність|друк рецепту|роздрукувати|зберегти рецепт|оцінити рецепт|порада від шефа|лайфхак|автор рецепту|рейтинг рецепту)",
-        RegexOption.IGNORE_CASE,
-    )
-    private val instructionClutterRegex = Regex(
-        "^(?:порада|лайфхак|примітка|нотатка|коментар[і]?|смачного|bon app[eé]tit|tip|note|comment[s]?|реклама|читайте також|дивіться також|інгредієнти|приготування|крок\\s*\\d+[:.]?|step\\s*\\d+[:.]?)$",
-        RegexOption.IGNORE_CASE,
-    )
-    private val inlineIngredientQuantityBoundaryRegex = Regex(
-        "(?<=\\s(?:г|гр|кг|мл|л|шт\\.?|ст\\.?\\s*л\\.?|ч\\.?\\s*л\\.?|скл\\.?|дрібка|дрібки|щіпка|зубч\\.?|пучок|за\\s+смаком|до\\s+смаку|g|kg|ml|l|pcs|tsp|tbsp|cup|cups|oz|lb|to\\s+taste))[.,;]?\\s+(?=[А-ЯІЇЄҐA-Z])",
-        RegexOption.IGNORE_CASE,
-    )
-    private val videoPosterRegex = Regex(
-        "<video[^>]+poster=[\"'](https?://[^\"']+)[\"']",
-        setOf(RegexOption.IGNORE_CASE),
-    )
-    private val igCleanDisplayUrlRegex = Regex(
-        "\"(?:display_url|thumbnail_src)\"\\s*:\\s*\"(https?:\\\\?/\\\\?/[^\"]+)\"",
-        setOf(RegexOption.IGNORE_CASE),
-    )
+    private val json by lazy { Json { ignoreUnknownKeys = true; isLenient = true } }
+    private val jsonLdScriptRegex by lazy {
+        Regex(
+            "<script[^>]*type\\s*=\\s*[\"']application/ld\\+json[\"'][^>]*>(.*?)</script>",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+        )
+    }
+    private val isoDurationRegex by lazy { Regex("PT(?:(\\d+)H)?(?:(\\d+)M)?", RegexOption.IGNORE_CASE) }
+    private val firstIntRegex by lazy { Regex("\\d+") }
+    private val ogDescRegex by lazy {
+        Regex(
+            "<meta[^>]+(?:property|name)=[\"'](?:og:description|description)[\"'][^>]+content=[\"'](.*?)[\"']",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+        )
+    }
+    private val ogTitleRegex by lazy {
+        Regex(
+            "<meta[^>]+(?:property|name)=[\"'](?:og:title|title)[\"'][^>]+content=[\"'](.*?)[\"']",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+        )
+    }
+    private val ytShortDescRegex by lazy {
+        Regex("\"shortDescription\":\"((?:\\\\.|[^\"\\\\])*)\"")
+    }
+    private val ogImageRegex by lazy {
+        Regex(
+            "<meta[^>]+(?:property|name)=[\"'](?:og:image|twitter:image)[\"'][^>]+content=[\"'](.*?)[\"']",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+        )
+    }
+    private val ogImageContentFirstRegex by lazy {
+        Regex(
+            "<meta[^>]+content=[\"'](.*?)[\"'][^>]+(?:property|name)=[\"'](?:og:image|twitter:image)[\"']",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+        )
+    }
+    private val linkImageSrcRegex by lazy {
+        Regex(
+            "<link[^>]+rel=[\"']image_src[\"'][^>]+href=[\"'](.*?)[\"']",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+        )
+    }
+    private val titleTagRegex by lazy {
+        Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    }
+    private val htmlTagRegex by lazy { Regex("<[^>]+>") }
+    private val stripBoilerplateBlockRegex by lazy {
+        Regex(
+            "<(script|style|noscript|svg|nav|header|footer|aside|form|iframe)[^>]*>.*?</\\1>",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+        )
+    }
+    private val articleBlockRegex by lazy {
+        Regex(
+            "<(article|main)[^>]*>(.*?)</\\1>",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+        )
+    }
+    private val bodyBlockRegex by lazy {
+        Regex(
+            "<body[^>]*>(.*?)</body>",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+        )
+    }
+    private val blockBreakTagRegex by lazy {
+        Regex("</?(?:p|div|li|br|h[1-6]|tr|section|ul|ol)[^>]*>", RegexOption.IGNORE_CASE)
+    }
+    private val blogNoiseLineRegex by lazy {
+        Regex(
+            "(?:читайте також|read also|related posts|схожі статті|схожі рецепти|рекомендуємо|підписатис|підпишітьс|newsletter|subscribe|поділитис|share this|залишити коментар|leave a comment|коментар[іів]?|відгук[иів]?|cookie|політика конфіденційності|privacy policy|усі права захищено|all rights reserved|харчова цінність|енергетична цінність|калорійність|друк рецепту|роздрукувати|зберегти рецепт|оцінити рецепт|порада від шефа|лайфхак|автор рецепту|рейтинг рецепту)",
+            RegexOption.IGNORE_CASE,
+        )
+    }
+    private val instructionClutterRegex by lazy {
+        Regex(
+            "^(?:порада|лайфхак|примітка|нотатка|коментар[і]?|смачного|bon app[eé]tit|tip|note|comment[s]?|реклама|читайте також|дивіться також|інгредієнти|приготування|крок\\s*\\d+[:.]?|step\\s*\\d+[:.]?)$",
+            RegexOption.IGNORE_CASE,
+        )
+    }
+    // Android ICU-safe forward regex (ZERO lookbehind) matching a unit token followed by the next capitalized ingredient
+    private val inlineIngredientBoundaryMatchRegex by lazy {
+        Regex(
+            "(\\s(?:г|гр|кг|мл|л|шт\\.?|ст\\.?\\s*л\\.?|ч\\.?\\s*л\\.?|скл\\.?|дрібка|дрібки|щіпка|зубч\\.?|пучок|за\\s+смаком|до\\s+смаку|g|kg|ml|l|pcs|tsp|tbsp|cup|cups|oz|lb|to\\s+taste)[.,;]?)\\s+([А-ЯІЇЄҐA-Z])",
+            RegexOption.IGNORE_CASE,
+        )
+    }
+    private val videoPosterRegex by lazy {
+        Regex("<video[^>]+poster=[\"'](https?://[^\"']+)[\"']", setOf(RegexOption.IGNORE_CASE))
+    }
+    private val igCleanDisplayUrlRegex by lazy {
+        Regex("\"(?:display_url|thumbnail_src)\"\\s*:\\s*\"(https?:\\\\?/\\\\?/[^\"]+)\"", setOf(RegexOption.IGNORE_CASE))
+    }
 
     private fun unescapeJsonUrl(raw: String): String =
         decodeHtmlEntities(raw)
@@ -360,9 +384,12 @@ object JsonLdRecipeParser {
             .filter { it.isNotBlank() }
 
         return initialChunks.flatMap { chunk ->
-            // If a chunk is long and contains multiple inline "Name <qty> <unit> NextName..." entries, split them
-            if (chunk.length > 42 && inlineIngredientQuantityBoundaryRegex.containsMatchIn(chunk)) {
-                chunk.split(inlineIngredientQuantityBoundaryRegex)
+            // If a chunk is long and contains multiple inline "Name <qty> <unit> NextName..." entries, split safely
+            if (chunk.length > 42 && inlineIngredientBoundaryMatchRegex.containsMatchIn(chunk)) {
+                val separated = inlineIngredientBoundaryMatchRegex.replace(chunk) { m ->
+                    "${m.groupValues[1]}\n${m.groupValues[2]}"
+                }
+                separated.split('\n')
                     .map { it.trim().trimEnd(',', ';', '.') }
                     .filter { it.length >= 2 }
             } else {

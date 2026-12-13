@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -77,6 +78,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -84,6 +86,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
@@ -715,13 +718,28 @@ fun RecipesHomeScreen(
                         }
                     }
 
-                    // Crisp thin divider below sort/filter bar matching the Recipe Detail bottom bar divider
+                    // Scroll-triggered crisp thin divider: completely hidden at top, fades in on scroll
+                    val isListScrolled by remember(state.settings.viewMode, gridState, listState) {
+                        derivedStateOf {
+                            if (state.settings.viewMode == RecipeViewMode.GRID) {
+                                gridState.canScrollBackward
+                            } else {
+                                listState.canScrollBackward
+                            }
+                        }
+                    }
+                    val dividerAlpha by animateFloatAsState(
+                        targetValue = if (isListScrolled) 1f else 0f,
+                        animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
+                        label = "home_list_divider_alpha",
+                    )
                     HorizontalDivider(
                         thickness = sizes.borderThin,
                         color = colors.blockBorder,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
-                            .fillMaxWidth(),
+                            .fillMaxWidth()
+                            .alpha(dividerAlpha),
                     )
                 }
             }

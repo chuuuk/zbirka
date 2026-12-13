@@ -616,9 +616,9 @@
     <string name="settings_ai_base_url_label">Base URL (OpenAI-compatible)</string>
     <string name="settings_ai_base_url_hint">https://api.example.com/v1</string>
     <string name="settings_ai_base_url_invalid">Enter a valid URL starting with https:// or http://.</string>
-    <string name="settings_ai_key_input_hint">Paste API key (existing key stays protected if left blank)</string>
+    <string name="settings_ai_key_input_hint">Paste new API key</string>
     <string name="settings_ai_key_active_status">Active key: %1$s</string>
-    <string name="settings_ai_key_invalid_format">Unsupported API key format for the selected provider.</string>
+    <string name="settings_ai_key_invalid_format">API key must not contain spaces.</string>
     <string name="settings_ai_key_testing">Testing connection…</string>
     <string name="settings_ai_key_verified">Connected · %1$s (%2$d ms)</string>
     <string name="settings_ai_key_saved_offline">Key saved securely. Connect to the internet to test it.</string>
@@ -629,6 +629,7 @@
     <string name="settings_ai_config_exported">Configuration exported successfully.</string>
     <string name="settings_ai_config_export_failed">Could not export configuration file.</string>
     <string name="settings_ai_clear_key">Remove key</string>
+    <string name="import_error_payment_required">Insufficient account credits or the selected model is paid. Top up your balance or choose a :free model.</string>
     <string name="import_error_model_unavailable">The selected AI model is unavailable or unsupported. Check the model ID in Settings.</string>
     <string name="review_add_ingredient">+ Add ingredient</string>
     <string name="review_add_step">+ Add step</string>
@@ -640,6 +641,8 @@
     <string name="cover_crop_hint">Drag and pinch to frame the photo</string>
     <string name="cover_crop_apply">Apply</string>
     <string name="cover_crop_reset">Reset</string>
+    <string name="changelog_1_2_6_title">1.2.6 — Link Import Fix, Independent AI Profiles, Full Cover Crop &amp; Polish</string>
+    <string name="changelog_1_2_6_body">• Fixed JsonLdRecipeParser static initialization crash on Android (ICU-safe regex + lazy init + ProGuard/R8 keep rules) during link and Reel imports.\n• Added OpenRouter reasoning model support (higher ping token budget and reasoning/reasoning_content fallback), updated default OpenRouter model to google/gemma-4-31b-it:free, and mapped HTTP 402 to a clear credit/paid-model message.\n• Turned each AI provider chip into an independent saved profile with connected badges, explicit Cancel/Save actions, instant live verification, dynamic key/model validation, shortened key placeholder, and a clean dashed divider.\n• Preserved full uncropped original images for interactive cover cropping with strict edge clamping (zero white gaps), widened the Review Gate quantity column so "за смаком" never clips, and strengthened Ukrainian hyphenated dish agreement and transliterations.\n• Refined the AI perimeter edge glow into a tight animated traveling light wave and made the Home list divider appear smoothly only when scrolled.</string>
     <string name="changelog_1_2_5_title">1.2.5 — Unified AI Settings, Multi-Provider Support, Clean Web Parsing &amp; Polish</string>
     <string name="changelog_1_2_5_body">• Consolidated all AI assistant settings (provider, API key, primary &amp; fallback models, JSON config) into a single collapsible spoiler in Settings with native support for Gemini, OpenRouter, Groq, Mistral, OpenAI, Anthropic, and custom OpenAI-compatible providers.\n• Added API key protection (never wiped by partial saves/imports), live key format validation + automatic connection test with localized status feedback, detailed server error logging, smarter fallback handling, and key-frame fallback for video imports.\n• Improved web recipe extraction (splitting inline ingredient blocks and stripping page clutter), full to_taste localization, Ukrainian grammar verification pass, sharper dishCore extraction, and detailed missing-field integrity diagnostics.\n• Added inline ingredient quantity editing, unobtrusive add/remove for ingredients &amp; steps, and interactive pan-and-zoom cover photo cropping on Review and Edit screens.\n• Removed redundant loading banner during full-screen AI processing, enhanced edge glow animation, replaced the home list fade with a crisp divider, expanded Add Recipe input click area, fixed swipe-to-delete card borders, polished Ukrainian chip grammar &amp; FlowRow layout, animated Shopping List reordering, and upgraded full-range drag-and-drop in Menus.</string>
     <string name="changelog_1_2_4_title">1.2.4 — AI Fallback Chain, Dish Metadata, Timer Stack &amp; Menu Polish</string>

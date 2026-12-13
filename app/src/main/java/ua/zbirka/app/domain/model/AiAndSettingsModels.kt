@@ -94,8 +94,8 @@ enum class AiProvider(
         id = "openrouter",
         displayName = "OpenRouter",
         defaultBaseUrl = "https://openrouter.ai/api/v1",
-        defaultPrimaryModel = "google/gemini-2.5-flash",
-        defaultFallbackModels = listOf("openai/gpt-4o-mini"),
+        defaultPrimaryModel = "google/gemma-4-31b-it:free",
+        defaultFallbackModels = listOf("nvidia/nemotron-3.5-super-vl:free"),
     ),
     GROQ(
         id = "groq",
@@ -146,6 +146,13 @@ enum class AiProvider(
     }
 }
 
+data class AiProviderProfile(
+    val primaryModel: String,
+    val fallbackModels: List<String> = emptyList(),
+    val customBaseUrl: String = "",
+    val isVerified: Boolean = false,
+)
+
 data class AppSettings(
     val themeMode: ThemeModePreference = ThemeModePreference.LIGHT,
     val accent: AccentPreference = AccentPreference.PERSIMMON,
@@ -159,10 +166,30 @@ data class AppSettings(
     val aiModelName: String = "gemini-3.5-flash-lite",
     val aiFallbackModels: List<String> = emptyList(),
     val aiCustomBaseUrl: String = "",
+    val aiProviderProfiles: Map<AiProvider, AiProviderProfile> = emptyMap(),
     val recognitionLanguage: AppLocale = AppLocale.System,
     val aiOnboardingDismissed: Boolean = false,
     val sortOption: RecipeSortOption = RecipeSortOption.RECENT,
     val favoritesOnlyFilter: Boolean = false,
     val selectedTagFilter: String? = null,
     val selectedCustomListId: String? = null,
-)
+) {
+    fun profileFor(provider: AiProvider): AiProviderProfile {
+        aiProviderProfiles[provider]?.let { return it }
+        return if (provider == aiProvider) {
+            AiProviderProfile(
+                primaryModel = aiModelName.ifBlank { provider.defaultPrimaryModel },
+                fallbackModels = aiFallbackModels.ifEmpty { provider.defaultFallbackModels },
+                customBaseUrl = aiCustomBaseUrl,
+                isVerified = false,
+            )
+        } else {
+            AiProviderProfile(
+                primaryModel = provider.defaultPrimaryModel,
+                fallbackModels = provider.defaultFallbackModels,
+                customBaseUrl = "",
+                isVerified = false,
+            )
+        }
+    }
+}

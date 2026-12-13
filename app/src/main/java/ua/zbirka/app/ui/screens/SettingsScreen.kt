@@ -16,6 +16,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -67,6 +68,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -142,6 +145,8 @@ fun SettingsScreen(
     recipeCount: Int,
     hasApiKey: Boolean,
     maskedApiKeyHint: String? = null,
+    configuredProviders: Set<AiProvider> = if (hasApiKey) setOf(settings.aiProvider) else emptySet(),
+    maskedKeysByProvider: Map<AiProvider, String> = maskedApiKeyHint?.let { mapOf(settings.aiProvider to it) }.orEmpty(),
     onBack: () -> Unit,
     onUpdateThemeMode: (ThemeModePreference) -> Unit,
     onUpdateAccent: (AccentPreference) -> Unit,
@@ -157,6 +162,7 @@ fun SettingsScreen(
     ) -> Unit = { _, _, _, _, newKey ->
         if (!newKey.isNullOrBlank()) onSaveApiKey(newKey)
     },
+    onMarkProviderVerified: (AiProvider, Boolean) -> Unit = { _, _ -> },
     onClearApiKey: (AiProvider) -> Unit = {},
     onTestAiConnection: (suspend (
         provider: AiProvider,
@@ -190,18 +196,17 @@ fun SettingsScreen(
     val shapes = ZbirkaTheme.shapes
 
     var aiSpoilerExpanded by remember { mutableStateOf(false) }
-    var selectedProvider by remember(settings.aiProvider) { mutableStateOf(settings.aiProvider) }
-    var primaryModelInput by remember(settings.aiModelName, settings.aiProvider) {
-        mutableStateOf(settings.aiModelName)
+    var selectedProvider by remember { mutableStateOf(settings.aiProvider) }
+    val selectedSavedProfile = settings.profileFor(selectedProvider)
+    var primaryModelInput by remember(selectedProvider, selectedSavedProfile.primaryModel) {
+        mutableStateOf(selectedSavedProfile.primaryModel)
     }
-    var fallbacksInput by remember(settings.aiFallbackModels, settings.aiProvider) {
-        val list = settings.aiFallbackModels.ifEmpty {
-            if (settings.aiProvider == AiProvider.GEMINI) AiModelConfig.getFallbackModels()
-            else settings.aiProvider.defaultFallbackModels
-        }
-        mutableStateOf(list.joinToString(", "))
+    var fallbacksInput by remember(selectedProvider, selectedSavedProfile.fallbackModels) {
+        mutableStateOf(selectedSavedProfile.fallbackModels.joinToString(", "))
     }
-    var customBaseUrlInput by remember(settings.aiCustomBaseUrl) { mutableStateOf(settings.aiCustomBaseUrl) }
+    var customBaseUrlInput by remember(selectedProvider, selectedSavedProfile.customBaseUrl) {
+        mutableStateOf(selectedSavedProfile.customBaseUrl)
+    }
     var apiKeyInput by remember(selectedProvider) { mutableStateOf("") }
     var keyValidationError by remember(selectedProvider) { mutableStateOf<String?>(null) }
     var baseUrlValidationError by remember(selectedProvider) { mutableStateOf<String?>(null) }
@@ -209,6 +214,9 @@ fun SettingsScreen(
     var connectionVerifiedText by remember(selectedProvider) { mutableStateOf<String?>(null) }
     var connectionErrorText by remember(selectedProvider) { mutableStateOf<String?>(null) }
     var aiConfigStatusMessage by remember { mutableStateOf<String?>(null) }
+    val selectedHasSavedKey = selectedProvider in configuredProviders
+    val selectedMaskedHint = maskedKeysByProvider[selectedProvider]
+        ?: if (selectedProvider == settings.aiProvider) maskedApiKeyHint else null
 
     var showAboutInfoDialog by remember { mutableStateOf(false) }
     var showEngineeringMenu by remember { mutableStateOf(false) }
@@ -233,15 +241,18 @@ fun SettingsScreen(
         scope.launch {
             tester(provider, model, fallbacks, baseUrl, overrideKey).onSuccess { (workingModel, latencyMs) ->
                 isTestingConnection = false
+                onMarkProviderVerified(provider, true)
                 connectionVerifiedText = context.getString(
                     R.string.settings_ai_key_verified,
                     workingModel,
                     latencyMs,
                 )
                 connectionErrorText = null
+                keyValidationError = null
                 AppEventLogger.log("AI_CONFIG", "Live connection verified: ${provider.id}/$workingModel (${latencyMs}ms)")
             }.onFailure { err ->
                 isTestingConnection = false
+                onMarkProviderVerified(provider, false)
                 connectionVerifiedText = null
                 connectionErrorText = ImportErrorMapper.toUserMessage(context, err)
                 AppEventLogger.log("AI_CONFIG", "Live connection test failed (${provider.id}): ${err.message}")
@@ -663,7 +674,10 @@ fun SettingsScreen(
                             ) {
                                 AiProvider.entries.forEach { provider ->
                                     val isSelected = selectedProvider == provider
-                                    Box(
+                                    val providerProfile = settings.profileFor(provider)
+                                    val isProviderConfigured = provider in configuredProviders
+                                    val isProviderVerified = isProviderConfigured && providerProfile.isVerified
+                                    Row(
                                         modifier = Modifier
                                             .heightIn(min = sizes.stepBadge)
                                             .clip(shapes.chip)
@@ -676,17 +690,37 @@ fun SettingsScreen(
                                             .clickable {
                                                 if (selectedProvider != provider) {
                                                     selectedProvider = provider
-                                                    primaryModelInput = provider.defaultPrimaryModel
-                                                    fallbacksInput = provider.defaultFallbackModels.joinToString(", ")
+                                                    val nextProfile = settings.profileFor(provider)
+                                                    primaryModelInput = nextProfile.primaryModel
+                                                    fallbacksInput = nextProfile.fallbackModels.joinToString(", ")
+                                                    customBaseUrlInput = nextProfile.customBaseUrl
+                                                    apiKeyInput = ""
                                                     keyValidationError = null
                                                     baseUrlValidationError = null
                                                     connectionVerifiedText = null
                                                     connectionErrorText = null
+                                                    aiConfigStatusMessage = null
                                                 }
                                             }
                                             .padding(horizontal = spacing.sm, vertical = spacing.xs),
-                                        contentAlignment = Alignment.Center,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
                                     ) {
+                                        if (isProviderVerified) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.CheckCircle,
+                                                contentDescription = null,
+                                                tint = if (isSelected) colors.onAccent else ZbirkaPalette.SoftSuccess,
+                                                modifier = Modifier.size(sizes.iconSm),
+                                            )
+                                        } else if (isProviderConfigured) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(spacing.xs)
+                                                    .clip(CircleShape)
+                                                    .background(if (isSelected) colors.onAccent else colors.accent),
+                                            )
+                                        }
                                         Text(
                                             text = provider.displayName,
                                             style = typography.chip,
@@ -760,7 +794,7 @@ fun SettingsScreen(
                                     style = typography.overline,
                                     color = colors.inkMuted,
                                 )
-                                if (hasApiKey && selectedProvider == settings.aiProvider) {
+                                if (selectedHasSavedKey) {
                                     Text(
                                         text = stringResource(R.string.settings_ai_clear_key),
                                         style = typography.caption,
@@ -769,6 +803,7 @@ fun SettingsScreen(
                                             .clip(shapes.chip)
                                             .clickable {
                                                 onClearApiKey(selectedProvider)
+                                                onMarkProviderVerified(selectedProvider, false)
                                                 apiKeyInput = ""
                                                 connectionVerifiedText = null
                                                 connectionErrorText = null
@@ -778,7 +813,7 @@ fun SettingsScreen(
                                 }
                             }
 
-                            if (hasApiKey && selectedProvider == settings.aiProvider && !maskedApiKeyHint.isNullOrBlank()) {
+                            if (selectedHasSavedKey && !selectedMaskedHint.isNullOrBlank()) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(spacing.xs),
@@ -790,7 +825,7 @@ fun SettingsScreen(
                                         modifier = Modifier.size(sizes.iconSm),
                                     )
                                     Text(
-                                        text = stringResource(R.string.settings_ai_key_active_status, maskedApiKeyHint),
+                                        text = stringResource(R.string.settings_ai_key_active_status, selectedMaskedHint),
                                         style = typography.caption,
                                         color = colors.ink,
                                     )
@@ -927,61 +962,119 @@ fun SettingsScreen(
                                 )
                             }
 
-                            // 6. Save & Auto-Test action
-                            Box(
+                            // 6. Explicit Cancel / Save actions for the selected provider + instant live verification
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(0.42f)
+                                        .heightIn(min = sizes.minTouchTarget)
+                                        .clip(shapes.button)
+                                        .background(colors.background)
+                                        .border(sizes.borderThin, colors.blockBorder, shapes.button)
+                                        .clickable(enabled = !isTestingConnection) {
+                                            val saved = settings.profileFor(selectedProvider)
+                                            primaryModelInput = saved.primaryModel
+                                            fallbacksInput = saved.fallbackModels.joinToString(", ")
+                                            customBaseUrlInput = saved.customBaseUrl
+                                            apiKeyInput = ""
+                                            keyValidationError = null
+                                            baseUrlValidationError = null
+                                            connectionErrorText = null
+                                            aiConfigStatusMessage = null
+                                        }
+                                        .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.action_cancel),
+                                        style = typography.button,
+                                        color = colors.ink,
+                                        maxLines = 1,
+                                    )
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .weight(0.58f)
+                                        .heightIn(min = sizes.minTouchTarget)
+                                        .clip(shapes.button)
+                                        .background(colors.accent)
+                                        .clickable(enabled = !isTestingConnection) {
+                                            val trimmedKey = apiKeyInput.trim()
+                                            if (trimmedKey.isNotEmpty() &&
+                                                AiKeyValidator.validateKeyFormat(selectedProvider, trimmedKey) == KeyFormatValidation.INVALID_FORMAT
+                                            ) {
+                                                keyValidationError = context.getString(R.string.settings_ai_key_invalid_format)
+                                                return@clickable
+                                            }
+                                            val trimmedBaseUrl = customBaseUrlInput.trim()
+                                            if (selectedProvider == AiProvider.CUSTOM && !AiKeyValidator.isValidBaseUrl(trimmedBaseUrl)) {
+                                                baseUrlValidationError = context.getString(R.string.settings_ai_base_url_invalid)
+                                                return@clickable
+                                            }
+                                            val parsedFallbacks = fallbacksInput
+                                                .split(',')
+                                                .map { it.trim() }
+                                                .filter { it.isNotEmpty() }
+                                            val cleanPrimary = AiModelConfig.sanitizeModelName(primaryModelInput, selectedProvider)
+                                            primaryModelInput = cleanPrimary
+                                            keyValidationError = null
+                                            baseUrlValidationError = null
+                                            connectionErrorText = null
+                                            // Save ONLY this provider's profile; never wipe stored key when trimmedKey is empty
+                                            onSaveAiConfig(
+                                                selectedProvider,
+                                                cleanPrimary,
+                                                parsedFallbacks,
+                                                trimmedBaseUrl,
+                                                trimmedKey.ifEmpty { null },
+                                            )
+                                            apiKeyInput = ""
+                                            aiConfigStatusMessage = context.getString(R.string.settings_ai_config_saved)
+                                            if (trimmedKey.isNotEmpty() || selectedHasSavedKey) {
+                                                runLiveConnectionTest(
+                                                    provider = selectedProvider,
+                                                    model = cleanPrimary,
+                                                    fallbacks = parsedFallbacks,
+                                                    baseUrl = trimmedBaseUrl,
+                                                    overrideKey = trimmedKey.ifEmpty { null },
+                                                )
+                                            }
+                                        }
+                                        .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.action_save),
+                                        style = typography.button,
+                                        color = colors.onAccent,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+
+                            // Dashed divider separating per-provider config from global JSON config & review toggle
+                            Canvas(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = sizes.minTouchTarget)
-                                    .clip(shapes.button)
-                                    .background(colors.accent)
-                                    .clickable(enabled = !isTestingConnection) {
-                                        val trimmedKey = apiKeyInput.trim()
-                                        if (trimmedKey.isNotEmpty() &&
-                                            AiKeyValidator.validateKeyFormat(selectedProvider, trimmedKey) == KeyFormatValidation.INVALID_FORMAT
-                                        ) {
-                                            keyValidationError = context.getString(R.string.settings_ai_key_invalid_format)
-                                            return@clickable
-                                        }
-                                        val trimmedBaseUrl = customBaseUrlInput.trim()
-                                        if (selectedProvider == AiProvider.CUSTOM && !AiKeyValidator.isValidBaseUrl(trimmedBaseUrl)) {
-                                            baseUrlValidationError = context.getString(R.string.settings_ai_base_url_invalid)
-                                            return@clickable
-                                        }
-                                        val parsedFallbacks = fallbacksInput
-                                            .split(',')
-                                            .map { it.trim() }
-                                            .filter { it.isNotEmpty() }
-                                        val cleanPrimary = AiModelConfig.sanitizeModelName(primaryModelInput, selectedProvider)
-                                        primaryModelInput = cleanPrimary
-                                        keyValidationError = null
-                                        baseUrlValidationError = null
-                                        // Never wipe stored key when trimmedKey is empty
-                                        onSaveAiConfig(
-                                            selectedProvider,
-                                            cleanPrimary,
-                                            parsedFallbacks,
-                                            trimmedBaseUrl,
-                                            trimmedKey.ifEmpty { null },
-                                        )
-                                        apiKeyInput = ""
-                                        aiConfigStatusMessage = context.getString(R.string.settings_ai_config_saved)
-                                        if (trimmedKey.isNotEmpty() || hasApiKey) {
-                                            runLiveConnectionTest(
-                                                provider = selectedProvider,
-                                                model = cleanPrimary,
-                                                fallbacks = parsedFallbacks,
-                                                baseUrl = trimmedBaseUrl,
-                                                overrideKey = trimmedKey.ifEmpty { null },
-                                            )
-                                        }
-                                    }
-                                    .padding(horizontal = spacing.md, vertical = spacing.sm),
-                                contentAlignment = Alignment.Center,
+                                    .padding(vertical = spacing.xs)
+                                    .height(sizes.borderThin),
                             ) {
-                                Text(
-                                    text = stringResource(R.string.engineering_ai_save_config),
-                                    style = typography.button,
-                                    color = colors.onAccent,
+                                drawLine(
+                                    color = colors.outlineStrong.copy(alpha = 0.45f),
+                                    start = Offset(0f, size.height / 2f),
+                                    end = Offset(size.width, size.height / 2f),
+                                    strokeWidth = size.height,
+                                    pathEffect = PathEffect.dashPathEffect(
+                                        floatArrayOf(
+                                            sizes.dashedBorderDashLength.toPx(),
+                                            sizes.dashedBorderGapLength.toPx(),
+                                        ),
+                                        0f,
+                                    ),
                                 )
                             }
 

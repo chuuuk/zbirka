@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.map
 import ua.zbirka.app.data.ai.AiModelConfig
 import ua.zbirka.app.domain.model.AccentPreference
 import ua.zbirka.app.domain.model.AiProvider
+import ua.zbirka.app.domain.model.AiProviderProfile
 import ua.zbirka.app.domain.model.AppLocale
 import ua.zbirka.app.domain.model.AppSettings
 import ua.zbirka.app.domain.model.ListDensity
@@ -45,6 +46,11 @@ object SettingsPreferencesCodec {
     val KEY_SELECTED_TAG_FILTER = stringPreferencesKey("selected_tag_filter")
     val KEY_SELECTED_CUSTOM_LIST_ID = stringPreferencesKey("selected_custom_list_id")
 
+    fun profileModelKey(provider: AiProvider) = stringPreferencesKey("ai_profile_${provider.id}_model")
+    fun profileFallbacksKey(provider: AiProvider) = stringPreferencesKey("ai_profile_${provider.id}_fallbacks")
+    fun profileBaseUrlKey(provider: AiProvider) = stringPreferencesKey("ai_profile_${provider.id}_base_url")
+    fun profileVerifiedKey(provider: AiProvider) = booleanPreferencesKey("ai_profile_${provider.id}_verified")
+
     fun decode(prefs: Preferences): AppSettings {
         val defaults = AppSettings()
         val provider = prefs[KEY_AI_PROVIDER]
@@ -55,6 +61,29 @@ object SettingsPreferencesCodec {
             ?.map { it.trim() }
             ?.filter { it.isNotEmpty() }
             ?: defaults.aiFallbackModels
+        val profiles = buildMap {
+            AiProvider.entries.forEach { p ->
+                val storedModel = prefs[profileModelKey(p)]?.trim()
+                val storedFallbacks = prefs[profileFallbacksKey(p)]
+                    ?.split(',')
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                val storedBaseUrl = prefs[profileBaseUrlKey(p)]?.trim()
+                val storedVerified = prefs[profileVerifiedKey(p)]
+                if (storedModel != null || storedFallbacks != null || storedBaseUrl != null || storedVerified != null) {
+                    put(
+                        p,
+                        AiProviderProfile(
+                            primaryModel = AiModelConfig.sanitizeModelName(storedModel, p),
+                            fallbackModels = storedFallbacks ?: p.defaultFallbackModels,
+                            customBaseUrl = storedBaseUrl.orEmpty(),
+                            isVerified = storedVerified ?: false,
+                        ),
+                    )
+                }
+            }
+        }
+        val activeProfile = profiles[provider]
         return AppSettings(
             themeMode = prefs[KEY_THEME_MODE]
                 ?.let { raw ->
@@ -81,9 +110,10 @@ object SettingsPreferencesCodec {
             dailyRecipeEnabled = prefs[KEY_DAILY_RECIPE_ENABLED] ?: defaults.dailyRecipeEnabled,
             alwaysShowReview = prefs[KEY_ALWAYS_SHOW_REVIEW] ?: defaults.alwaysShowReview,
             aiProvider = provider,
-            aiModelName = AiModelConfig.sanitizeModelName(prefs[KEY_AI_MODEL], provider),
-            aiFallbackModels = rawFallbacks,
-            aiCustomBaseUrl = prefs[KEY_AI_CUSTOM_BASE_URL]?.trim().orEmpty(),
+            aiModelName = activeProfile?.primaryModel ?: AiModelConfig.sanitizeModelName(prefs[KEY_AI_MODEL], provider),
+            aiFallbackModels = activeProfile?.fallbackModels ?: rawFallbacks,
+            aiCustomBaseUrl = activeProfile?.customBaseUrl ?: prefs[KEY_AI_CUSTOM_BASE_URL]?.trim().orEmpty(),
+            aiProviderProfiles = profiles,
             recognitionLanguage = prefs[KEY_RECOGNITION_LANGUAGE]
                 ?.let { runCatching { AppLocale.valueOf(it) }.getOrNull() }
                 ?: defaults.recognitionLanguage,
@@ -119,6 +149,22 @@ object SettingsPreferencesCodec {
             target.remove(KEY_AI_CUSTOM_BASE_URL)
         } else {
             target[KEY_AI_CUSTOM_BASE_URL] = cleanBaseUrl
+        }
+        settings.aiProviderProfiles.forEach { (p, profile) ->
+            target[profileModelKey(p)] = AiModelConfig.sanitizeModelName(profile.primaryModel, p)
+            val fb = profile.fallbackModels.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            if (fb.isEmpty()) {
+                target.remove(profileFallbacksKey(p))
+            } else {
+                target[profileFallbacksKey(p)] = fb.joinToString(",")
+            }
+            val base = profile.customBaseUrl.trim()
+            if (base.isEmpty()) {
+                target.remove(profileBaseUrlKey(p))
+            } else {
+                target[profileBaseUrlKey(p)] = base
+            }
+            target[profileVerifiedKey(p)] = profile.isVerified
         }
         target[KEY_RECOGNITION_LANGUAGE] = settings.recognitionLanguage.name
         target[KEY_AI_ONBOARDING_DISMISSED] = settings.aiOnboardingDismissed

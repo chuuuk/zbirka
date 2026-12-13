@@ -20,7 +20,9 @@ enum class KeyFormatValidation {
 }
 
 /**
- * Pure Kotlin API key and custom base URL validator for all supported AI providers.
+ * Pure Kotlin API key and custom base URL sanity validator for all supported AI providers.
+ * Deliberately avoids hardcoded provider key prefixes or model allowlists so newly released
+ * keys and model IDs work immediately and are verified live against the provider API.
  */
 object AiKeyValidator {
 
@@ -28,16 +30,7 @@ object AiKeyValidator {
         val trimmed = rawKey.trim()
         if (trimmed.isEmpty()) return KeyFormatValidation.EMPTY
         if (trimmed.any { it.isWhitespace() }) return KeyFormatValidation.INVALID_FORMAT
-        val isValid = when (provider) {
-            AiProvider.GEMINI -> trimmed.startsWith("AIza") && trimmed.length >= 20
-            AiProvider.OPENROUTER -> trimmed.startsWith("sk-or-") && trimmed.length >= 20
-            AiProvider.GROQ -> trimmed.startsWith("gsk_") && trimmed.length >= 20
-            AiProvider.OPENAI -> trimmed.startsWith("sk-") && trimmed.length >= 20
-            AiProvider.ANTHROPIC -> trimmed.startsWith("sk-ant-") && trimmed.length >= 20
-            AiProvider.MISTRAL -> trimmed.length >= 16 && trimmed.all { it.isLetterOrDigit() || it == '-' || it == '_' }
-            AiProvider.CUSTOM -> trimmed.length >= 8
-        }
-        return if (isValid) KeyFormatValidation.VALID else KeyFormatValidation.INVALID_FORMAT
+        return KeyFormatValidation.VALID
     }
 
     fun isValidBaseUrl(rawUrl: String?): Boolean {
@@ -107,7 +100,7 @@ object AiModelConfig {
 
     private val retryableStatusCodes = setOf(429, 502, 503, 504)
     private val modelUnavailableStatusCodes = setOf(400, 404)
-    private val authFailureStatusCodes = setOf(401, 403)
+    private val authFailureStatusCodes = setOf(401, 402, 403)
 
     private val keyOrRequestErrorHints = listOf(
         "api key not valid",

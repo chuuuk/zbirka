@@ -435,14 +435,22 @@ private fun ZbirkaAppRoot(
         showLinkImportDialog = false
     }
     var apiKeyRevision by remember { mutableStateOf(0) }
-    val hasApiKey = remember(settings.aiProvider, apiKeyRevision) {
-        runCatching { container.secretStore.hasApiKey(settings.aiProvider) }
-            .onFailure { AppEventLogger.logException("SECURITY", "Keystore check failed", it) }
-            .getOrDefault(false)
+    val configuredProviders = remember(apiKeyRevision) {
+        ua.zbirka.app.domain.model.AiProvider.entries.filter { p ->
+            runCatching { container.secretStore.hasApiKey(p) }.getOrDefault(false)
+        }.toSet()
     }
-    val maskedApiKeyHint = remember(settings.aiProvider, apiKeyRevision) {
-        runCatching { container.secretStore.readMaskedApiKeyHint(settings.aiProvider) }.getOrNull()
+    val maskedKeysByProvider = remember(apiKeyRevision) {
+        buildMap {
+            ua.zbirka.app.domain.model.AiProvider.entries.forEach { p ->
+                runCatching { container.secretStore.readMaskedApiKeyHint(p) }.getOrNull()?.let { hint ->
+                    put(p, hint)
+                }
+            }
+        }
     }
+    val hasApiKey = settings.aiProvider in configuredProviders
+    val maskedApiKeyHint = maskedKeysByProvider[settings.aiProvider]
     val activeFallbacks = remember(settings.aiFallbackModels, settings.aiProvider) {
         settings.aiFallbackModels.ifEmpty {
             if (settings.aiProvider == ua.zbirka.app.domain.model.AiProvider.GEMINI) {
@@ -797,18 +805,24 @@ private fun ZbirkaAppRoot(
                         ZbirkaRoute.MenuEditor(menuId = null, initialAiPlan = parsed.detectedMenuPlan),
                     )
                 } else {
-                    val coverPath = container.mediaStorage.importAndProcessImage(
+                    // Always keep the full uncropped original image in candidateCovers so manual cropping
+                    // can pan across the entire vertical/horizontal height of screenshots or photos.
+                    val uncroppedFirst = container.mediaStorage.importAndProcessImage(
                         sourceUri = uris.first(),
-                        cropBox = parsed.cropBox,
+                        cropBox = null,
                     ).getOrNull()
+                    val aiCroppedFirst = if (parsed.cropBox != null) {
+                        container.mediaStorage.importAndProcessImage(
+                            sourceUri = uris.first(),
+                            cropBox = parsed.cropBox,
+                        ).getOrNull()
+                    } else {
+                        null
+                    }
+                    val coverPath = uncroppedFirst ?: aiCroppedFirst
                     val candidateCovers = buildList {
-                        coverPath?.let { add(it) }
-                        if (parsed.cropBox != null) {
-                            container.mediaStorage.importAndProcessImage(
-                                sourceUri = uris.first(),
-                                cropBox = null,
-                            ).getOrNull()?.let { add(it) }
-                        }
+                        uncroppedFirst?.let { add(it) }
+                        aiCroppedFirst?.let { add(it) }
                         uris.drop(1).take(5).forEach { extraUri ->
                             container.mediaStorage.importAndProcessImage(
                                 sourceUri = extraUri,
@@ -1874,6 +1888,8 @@ private fun ZbirkaAppRoot(
                                 recipeCount = visibleLibraryRecipes.size,
                                 hasApiKey = hasApiKey,
                                 maskedApiKeyHint = maskedApiKeyHint,
+                                configuredProviders = configuredProviders,
+                                maskedKeysByProvider = maskedKeysByProvider,
                                 onBack = {
                                     coverExplicitlyRemoved = false
                                     backStack = backStack.pop()
@@ -1910,19 +1926,36 @@ private fun ZbirkaAppRoot(
                                         apiKeyRevision += 1
                                     }
                                     scope.launch {
-                                        container.settingsRepository.updateSettings {
-                                            it.copy(
+                                        container.settingsRepository.updateSettings { current ->
+                                            val existingProfile = current.profileFor(provider)
+                                            val updatedProfile = existingProfile.copy(
+                                                primaryModel = safePrimary,
+                                                fallbackModels = fallbacks,
+                                                customBaseUrl = customBaseUrl.trim(),
+                                            )
+                                            current.copy(
                                                 aiProvider = provider,
                                                 aiModelName = safePrimary,
                                                 aiFallbackModels = fallbacks,
                                                 aiCustomBaseUrl = customBaseUrl.trim(),
+                                                aiProviderProfiles = current.aiProviderProfiles + (provider to updatedProfile),
                                             )
                                         }
                                     }
                                     AppEventLogger.log(
                                         "SETTINGS",
-                                        "Saved AI config: provider=${provider.id}, model=$safePrimary, fallbacks=${fallbacks.size}, keyUpdated=${!newApiKey.isNullOrBlank()}",
+                                        "Saved AI profile: provider=${provider.id}, model=$safePrimary, fallbacks=${fallbacks.size}, keyUpdated=${!newApiKey.isNullOrBlank()}",
                                     )
+                                },
+                                onMarkProviderVerified = { provider, verified ->
+                                    scope.launch {
+                                        container.settingsRepository.updateSettings { current ->
+                                            val updatedProfile = current.profileFor(provider).copy(isVerified = verified)
+                                            current.copy(
+                                                aiProviderProfiles = current.aiProviderProfiles + (provider to updatedProfile),
+                                            )
+                                        }
+                                    }
                                 },
                                 onClearApiKey = { provider ->
                                     container.secretStore.clearApiKey(provider)

@@ -132,6 +132,7 @@ fun ReviewGateScreen(
     var steps by remember(reviewDraft.draft.id) { mutableStateOf(reviewDraft.draft.steps) }
     var gateState by remember(reviewDraft.draft.id) { mutableStateOf(ReviewGateState(reviewDraft)) }
     var showCropDialog by remember { mutableStateOf(false) }
+    val uncroppedSourceByPath = remember(reviewDraft.draft.id) { mutableStateMapOf<String, String>() }
     var focusedIngredientId by remember { mutableStateOf<String?>(null) }
     var focusedStepIdx by remember { mutableStateOf<Int?>(null) }
     val ingredientQtyDrafts = remember(reviewDraft.draft.id) { mutableStateMapOf<String, String>() }
@@ -630,7 +631,7 @@ fun ReviewGateScreen(
                                 Spacer(modifier = Modifier.width(spacing.sm))
                                 Box(
                                     modifier = Modifier
-                                        .width(sizes.listThumbnail)
+                                        .width(sizes.reviewQtyFieldWidth)
                                         .clip(shapes.badge)
                                         .background(if (isRowFocused) colors.surfaceMuted else colors.surface)
                                         .padding(horizontal = spacing.xs, vertical = spacing.xxs),
@@ -768,7 +769,7 @@ fun ReviewGateScreen(
                         }
                         Box(
                             modifier = Modifier
-                                .width(sizes.listThumbnail)
+                                .width(sizes.reviewQtyFieldWidth)
                                 .clip(shapes.badge)
                                 .background(colors.surfaceMuted)
                                 .padding(horizontal = spacing.xs, vertical = spacing.xxs),
@@ -1028,10 +1029,12 @@ fun ReviewGateScreen(
             }
 
             if (showCropDialog && effectiveCoverPath != null) {
+                val fullUncroppedSource = uncroppedSourceByPath[effectiveCoverPath] ?: effectiveCoverPath
                 CoverImageCropDialog(
-                    sourceRelativePath = effectiveCoverPath,
+                    sourceRelativePath = fullUncroppedSource,
                     onDismiss = { showCropDialog = false },
                     onCroppedPathSaved = { croppedPath ->
+                        uncroppedSourceByPath[croppedPath] = fullUncroppedSource
                         coverRemoved = false
                         selectedCoverPath = croppedPath
                     },

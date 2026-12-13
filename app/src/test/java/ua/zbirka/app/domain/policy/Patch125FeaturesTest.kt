@@ -53,7 +53,7 @@ class Patch125FeaturesTest {
     @Test
     fun `multi-provider key format validation and json config parsing`() {
         assertEquals(KeyFormatValidation.VALID, AiKeyValidator.validateKeyFormat(AiProvider.GEMINI, "AIzaSyD1234567890abcdef"))
-        assertEquals(KeyFormatValidation.INVALID_FORMAT, AiKeyValidator.validateKeyFormat(AiProvider.GEMINI, "sk-wrong-key"))
+        assertEquals(KeyFormatValidation.INVALID_FORMAT, AiKeyValidator.validateKeyFormat(AiProvider.GEMINI, "bad key with spaces"))
         assertEquals(KeyFormatValidation.VALID, AiKeyValidator.validateKeyFormat(AiProvider.OPENROUTER, "sk-or-v1-1234567890abcdef"))
         assertEquals(KeyFormatValidation.VALID, AiKeyValidator.validateKeyFormat(AiProvider.GROQ, "gsk_1234567890abcdefghij"))
         assertEquals(KeyFormatValidation.VALID, AiKeyValidator.validateKeyFormat(AiProvider.OPENAI, "sk-proj-1234567890abcdef"))
