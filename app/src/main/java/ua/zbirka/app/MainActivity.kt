@@ -86,6 +86,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.Composable
@@ -431,12 +434,23 @@ private fun ZbirkaAppRoot(
         linkRestrictedFallbackUrl = null
         showLinkImportDialog = false
     }
-    var hasApiKey by remember {
-        mutableStateOf(
-            runCatching { container.secretStore.hasGeminiApiKey() }
-                .onFailure { AppEventLogger.logException("SECURITY", "Keystore check failed on startup", it) }
-                .getOrDefault(false),
-        )
+    var apiKeyRevision by remember { mutableStateOf(0) }
+    val hasApiKey = remember(settings.aiProvider, apiKeyRevision) {
+        runCatching { container.secretStore.hasApiKey(settings.aiProvider) }
+            .onFailure { AppEventLogger.logException("SECURITY", "Keystore check failed", it) }
+            .getOrDefault(false)
+    }
+    val maskedApiKeyHint = remember(settings.aiProvider, apiKeyRevision) {
+        runCatching { container.secretStore.readMaskedApiKeyHint(settings.aiProvider) }.getOrNull()
+    }
+    val activeFallbacks = remember(settings.aiFallbackModels, settings.aiProvider) {
+        settings.aiFallbackModels.ifEmpty {
+            if (settings.aiProvider == ua.zbirka.app.domain.model.AiProvider.GEMINI) {
+                AiModelConfig.getFallbackModels()
+            } else {
+                settings.aiProvider.defaultFallbackModels
+            }
+        }
     }
     var splashState by remember { mutableStateOf(SplashLaunchState()) }
     var availableUpdateRelease by remember { mutableStateOf<AppReleaseInfo?>(null) }
@@ -755,7 +769,7 @@ private fun ZbirkaAppRoot(
             activeAiImportKind = AiImportKind.PHOTO
             isProcessingAi = true
             aiErrorMessage = null
-            val apiKey = container.secretStore.readGeminiApiKey()
+            val apiKey = container.secretStore.readApiKey(settings.aiProvider)
             if (apiKey == null) {
                 isProcessingAi = false
                 aiErrorMessage = localizedContext.getString(R.string.settings_ai_key_missing)
@@ -772,6 +786,9 @@ private fun ZbirkaAppRoot(
                 targetLanguageTag = activeLanguageTag,
                 imageFiles = tempFiles,
                 sourceSummary = photoSummary,
+                provider = settings.aiProvider,
+                customBaseUrl = settings.aiCustomBaseUrl,
+                fallbackModels = activeFallbacks,
             )
             isProcessingAi = false
             result.onSuccess { parsed ->
@@ -846,7 +863,17 @@ private fun ZbirkaAppRoot(
                 if (candidateFrames.isNotEmpty()) {
                     AppEventLogger.log("MEDIA", "Extracted ${candidateFrames.size} candidate cover frames from video")
                 }
-                val result = container.aiImportRepository.importRecipe(AiImportInput.VideoPath(tempFile.absolutePath))
+                val absoluteFallbackFrames = candidateFrames.mapNotNull { relPath ->
+                    File(baseContext.filesDir, relPath.trim().removePrefix("/"))
+                        .takeIf { it.exists() }
+                        ?.absolutePath
+                }
+                val result = container.aiImportRepository.importRecipe(
+                    AiImportInput.VideoPath(
+                        videoPath = tempFile.absolutePath,
+                        fallbackFramePaths = absoluteFallbackFrames,
+                    ),
+                )
                 isProcessingAi = false
                 result.onSuccess { reviewDraft ->
                     val enrichedReview = if (reviewDraft.draft.coverImagePath == null && extractedCoverPath != null) {
@@ -894,7 +921,7 @@ private fun ZbirkaAppRoot(
             activeAiImportKind = AiImportKind.TEXT
             isProcessingAi = true
             aiErrorMessage = null
-            val apiKey = container.secretStore.readGeminiApiKey()
+            val apiKey = container.secretStore.readApiKey(settings.aiProvider)
             if (apiKey == null) {
                 isProcessingAi = false
                 aiErrorMessage = localizedContext.getString(R.string.settings_ai_key_missing)
@@ -907,6 +934,9 @@ private fun ZbirkaAppRoot(
                 promptText = clean,
                 targetLanguageTag = activeLanguageTag,
                 sourceSummary = localizedContext.getString(R.string.create_tile_voice),
+                provider = settings.aiProvider,
+                customBaseUrl = settings.aiCustomBaseUrl,
+                fallbackModels = activeFallbacks,
             )
             isProcessingAi = false
             result.onSuccess { parsed ->
@@ -1736,9 +1766,9 @@ private fun ZbirkaAppRoot(
                                         Result.failure(
                                             IllegalStateException(localizedContext.getString(R.string.offline_ai_unavailable)),
                                         )
-                                    } else if (!container.secretStore.hasGeminiApiKey()) {
-                                        hasApiKey = false
-                                        AppEventLogger.log("AI", "Editor generation blocked: missing Gemini API key")
+                                    } else if (!container.secretStore.hasApiKey(settings.aiProvider)) {
+                                        apiKeyRevision += 1
+                                        AppEventLogger.log("AI", "Editor generation blocked: missing API key for ${settings.aiProvider.id}")
                                         Result.failure(
                                             IllegalStateException(localizedContext.getString(R.string.settings_ai_key_missing)),
                                         )
@@ -1792,7 +1822,7 @@ private fun ZbirkaAppRoot(
                                     backStack = backStack.pop()
                                 },
                                 onGenerateTags = { draft ->
-                                    val apiKey = container.secretStore.readGeminiApiKey()
+                                    val apiKey = container.secretStore.readApiKey(settings.aiProvider)
                                     if (apiKey == null) {
                                         Result.failure(IllegalStateException(localizedContext.getString(R.string.settings_ai_key_missing)))
                                     } else {
@@ -1801,6 +1831,9 @@ private fun ZbirkaAppRoot(
                                             modelName = settings.aiModelName,
                                             draft = draft,
                                             targetLanguageTag = activeLanguageTag,
+                                            provider = settings.aiProvider,
+                                            customBaseUrl = settings.aiCustomBaseUrl,
+                                            fallbackModels = activeFallbacks,
                                         )
                                     }
                                 },
@@ -1840,6 +1873,7 @@ private fun ZbirkaAppRoot(
                                 settings = settings,
                                 recipeCount = visibleLibraryRecipes.size,
                                 hasApiKey = hasApiKey,
+                                maskedApiKeyHint = maskedApiKeyHint,
                                 onBack = {
                                     coverExplicitlyRemoved = false
                                     backStack = backStack.pop()
@@ -1862,9 +1896,70 @@ private fun ZbirkaAppRoot(
                                     }
                                 },
                                 onSaveApiKey = { rawKey ->
-                                    container.secretStore.saveGeminiApiKey(rawKey)
-                                    hasApiKey = container.secretStore.hasGeminiApiKey()
-                                    AppEventLogger.log("SETTINGS", "Updated encrypted Gemini API key status (configured=$hasApiKey)")
+                                    if (rawKey.trim().isNotEmpty()) {
+                                        container.secretStore.saveApiKey(settings.aiProvider, rawKey)
+                                        apiKeyRevision += 1
+                                        AppEventLogger.log("SETTINGS", "Updated encrypted API key for ${settings.aiProvider.id}")
+                                    }
+                                },
+                                onSaveAiConfig = { provider, primaryModel, fallbacks, customBaseUrl, newApiKey ->
+                                    val safePrimary = AiModelConfig.sanitizeModelName(primaryModel, provider)
+                                    AiModelConfig.setFallbackModels(fallbacks, provider)
+                                    if (!newApiKey.isNullOrBlank()) {
+                                        container.secretStore.saveApiKey(provider, newApiKey)
+                                        apiKeyRevision += 1
+                                    }
+                                    scope.launch {
+                                        container.settingsRepository.updateSettings {
+                                            it.copy(
+                                                aiProvider = provider,
+                                                aiModelName = safePrimary,
+                                                aiFallbackModels = fallbacks,
+                                                aiCustomBaseUrl = customBaseUrl.trim(),
+                                            )
+                                        }
+                                    }
+                                    AppEventLogger.log(
+                                        "SETTINGS",
+                                        "Saved AI config: provider=${provider.id}, model=$safePrimary, fallbacks=${fallbacks.size}, keyUpdated=${!newApiKey.isNullOrBlank()}",
+                                    )
+                                },
+                                onClearApiKey = { provider ->
+                                    container.secretStore.clearApiKey(provider)
+                                    apiKeyRevision += 1
+                                    AppEventLogger.log("SETTINGS", "Cleared stored API key for ${provider.id}")
+                                },
+                                onTestAiConnection = { provider, primaryModel, fallbacks, customBaseUrl, overrideKey ->
+                                    if (!container.networkChecker.isOnline()) {
+                                        Result.failure(IllegalStateException(localizedContext.getString(R.string.import_error_offline)))
+                                    } else {
+                                        val effectiveKey = overrideKey?.trim()?.takeIf { it.isNotEmpty() }
+                                            ?: container.secretStore.readApiKey(provider)
+                                        if (effectiveKey == null) {
+                                            Result.failure(IllegalStateException(localizedContext.getString(R.string.settings_ai_key_missing)))
+                                        } else {
+                                            container.geminiAiImportClient.pingActiveModel(
+                                                apiKey = effectiveKey,
+                                                modelName = primaryModel,
+                                                provider = provider,
+                                                customBaseUrl = customBaseUrl,
+                                                fallbackModels = fallbacks,
+                                            )
+                                        }
+                                    }
+                                },
+                                onExportAiConfigJson = {
+                                    val savedKey = container.secretStore.readApiKey(settings.aiProvider)
+                                    AiModelConfig.exportConfigJson(
+                                        ua.zbirka.app.data.ai.AiConfigBundle(
+                                            provider = settings.aiProvider.id,
+                                            baseUrl = settings.aiCustomBaseUrl.ifBlank { null },
+                                            primaryModel = settings.aiModelName,
+                                            fallbackModels = activeFallbacks,
+                                            apiKey = savedKey,
+                                            apiKeys = listOfNotNull(savedKey),
+                                        ),
+                                    )
                                 },
                                 onExportBackup = {
                                     container.backupRepository.exportBackupJson().also { res ->
@@ -1901,27 +1996,6 @@ private fun ZbirkaAppRoot(
                                 customListCount = customLists.size,
                                 hasApiKey = hasApiKey,
                                 isOnline = container.networkChecker.isOnline(),
-                                onSaveAiConfig = { primary, fallbacks, apiKeyOverride ->
-                                    val safePrimary = AiModelConfig.sanitizeModelName(primary)
-                                    AiModelConfig.setFallbackModels(fallbacks)
-                                    scope.launch {
-                                        container.settingsRepository.updateSettings { it.copy(aiModelName = safePrimary) }
-                                        if (!apiKeyOverride.isNullOrBlank()) {
-                                            container.secretStore.saveGeminiApiKey(apiKeyOverride)
-                                            hasApiKey = container.secretStore.hasGeminiApiKey()
-                                        }
-                                    }
-                                },
-                                onExportAiConfigJson = {
-                                    val savedKey = container.secretStore.readGeminiApiKey()
-                                    AiModelConfig.exportConfigJson(
-                                        ua.zbirka.app.data.ai.AiConfigBundle(
-                                            primaryModel = settings.aiModelName,
-                                            fallbackModels = AiModelConfig.getFallbackModels(),
-                                            apiKeys = listOfNotNull(savedKey),
-                                        ),
-                                    )
-                                },
                                 onRunUrlDiagnostic = {
                                     val sampleUrl = "https://www.allrecipes.com/recipe/21014/good-old-fashioned-pancakes/"
                                     val startMs = System.currentTimeMillis()
@@ -1945,19 +2019,25 @@ private fun ZbirkaAppRoot(
                                     summary
                                 },
                                 onRunApiPingDiagnostic = {
-                                    val key = container.secretStore.readGeminiApiKey()
+                                    val key = container.secretStore.readApiKey(settings.aiProvider)
                                     if (key == null) {
-                                        "API key missing."
+                                        localizedContext.getString(R.string.settings_ai_key_missing)
                                     } else {
-                                        container.geminiAiImportClient.pingActiveModel(key, settings.aiModelName).fold(
+                                        container.geminiAiImportClient.pingActiveModel(
+                                            apiKey = key,
+                                            modelName = settings.aiModelName,
+                                            provider = settings.aiProvider,
+                                            customBaseUrl = settings.aiCustomBaseUrl,
+                                            fallbackModels = activeFallbacks,
+                                        ).fold(
                                             onSuccess = { (model, ms) ->
-                                                val msg = "Ping OK: model=$model (${ms}ms)"
+                                                val msg = "Ping OK (${settings.aiProvider.displayName}): model=$model (${ms}ms)"
                                                 AppEventLogger.log("DIAG_PING", msg)
                                                 msg
                                             },
                                             onFailure = { err ->
-                                                val msg = "Ping FAIL: ${err.message}"
-                                                AppEventLogger.log("DIAG_PING", msg)
+                                                val msg = "Ping FAIL (${settings.aiProvider.displayName}): ${ImportErrorMapper.toUserMessage(localizedContext, err)}"
+                                                AppEventLogger.log("DIAG_PING", "$msg [${err.message}]")
                                                 msg
                                             },
                                         )
@@ -1991,7 +2071,7 @@ private fun ZbirkaAppRoot(
                                         ),
                                     )
                                 } else {
-                                    val apiKey = container.secretStore.readGeminiApiKey()
+                                    val apiKey = container.secretStore.readApiKey(settings.aiProvider)
                                     if (apiKey == null) {
                                         Result.failure(
                                             IllegalStateException(
@@ -2005,6 +2085,9 @@ private fun ZbirkaAppRoot(
                                             ingredientName = ingredientName,
                                             recipeTitle = recipeTitle,
                                             targetLanguageTag = activeLanguageTag,
+                                            provider = settings.aiProvider,
+                                            customBaseUrl = settings.aiCustomBaseUrl,
+                                            fallbackModels = activeFallbacks,
                                         ).onSuccess { explanation ->
                                             container.ingredientTooltipCache.put(activeLanguageTag, explanation)
                                         }
@@ -2176,7 +2259,7 @@ private fun ZbirkaAppRoot(
                                     if (!container.networkChecker.isOnline()) {
                                         Result.failure(IllegalStateException(localizedContext.getString(R.string.import_error_offline)))
                                     } else {
-                                        val apiKey = container.secretStore.readGeminiApiKey()
+                                        val apiKey = container.secretStore.readApiKey(settings.aiProvider)
                                         if (apiKey == null) {
                                             Result.failure(IllegalStateException(localizedContext.getString(R.string.settings_ai_key_missing)))
                                         } else {
@@ -2187,6 +2270,9 @@ private fun ZbirkaAppRoot(
                                                 targetLanguageTag = activeLanguageTag,
                                                 history = history,
                                                 recipeContext = recipeContext,
+                                                provider = settings.aiProvider,
+                                                customBaseUrl = settings.aiCustomBaseUrl,
+                                                fallbackModels = activeFallbacks,
                                             ).map { it.text }
                                         }
                                     }
@@ -2202,7 +2288,7 @@ private fun ZbirkaAppRoot(
                                             ),
                                         )
                                     } else {
-                                        val apiKey = container.secretStore.readGeminiApiKey()
+                                        val apiKey = container.secretStore.readApiKey(settings.aiProvider)
                                         if (apiKey == null) {
                                             Result.failure(
                                                 IllegalStateException(
@@ -2216,6 +2302,9 @@ private fun ZbirkaAppRoot(
                                                 ingredientName = ingredientName,
                                                 recipeTitle = recipeTitle,
                                                 targetLanguageTag = activeLanguageTag,
+                                                provider = settings.aiProvider,
+                                                customBaseUrl = settings.aiCustomBaseUrl,
+                                                fallbackModels = activeFallbacks,
                                             ).onSuccess { explanation ->
                                                 container.ingredientTooltipCache.put(activeLanguageTag, explanation)
                                             }
@@ -2263,7 +2352,7 @@ private fun ZbirkaAppRoot(
                                     if (!container.networkChecker.isOnline()) {
                                         Result.failure(IllegalStateException(localizedContext.getString(R.string.offline_ai_unavailable)))
                                     } else {
-                                        val apiKey = container.secretStore.readGeminiApiKey()
+                                        val apiKey = container.secretStore.readApiKey(settings.aiProvider)
                                         if (apiKey == null) {
                                             Result.failure(IllegalStateException(localizedContext.getString(R.string.settings_ai_key_missing)))
                                         } else {
@@ -2276,6 +2365,9 @@ private fun ZbirkaAppRoot(
                                                     libraryRecipeTitles = allRecipes.map { it.title },
                                                     targetLanguageTag = activeLanguageTag,
                                                     imageFiles = listOfNotNull(photoFile),
+                                                    provider = settings.aiProvider,
+                                                    customBaseUrl = settings.aiCustomBaseUrl,
+                                                    fallbackModels = activeFallbacks,
                                                 )
                                             } finally {
                                                 photoFile?.delete()
@@ -2467,7 +2559,7 @@ private fun ZbirkaAppRoot(
                                             IllegalStateException(localizedContext.getString(R.string.offline_ai_unavailable)),
                                         )
                                     } else {
-                                        val apiKey = container.secretStore.readGeminiApiKey()
+                                        val apiKey = container.secretStore.readApiKey(settings.aiProvider)
                                         if (apiKey == null) {
                                             Result.failure(
                                                 IllegalStateException(localizedContext.getString(R.string.settings_ai_key_missing)),
@@ -2479,6 +2571,9 @@ private fun ZbirkaAppRoot(
                                                 question = question,
                                                 targetLanguageTag = activeLanguageTag,
                                                 history = history,
+                                                provider = settings.aiProvider,
+                                                customBaseUrl = settings.aiCustomBaseUrl,
+                                                fallbackModels = activeFallbacks,
                                             ).fold(
                                                 onSuccess = { Result.success(it) },
                                                 onFailure = { err ->
@@ -2702,6 +2797,8 @@ private fun ZbirkaAppRoot(
                             )
                         },
                         text = {
+                            val pasteFocusRequester = remember { FocusRequester() }
+                            val pasteInteractionSource = remember { MutableInteractionSource() }
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -2709,6 +2806,12 @@ private fun ZbirkaAppRoot(
                                     .clip(shapes.button)
                                     .background(colors.background)
                                     .border(sizes.borderThin, colors.outline, shapes.button)
+                                    .clickable(
+                                        interactionSource = pasteInteractionSource,
+                                        indication = null,
+                                    ) {
+                                        pasteFocusRequester.requestFocus()
+                                    }
                                     .padding(spacing.sm),
                             ) {
                                 if (rawRecipeInput.isEmpty()) {
@@ -2723,7 +2826,10 @@ private fun ZbirkaAppRoot(
                                     onValueChange = { rawRecipeInput = it },
                                     textStyle = typography.body.copy(color = colors.ink),
                                     cursorBrush = SolidColor(colors.accent),
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = sizes.chooserTileMinHeight)
+                                        .focusRequester(pasteFocusRequester),
                                 )
                             }
                         },
@@ -3030,9 +3136,9 @@ private fun ZbirkaAppRoot(
                             TextButton(
                                 enabled = keyInput.isNotBlank(),
                                 onClick = {
-                                    container.secretStore.saveGeminiApiKey(keyInput.trim())
-                                    hasApiKey = container.secretStore.hasGeminiApiKey()
-                                    AppEventLogger.log("SETTINGS", "Saved Gemini API key from Home onboarding (configured=$hasApiKey)")
+                                    container.secretStore.saveApiKey(settings.aiProvider, keyInput.trim())
+                                    apiKeyRevision += 1
+                                    AppEventLogger.log("SETTINGS", "Saved API key from Home onboarding (${settings.aiProvider.id})")
                                     showHomeApiKeyDialog = false
                                 },
                             ) {
@@ -3331,27 +3437,6 @@ private fun ZbirkaAppRoot(
                         message = stringResource(R.string.recipe_saved_toast),
                         mascotMood = StrawberryMascotMood.CELEBRATE,
                         useThemeAccentMascot = false,
-                    )
-                }
-
-                // Crisp unified AI progress notification banner rendered ON TOP of gradient
-                AnimatedVisibility(
-                    visible = isProcessingAi,
-                    enter = fadeIn(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing)) +
-                        slideInVertically(
-                            animationSpec = tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing),
-                            initialOffsetY = { -it / 2 },
-                        ),
-                    exit = fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)),
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .statusBarsPadding()
-                        .padding(top = ZbirkaTheme.spacing.md, start = ZbirkaTheme.spacing.screenHorizontal, end = ZbirkaTheme.spacing.screenHorizontal),
-                ) {
-                    ZbirkaNotificationBanner(
-                        message = activeStatusMessage,
-                        mascotMood = StrawberryMascotMood.THINKING,
-                        useThemeAccentMascot = true,
                     )
                 }
 

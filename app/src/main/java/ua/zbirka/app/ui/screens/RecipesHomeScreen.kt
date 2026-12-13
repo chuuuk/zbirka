@@ -71,6 +71,7 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -714,20 +715,13 @@ fun RecipesHomeScreen(
                         }
                     }
 
-                    // Smooth fade along top boundary so cards never clip with a hard edge while scrolling
-                    Box(
+                    // Crisp thin divider below sort/filter bar matching the Recipe Detail bottom bar divider
+                    HorizontalDivider(
+                        thickness = sizes.borderThin,
+                        color = colors.blockBorder,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
-                            .fillMaxWidth()
-                            .height(sizes.scrollEdgeFadeHeight)
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        colors.background,
-                                        colors.background.copy(alpha = 0f),
-                                    ),
-                                ),
-                            ),
+                            .fillMaxWidth(),
                     )
                 }
             }

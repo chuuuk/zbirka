@@ -12,22 +12,37 @@ object DishMetadataPolicy : DomainPolicy {
 
     private val genericAdjectives = setOf(
         // Ukrainian
-        "домашній", "домашня", "домашнє", "домашні", "класичний", "класична", "класичне",
-        "ніжний", "ніжна", "ніжне", "смачний", "смачна", "смачне", "швидкий", "швидка", "швидке",
-        "кремовий", "кремова", "кремове", "вершковий", "вершкова", "вершкове", "легкий", "легка", "легке",
-        "ароматний", "ароматна", "ароматне", "ідеальний", "ідеальна", "ідеальне", "святковий", "святкова",
-        "український", "українська", "італійський", "італійська", "французький", "французька",
+        "домашній", "домашня", "домашнє", "домашні", "класичний", "класична", "класичне", "класичні",
+        "ніжний", "ніжна", "ніжне", "ніжні", "смачний", "смачна", "смачне", "смачні",
+        "швидкий", "швидка", "швидке", "швидкі", "кремовий", "кремова", "кремове",
+        "вершковий", "вершкова", "вершкове", "легкий", "легка", "легке",
+        "ароматний", "ароматна", "ароматне", "ідеальний", "ідеальна", "ідеальне",
+        "святковий", "святкова", "святкове", "фірмовий", "фірмова", "особливий", "особлива",
+        "український", "українська", "українське", "італійський", "італійська", "французький", "французька",
         "марсельський", "марсельська", "грузинський", "грузинська", "теплий", "тепла", "холодний", "холодна",
         "хрусткий", "хрустка", "хрустке", "соковитий", "соковита", "соковите", "пряний", "пряна",
         "золотистий", "золотиста", "свіжий", "свіжа", "літній", "зимовий", "осінній", "весняний",
         "простий", "проста", "просте", "традиційний", "традиційна", "рецепт",
+        "гарбузовий", "гарбузова", "гарбузове", "курячий", "куряча", "куряче", "курячі",
+        "яловичий", "яловича", "свинячий", "свиняча", "картопляний", "картопляна", "картопляне",
+        "сирний", "сирна", "сирне", "шоколадний", "шоколадна", "шоколадне",
+        "яблучний", "яблучна", "банановий", "бананова", "томатний", "томатна",
+        "грибний", "грибна", "овочевий", "овочева", "рибний", "рибна", "м'ясний", "м'ясна",
+        "запечений", "запечена", "смажений", "смажена", "тушкований", "тушкована", "варений", "варена",
+        "бабусин", "бабусина", "старовинний", "старовинна", "справжній", "справжня",
         // English
-        "homemade", "classic", "creamy", "easy", "quick", "best", "crispy", "juicy", "fresh",
-        "delicious", "simple", "traditional", "authentic", "perfect", "warm", "cold", "spicy",
-        "french", "italian", "ukrainian", "rustic", "healthy", "light", "rich", "recipe",
+        "good", "great", "amazing", "awesome", "ultimate", "super", "yummy", "tasty", "real", "original",
+        "old-fashioned", "old", "fashioned", "grandma's", "grandmas", "mom's", "moms", "world's", "famous",
+        "favorite", "favourite", "fluffy", "hearty", "southern", "american", "german", "polish", "mexican",
+        "greek", "thai", "asian", "homemade", "classic", "creamy", "easy", "quick", "best", "crispy",
+        "juicy", "fresh", "delicious", "simple", "traditional", "authentic", "perfect", "warm", "cold",
+        "spicy", "french", "italian", "ukrainian", "rustic", "healthy", "light", "rich", "recipe",
+        "baked", "roasted", "grilled", "fried", "glazed", "stuffed", "loaded", "slow-cooker",
     ).map { UkrainianSearchNormalizer.normalize(it) }.toSet()
 
-    private val prepositions = setOf("з", "із", "зі", "у", "в", "на", "по", "під", "та", "і", "with", "in", "on", "of", "and", "a", "the")
+    private val ukrainianAdjectiveEndings = listOf("ий", "ій", "ая", "ова", "ева", "єва", "ний", "на", "не", "ні")
+
+    private val prepositions = setOf("з", "із", "зі", "у", "в", "на", "по", "під", "та", "і", "with", "in", "on", "of", "and", "a", "the", "for")
         .map { UkrainianSearchNormalizer.normalize(it) }.toSet()
 
     private val knownCategoryMatchers: List<Pair<List<String>, Pair<String, String>>> = listOf(
@@ -63,20 +78,32 @@ object DishMetadataPolicy : DomainPolicy {
             .map { it.trim() }
             .filter { it.isNotEmpty() }
 
-        // Keep up to the first preposition ("з грибами", "with chicken") and skip generic adjectives
+        // Keep up to the first preposition ("з грибами", "with chicken") and skip generic/leading adjectives
         val headWords = mutableListOf<String>()
         for (word in rawWords) {
             val norm = UkrainianSearchNormalizer.normalize(word)
             if (headWords.isNotEmpty() && norm in prepositions) break
             if (norm in genericAdjectives || norm in prepositions) continue
             headWords += word
-            if (headWords.size >= 2) break
+            if (headWords.size >= 3) break
         }
 
-        val chosen = headWords.firstOrNull()
-            ?: rawWords.firstOrNull()
-            ?: cleanTitle
+        // If the first head word still looks like a Ukrainian adjective and a second word (noun) exists, prefer the noun
+        val chosen = if (headWords.size >= 2 && isLikelyUkrainianAdjective(headWords[0])) {
+            headWords[1]
+        } else {
+            headWords.firstOrNull()
+                ?: rawWords.lastOrNull { UkrainianSearchNormalizer.normalize(it) !in prepositions }
+                ?: rawWords.firstOrNull()
+                ?: cleanTitle
+        }
         return chosen.lowercase().replaceFirstChar { it.lowercaseChar() }.take(24)
+    }
+
+    private fun isLikelyUkrainianAdjective(word: String): Boolean {
+        val norm = UkrainianSearchNormalizer.normalize(word)
+        if (norm.length < 5) return false
+        return ukrainianAdjectiveEndings.any { norm.endsWith(it) }
     }
 
     /**

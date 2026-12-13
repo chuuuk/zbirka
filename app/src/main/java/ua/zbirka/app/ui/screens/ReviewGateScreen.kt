@@ -26,9 +26,12 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -36,26 +39,35 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import java.io.File
+import java.util.UUID
 import ua.zbirka.app.R
 import ua.zbirka.app.domain.model.ImportConflict
 import ua.zbirka.app.domain.model.ImportConflictTarget
+import ua.zbirka.app.domain.model.Ingredient
 import ua.zbirka.app.domain.model.IngredientGroup
 import ua.zbirka.app.domain.model.RecipeDraft
 import ua.zbirka.app.domain.model.ReviewDraft
+import ua.zbirka.app.domain.model.Step
 import ua.zbirka.app.domain.policy.DraftValidationPolicy
+import ua.zbirka.app.domain.policy.IngredientParser
+import ua.zbirka.app.domain.policy.UnitTokenNormalizer
+import ua.zbirka.app.ui.components.CoverImageCropDialog
 import ua.zbirka.app.ui.components.ZbirkaScreenSurface
 import ua.zbirka.app.ui.components.formatIngredientQuantity
 import ua.zbirka.app.ui.theme.ZbirkaTheme
@@ -111,10 +123,21 @@ fun ReviewGateScreen(
     }
     val effectiveCoverPath = if (coverRemoved) null else selectedCoverPath
     var ingredients by remember(reviewDraft.draft.id) {
-        mutableStateOf(reviewDraft.draft.ingredientGroups.flatMap { it.ingredients })
+        mutableStateOf(
+            reviewDraft.draft.ingredientGroups
+                .flatMap { it.ingredients }
+                .map { UnitTokenNormalizer.sanitizeIngredient(it) },
+        )
     }
     var steps by remember(reviewDraft.draft.id) { mutableStateOf(reviewDraft.draft.steps) }
     var gateState by remember(reviewDraft.draft.id) { mutableStateOf(ReviewGateState(reviewDraft)) }
+    var showCropDialog by remember { mutableStateOf(false) }
+    var focusedIngredientId by remember { mutableStateOf<String?>(null) }
+    var focusedStepIdx by remember { mutableStateOf<Int?>(null) }
+    val ingredientQtyDrafts = remember(reviewDraft.draft.id) { mutableStateMapOf<String, String>() }
+    var newIngredientName by remember { mutableStateOf("") }
+    var newIngredientQty by remember { mutableStateOf("") }
+    var newStepInstruction by remember { mutableStateOf("") }
 
     val allFrameOptions = remember(candidateCoverPaths, reviewDraft.draft.coverImagePath, galleryOverrideCoverPath, coverRemoved) {
         buildList {
@@ -315,6 +338,33 @@ fun ReviewGateScreen(
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize(),
                             )
+                            Row(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(spacing.sm)
+                                    .heightIn(min = sizes.stepBadge)
+                                    .clip(shapes.chip)
+                                    .background(colors.surface.copy(alpha = 0.92f))
+                                    .border(sizes.borderThin, colors.cardBorder, shapes.chip)
+                                    .clickable { showCropDialog = true }
+                                    .padding(horizontal = spacing.sm, vertical = spacing.xxs),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Crop,
+                                    contentDescription = stringResource(R.string.cover_crop_action),
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(sizes.iconSm),
+                                )
+                                Text(
+                                    text = stringResource(R.string.cover_crop_action),
+                                    style = typography.caption,
+                                    color = colors.ink,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
                         }
                     }
 
@@ -520,12 +570,17 @@ fun ReviewGateScreen(
                         .fillMaxWidth()
                         .clip(shapes.card)
                         .background(colors.surface)
+                        .border(sizes.borderThin, colors.cardBorder, shapes.card)
                         .padding(horizontal = spacing.md, vertical = spacing.xs),
                 ) {
                     ingredients.forEachIndexed { idx, ing ->
                         val ingConflicts = activeConflicts.filter {
                             it.target == ImportConflictTarget.INGREDIENT && it.targetIndex == idx
                         }
+                        val formattedQty = formatIngredientQuantity(ing)
+                        val qtyText = ingredientQtyDrafts[ing.id] ?: formattedQty
+                        val isRowFocused = focusedIngredientId == ing.id
+
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -545,7 +600,15 @@ fun ReviewGateScreen(
                                     singleLine = true,
                                     textStyle = typography.body.copy(color = colors.ink),
                                     cursorBrush = SolidColor(colors.accent),
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .onFocusChanged { focusState ->
+                                            if (focusState.isFocused) {
+                                                focusedIngredientId = ing.id
+                                            } else if (focusedIngredientId == ing.id) {
+                                                focusedIngredientId = null
+                                            }
+                                        },
                                 )
 
                                 if (ingConflicts.isNotEmpty()) {
@@ -565,11 +628,82 @@ fun ReviewGateScreen(
                                 }
 
                                 Spacer(modifier = Modifier.width(spacing.sm))
-                                Text(
-                                    text = formatIngredientQuantity(ing),
-                                    style = typography.cardTitle,
-                                    color = colors.ink,
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .width(sizes.listThumbnail)
+                                        .clip(shapes.badge)
+                                        .background(if (isRowFocused) colors.surfaceMuted else colors.surface)
+                                        .padding(horizontal = spacing.xs, vertical = spacing.xxs),
+                                    contentAlignment = Alignment.CenterEnd,
+                                ) {
+                                    if (qtyText.isEmpty()) {
+                                        Text(
+                                            text = stringResource(R.string.review_ingredient_qty_hint),
+                                            style = typography.caption,
+                                            color = colors.inkMuted,
+                                            textAlign = TextAlign.End,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = qtyText,
+                                        onValueChange = { updatedQty ->
+                                            ingredientQtyDrafts[ing.id] = updatedQty
+                                            val parsed = UnitTokenNormalizer.sanitizeIngredient(
+                                                IngredientParser.parse("${ing.name} $updatedQty", id = ing.id),
+                                            )
+                                            ingredients = ingredients.mapIndexed { i, item ->
+                                                if (i == idx) {
+                                                    item.copy(
+                                                        amount = parsed.amount,
+                                                        amountMax = parsed.amountMax,
+                                                        unit = parsed.unit,
+                                                        customUnit = parsed.customUnit,
+                                                    )
+                                                } else {
+                                                    item
+                                                }
+                                            }
+                                        },
+                                        singleLine = true,
+                                        textStyle = typography.cardTitle.copy(
+                                            color = colors.ink,
+                                            textAlign = TextAlign.End,
+                                        ),
+                                        cursorBrush = SolidColor(colors.accent),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .onFocusChanged { focusState ->
+                                                if (focusState.isFocused) {
+                                                    focusedIngredientId = ing.id
+                                                } else if (focusedIngredientId == ing.id) {
+                                                    focusedIngredientId = null
+                                                }
+                                            },
+                                    )
+                                }
+
+                                if (isRowFocused) {
+                                    Spacer(modifier = Modifier.width(spacing.xxs))
+                                    Box(
+                                        modifier = Modifier
+                                            .size(sizes.stepBadge)
+                                            .clip(CircleShape)
+                                            .clickable {
+                                                ingredientQtyDrafts.remove(ing.id)
+                                                ingredients = ingredients.filterIndexed { i, _ -> i != idx }
+                                                focusedIngredientId = null
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = stringResource(R.string.cd_remove_item),
+                                            tint = colors.inkMuted,
+                                            modifier = Modifier.size(sizes.iconSm),
+                                        )
+                                    }
+                                }
                             }
 
                             ingConflicts.forEach { conflict ->
@@ -604,8 +738,93 @@ fun ReviewGateScreen(
                             }
                         }
 
-                        if (idx < ingredients.lastIndex) {
-                            HorizontalDivider(thickness = sizes.borderThin, color = colors.outline)
+                        HorizontalDivider(thickness = sizes.borderThin, color = colors.outline)
+                    }
+
+                    // Subtle inline "+ Add ingredient" row at bottom of ingredients card
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = spacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            if (newIngredientName.isEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.review_add_ingredient),
+                                    style = typography.caption,
+                                    color = colors.accent,
+                                )
+                            }
+                            BasicTextField(
+                                value = newIngredientName,
+                                onValueChange = { newIngredientName = it },
+                                singleLine = true,
+                                textStyle = typography.body.copy(color = colors.ink),
+                                cursorBrush = SolidColor(colors.accent),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .width(sizes.listThumbnail)
+                                .clip(shapes.badge)
+                                .background(colors.surfaceMuted)
+                                .padding(horizontal = spacing.xs, vertical = spacing.xxs),
+                            contentAlignment = Alignment.CenterEnd,
+                        ) {
+                            if (newIngredientQty.isEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.review_ingredient_qty_hint),
+                                    style = typography.caption,
+                                    color = colors.inkMuted,
+                                    textAlign = TextAlign.End,
+                                    maxLines = 1,
+                                )
+                            }
+                            BasicTextField(
+                                value = newIngredientQty,
+                                onValueChange = { newIngredientQty = it },
+                                singleLine = true,
+                                textStyle = typography.caption.copy(
+                                    color = colors.ink,
+                                    textAlign = TextAlign.End,
+                                ),
+                                cursorBrush = SolidColor(colors.accent),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(sizes.stepBadge)
+                                .clip(CircleShape)
+                                .background(if (newIngredientName.isNotBlank()) colors.accent else colors.surfaceMuted)
+                                .clickable(enabled = newIngredientName.isNotBlank()) {
+                                    val combined = listOf(newIngredientName.trim(), newIngredientQty.trim())
+                                        .filter { it.isNotEmpty() }
+                                        .joinToString(" ")
+                                    val newId = "rev_ing_${UUID.randomUUID().toString().take(8)}"
+                                    val parsed = UnitTokenNormalizer.sanitizeIngredient(
+                                        IngredientParser.parse(combined, id = newId),
+                                    )
+                                    val finalIng = if (parsed.name.isBlank()) {
+                                        parsed.copy(name = newIngredientName.trim())
+                                    } else {
+                                        parsed
+                                    }
+                                    ingredients = ingredients + finalIng
+                                    newIngredientName = ""
+                                    newIngredientQty = ""
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = stringResource(R.string.editor_add_ingredient),
+                                tint = if (newIngredientName.isNotBlank()) colors.onAccent else colors.inkMuted,
+                                modifier = Modifier.size(sizes.iconSm),
+                            )
                         }
                     }
                 }
@@ -631,11 +850,13 @@ fun ReviewGateScreen(
 
                 Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
                     steps.forEachIndexed { idx, step ->
+                        val isStepFocused = focusedStepIdx == idx
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(shapes.card)
                                 .background(colors.surface)
+                                .border(sizes.borderThin, colors.cardBorder, shapes.card)
                                 .padding(spacing.md),
                             verticalAlignment = Alignment.Top,
                         ) {
@@ -662,7 +883,86 @@ fun ReviewGateScreen(
                                 },
                                 textStyle = typography.body.copy(color = colors.ink),
                                 cursorBrush = SolidColor(colors.accent),
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .onFocusChanged { focusState ->
+                                        if (focusState.isFocused) {
+                                            focusedStepIdx = idx
+                                        } else if (focusedStepIdx == idx) {
+                                            focusedStepIdx = null
+                                        }
+                                    },
+                            )
+                            if (isStepFocused) {
+                                Spacer(modifier = Modifier.width(spacing.xs))
+                                Box(
+                                    modifier = Modifier
+                                        .size(sizes.stepBadge)
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            steps = steps.filterIndexed { i, _ -> i != idx }
+                                                .mapIndexed { i, s -> s.copy(order = i + 1) }
+                                            focusedStepIdx = null
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = stringResource(R.string.cd_remove_item),
+                                        tint = colors.inkMuted,
+                                        modifier = Modifier.size(sizes.iconSm),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Subtle "+ Add step" card at bottom of steps list
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shapes.card)
+                            .background(colors.surface)
+                            .border(sizes.borderThin, colors.cardBorder, shapes.card)
+                            .padding(horizontal = spacing.md, vertical = spacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            if (newStepInstruction.isEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.review_add_step),
+                                    style = typography.caption,
+                                    color = colors.accent,
+                                )
+                            }
+                            BasicTextField(
+                                value = newStepInstruction,
+                                onValueChange = { newStepInstruction = it },
+                                textStyle = typography.body.copy(color = colors.ink),
+                                cursorBrush = SolidColor(colors.accent),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(sizes.stepBadge)
+                                .clip(CircleShape)
+                                .background(if (newStepInstruction.isNotBlank()) colors.accent else colors.surfaceMuted)
+                                .clickable(enabled = newStepInstruction.isNotBlank()) {
+                                    steps = steps + Step(
+                                        order = steps.size + 1,
+                                        instruction = newStepInstruction.trim(),
+                                    )
+                                    newStepInstruction = ""
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = stringResource(R.string.editor_add_step),
+                                tint = if (newStepInstruction.isNotBlank()) colors.onAccent else colors.inkMuted,
+                                modifier = Modifier.size(sizes.iconSm),
                             )
                         }
                     }
@@ -725,6 +1025,17 @@ fun ReviewGateScreen(
                     )
                 }
                 }
+            }
+
+            if (showCropDialog && effectiveCoverPath != null) {
+                CoverImageCropDialog(
+                    sourceRelativePath = effectiveCoverPath,
+                    onDismiss = { showCropDialog = false },
+                    onCroppedPathSaved = { croppedPath ->
+                        coverRemoved = false
+                        selectedCoverPath = croppedPath
+                    },
+                )
             }
         }
     }

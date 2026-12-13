@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -90,6 +91,7 @@ import ua.zbirka.app.domain.policy.IngredientParser
 import ua.zbirka.app.domain.policy.UkrainianSearchNormalizer
 import androidx.activity.compose.BackHandler
 import ua.zbirka.app.ui.components.AiEdgeGlowOverlay
+import ua.zbirka.app.ui.components.CoverImageCropDialog
 import ua.zbirka.app.ui.components.MissingApiKeyCard
 import ua.zbirka.app.ui.components.SparkleStrawberryIcon
 import ua.zbirka.app.ui.components.StrawberryMascot
@@ -222,6 +224,7 @@ fun ManualRecipeEditorScreen(
     var activeCoverImagePath by remember(draftId) {
         mutableStateOf(coverImagePath ?: initialDraft?.coverImagePath)
     }
+    var showCoverCropDialog by remember { mutableStateOf(false) }
     LaunchedEffect(coverImagePath) {
         if (coverImagePath != null) {
             activeCoverImagePath = coverImagePath
@@ -462,32 +465,76 @@ fun ManualRecipeEditorScreen(
 
                     if (activeCoverImagePath != null) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = sizes.minTouchTarget)
-                                .clip(shapes.button)
-                                .background(colors.surfaceMuted)
-                                .border(sizes.borderThin, colors.outline, shapes.button)
-                                .clickable {
-                                    activeCoverImagePath = null
-                                    onRemoveCoverPhoto()
-                                }
-                                .padding(horizontal = spacing.md, vertical = spacing.xs),
-                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = null,
-                                tint = colors.inkMuted,
-                                modifier = Modifier.size(sizes.iconMd),
-                            )
-                            Spacer(modifier = Modifier.width(spacing.sm))
-                            Text(
-                                text = stringResource(R.string.editor_cover_remove),
-                                style = typography.bodyMedium,
-                                color = colors.inkMuted,
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = sizes.minTouchTarget)
+                                    .clip(shapes.button)
+                                    .background(colors.surface)
+                                    .border(sizes.borderThin, colors.blockBorder, shapes.button)
+                                    .clickable { showCoverCropDialog = true }
+                                    .padding(horizontal = spacing.md, vertical = spacing.xs),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Crop,
+                                    contentDescription = stringResource(R.string.cover_crop_action),
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(sizes.iconMd),
+                                )
+                                Spacer(modifier = Modifier.width(spacing.xs))
+                                Text(
+                                    text = stringResource(R.string.cover_crop_action),
+                                    style = typography.bodyMedium,
+                                    color = colors.ink,
+                                    maxLines = 1,
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = sizes.minTouchTarget)
+                                    .clip(shapes.button)
+                                    .background(colors.surfaceMuted)
+                                    .border(sizes.borderThin, colors.outline, shapes.button)
+                                    .clickable {
+                                        activeCoverImagePath = null
+                                        onRemoveCoverPhoto()
+                                    }
+                                    .padding(horizontal = spacing.md, vertical = spacing.xs),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = null,
+                                    tint = colors.inkMuted,
+                                    modifier = Modifier.size(sizes.iconMd),
+                                )
+                                Spacer(modifier = Modifier.width(spacing.xs))
+                                Text(
+                                    text = stringResource(R.string.editor_cover_remove),
+                                    style = typography.bodyMedium,
+                                    color = colors.inkMuted,
+                                    maxLines = 1,
+                                )
+                            }
                         }
+                    }
+
+                    if (showCoverCropDialog && activeCoverImagePath != null) {
+                        CoverImageCropDialog(
+                            sourceRelativePath = activeCoverImagePath!!,
+                            onDismiss = { showCoverCropDialog = false },
+                            onCroppedPathSaved = { croppedPath ->
+                                activeCoverImagePath = croppedPath
+                            },
+                        )
                     }
                 }
 

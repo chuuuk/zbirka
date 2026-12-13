@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import ua.zbirka.app.domain.model.AiProvider
 import java.security.KeyStore
 import java.util.Base64
 import javax.crypto.Cipher
@@ -93,33 +94,67 @@ private class SharedPrefsSecretBackend(
 }
 
 /**
- * Encrypted local store for the user's Gemini API key.
+ * Encrypted local store for the user's AI provider API keys.
  * Keys are stored strictly in encrypted app-private storage and excluded from all backups and logs.
+ * Never overwrites an existing key with an empty or invalid value unless explicitly cleared.
  */
 class KeystoreSecretStore(
     private val backend: SecretStorageBackend,
     private val cipher: SecretCipher,
 ) {
+    private fun storageKeyFor(provider: AiProvider): String = when (provider) {
+        AiProvider.GEMINI -> KEY_GEMINI_API_KEY
+        else -> "enc_ai_api_key_${provider.id}"
+    }
+
+    /**
+     * Safely saves an API key for [provider]. Blank values are ignored so re-saving settings
+     * or importing a partial JSON config never wipes an existing encrypted key.
+     * Use [clearApiKey] to explicitly remove a stored key.
+     */
+    fun saveApiKey(provider: AiProvider, apiKey: String): Boolean {
+        val trimmed = apiKey.trim()
+        if (trimmed.isEmpty()) return false
+        val encrypted = cipher.encrypt(trimmed)
+        backend.putString(storageKeyFor(provider), encrypted)
+        return true
+    }
+
+    fun readApiKey(provider: AiProvider): String? {
+        val encrypted = backend.getString(storageKeyFor(provider)) ?: return null
+        return cipher.decrypt(encrypted)?.takeIf { it.isNotBlank() }
+    }
+
+    fun hasApiKey(provider: AiProvider): Boolean = readApiKey(provider) != null
+
+    fun clearApiKey(provider: AiProvider) {
+        backend.remove(storageKeyFor(provider))
+    }
+
+    fun readMaskedApiKeyHint(provider: AiProvider): String? {
+        val raw = readApiKey(provider) ?: return null
+        return if (raw.length <= 8) {
+            "••••${raw.takeLast(2)}"
+        } else {
+            "${raw.take(4)}••••${raw.takeLast(4)}"
+        }
+    }
+
+    // Backwards-compatible Gemini helpers
     fun saveGeminiApiKey(apiKey: String) {
         val trimmed = apiKey.trim()
         if (trimmed.isEmpty()) {
             clearGeminiApiKey()
             return
         }
-        val encrypted = cipher.encrypt(trimmed)
-        backend.putString(KEY_GEMINI_API_KEY, encrypted)
+        saveApiKey(AiProvider.GEMINI, trimmed)
     }
 
-    fun readGeminiApiKey(): String? {
-        val encrypted = backend.getString(KEY_GEMINI_API_KEY) ?: return null
-        return cipher.decrypt(encrypted)?.takeIf { it.isNotBlank() }
-    }
+    fun readGeminiApiKey(): String? = readApiKey(AiProvider.GEMINI)
 
-    fun hasGeminiApiKey(): Boolean = readGeminiApiKey() != null
+    fun hasGeminiApiKey(): Boolean = hasApiKey(AiProvider.GEMINI)
 
-    fun clearGeminiApiKey() {
-        backend.remove(KEY_GEMINI_API_KEY)
-    }
+    fun clearGeminiApiKey() = clearApiKey(AiProvider.GEMINI)
 
     companion object {
         private const val PREFS_NAME = "zbirka_encrypted_secrets"

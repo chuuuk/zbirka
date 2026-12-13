@@ -50,17 +50,27 @@ object PortionScaler : DomainPolicy {
         baseServings: Int,
         targetServings: Int,
     ): Ingredient {
-        if (ingredient.unit == MeasurementUnit.TO_TASTE || ingredient.amount == null) {
+        val (effectiveUnit, _) = UnitTokenNormalizer.resolveEffectiveUnit(ingredient.unit, ingredient.customUnit)
+        if (effectiveUnit == MeasurementUnit.TO_TASTE) {
+            return ingredient.copy(
+                amount = null,
+                amountMax = null,
+                unit = MeasurementUnit.TO_TASTE,
+                customUnit = null,
+            )
+        }
+        if (ingredient.amount == null) {
             return ingredient
         }
         val factor = scaleFactor(baseServings, targetServings)
-        val scaledAmount = roundForUnit(ingredient.amount * factor, ingredient.unit)
+        val scaledAmount = roundForUnit(ingredient.amount * factor, effectiveUnit)
         val scaledMax = ingredient.amountMax?.let { max ->
-            roundForUnit(max * factor, ingredient.unit).coerceAtLeast(scaledAmount)
+            roundForUnit(max * factor, effectiveUnit).coerceAtLeast(scaledAmount)
         }
         return ingredient.copy(
             amount = scaledAmount,
             amountMax = scaledMax,
+            unit = effectiveUnit,
         )
     }
 

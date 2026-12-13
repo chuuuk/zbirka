@@ -17,11 +17,13 @@ class GeminiHttpException(
 
 enum class ImportErrorKind {
     MISSING_API_KEY,
+    INVALID_KEY_FORMAT,
     OFFLINE,
     TIMEOUT,
     SERVICE_UNAVAILABLE,
     RATE_LIMITED,
     AUTH_INVALID,
+    MODEL_UNAVAILABLE,
     SPARSE_EXTRACTION,
     VIDEO_TOO_LARGE,
     INVALID_RESPONSE,
@@ -40,8 +42,15 @@ object ImportErrorMapper {
         if (throwable is SocketTimeoutException) return ImportErrorKind.TIMEOUT
         if (throwable is UnknownHostException || throwable is ConnectException) return ImportErrorKind.OFFLINE
         if (throwable is GeminiHttpException) {
+            val detailLower = throwable.detail.lowercase()
             return when (throwable.statusCode) {
                 401, 403 -> ImportErrorKind.AUTH_INVALID
+                400, 404 -> when {
+                    detailLower.contains("api key") || detailLower.contains("api_key") ||
+                        detailLower.contains("permission") || detailLower.contains("unauthorized") ->
+                        ImportErrorKind.AUTH_INVALID
+                    else -> ImportErrorKind.MODEL_UNAVAILABLE
+                }
                 429 -> ImportErrorKind.RATE_LIMITED
                 500, 502, 503, 504 -> ImportErrorKind.SERVICE_UNAVAILABLE
                 else -> ImportErrorKind.GENERIC
@@ -50,6 +59,7 @@ object ImportErrorMapper {
 
         val msg = throwable.message.orEmpty().lowercase()
         return when {
+            msg.contains("unsupported key format") || msg.contains("invalid key format") -> ImportErrorKind.INVALID_KEY_FORMAT
             msg.contains("api key") || msg.contains("ключ") -> ImportErrorKind.MISSING_API_KEY
             msg.contains("offline") || msg.contains("unknownhost") || msg.contains("unable to resolve host") ||
                 msg.contains("failed to connect") || msg.contains("network is unreachable") -> ImportErrorKind.OFFLINE
@@ -58,9 +68,11 @@ object ImportErrorMapper {
                 msg.contains("unavailable") || msg.contains("overloaded") -> ImportErrorKind.SERVICE_UNAVAILABLE
             msg.contains("(429)") || msg.contains("quota") || msg.contains("rate limit") -> ImportErrorKind.RATE_LIMITED
             msg.contains("(401)") || msg.contains("(403)") || msg.contains("permission denied") -> ImportErrorKind.AUTH_INVALID
+            msg.contains("(404)") || msg.contains("(400)") || msg.contains("model not found") -> ImportErrorKind.MODEL_UNAVAILABLE
             msg.contains("50 mb") || msg.contains("too large") -> ImportErrorKind.VIDEO_TOO_LARGE
             msg.contains("extract") || msg.contains("ingredients or steps") -> ImportErrorKind.SPARSE_EXTRACTION
-            msg.contains("json") || msg.contains("candidate") || msg.contains("missing text") -> ImportErrorKind.INVALID_RESPONSE
+            msg.contains("json") || msg.contains("candidate") || msg.contains("missing text") ||
+                msg.contains("empty response") -> ImportErrorKind.INVALID_RESPONSE
             else -> ImportErrorKind.GENERIC
         }
     }
@@ -68,11 +80,13 @@ object ImportErrorMapper {
     fun toUserMessage(context: Context, throwable: Throwable): String {
         return when (classify(throwable)) {
             ImportErrorKind.MISSING_API_KEY -> context.getString(R.string.settings_ai_key_missing)
+            ImportErrorKind.INVALID_KEY_FORMAT -> context.getString(R.string.settings_ai_key_invalid_format)
             ImportErrorKind.OFFLINE -> context.getString(R.string.import_error_offline)
             ImportErrorKind.TIMEOUT -> context.getString(R.string.import_error_timeout)
             ImportErrorKind.SERVICE_UNAVAILABLE -> context.getString(R.string.import_error_service_busy)
             ImportErrorKind.RATE_LIMITED -> context.getString(R.string.import_error_rate_limited)
             ImportErrorKind.AUTH_INVALID -> context.getString(R.string.import_error_auth_invalid)
+            ImportErrorKind.MODEL_UNAVAILABLE -> context.getString(R.string.import_error_model_unavailable)
             ImportErrorKind.SPARSE_EXTRACTION -> context.getString(R.string.ai_sparse_extraction_error)
             ImportErrorKind.VIDEO_TOO_LARGE -> context.getString(R.string.import_error_video_too_large)
             ImportErrorKind.INVALID_RESPONSE -> context.getString(R.string.import_error_invalid_response)

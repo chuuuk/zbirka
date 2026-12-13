@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
@@ -118,6 +119,15 @@ fun SwipeToDeleteRow(
                 },
         ) {
             content()
+        }
+
+        // Stationary outer card border overlay so the left edge never looks clipped when swiping left
+        if (animatedOffsetPx < -1f) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .border(sizes.borderThin, colors.cardBorder, shapes.card),
+            )
         }
     }
 }

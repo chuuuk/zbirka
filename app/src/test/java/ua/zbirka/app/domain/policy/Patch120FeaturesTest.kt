@@ -81,9 +81,9 @@ class Patch120FeaturesTest {
             isUkrainian = true,
         )
 
-        assertTrue(step1Prompts.any { it.contains("Цибуля") })
+        assertTrue(step1Prompts.any { it.contains("цибул", ignoreCase = true) })
         assertTrue(step1Prompts.any { it.contains("обсмаж", ignoreCase = true) || it.contains("пательн", ignoreCase = true) })
-        assertTrue(step2Prompts.any { it.contains("Вершки") })
+        assertTrue(step2Prompts.any { it.contains("вершк", ignoreCase = true) })
         assertTrue(step2Prompts.any { it.contains("духов", ignoreCase = true) || it.contains("готовність", ignoreCase = true) || it.contains("конвекц", ignoreCase = true) })
         assertNotEquals(
             CookStepChipPolicy.sliceForPage(step1Prompts, page = 0, batchSize = 3),

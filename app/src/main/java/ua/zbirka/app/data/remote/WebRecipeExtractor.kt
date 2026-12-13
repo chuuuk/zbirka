@@ -21,6 +21,7 @@ import ua.zbirka.app.domain.policy.CookingOilEstimationPolicy
 import ua.zbirka.app.domain.policy.IngredientGroupingPolicy
 import ua.zbirka.app.domain.policy.IngredientParser
 import ua.zbirka.app.domain.policy.UkrainianSearchNormalizer
+import ua.zbirka.app.domain.policy.UnitTokenNormalizer
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -95,7 +96,15 @@ object JsonLdRecipeParser {
         RegexOption.IGNORE_CASE,
     )
     private val blogNoiseLineRegex = Regex(
-        "(?:читайте також|read also|related posts|схожі статті|підписатис|підпишітьс|newsletter|subscribe|поділитис|share this|залишити коментар|leave a comment|cookie|політика конфіденційності|privacy policy|усі права захищено|all rights reserved)",
+        "(?:читайте також|read also|related posts|схожі статті|схожі рецепти|рекомендуємо|підписатис|підпишітьс|newsletter|subscribe|поділитис|share this|залишити коментар|leave a comment|коментар[іів]?|відгук[иів]?|cookie|політика конфіденційності|privacy policy|усі права захищено|all rights reserved|харчова цінність|енергетична цінність|калорійність|друк рецепту|роздрукувати|зберегти рецепт|оцінити рецепт|порада від шефа|лайфхак|автор рецепту|рейтинг рецепту)",
+        RegexOption.IGNORE_CASE,
+    )
+    private val instructionClutterRegex = Regex(
+        "^(?:порада|лайфхак|примітка|нотатка|коментар[і]?|смачного|bon app[eé]tit|tip|note|comment[s]?|реклама|читайте також|дивіться також|інгредієнти|приготування|крок\\s*\\d+[:.]?|step\\s*\\d+[:.]?)$",
+        RegexOption.IGNORE_CASE,
+    )
+    private val inlineIngredientQuantityBoundaryRegex = Regex(
+        "(?<=\\s(?:г|гр|кг|мл|л|шт\\.?|ст\\.?\\s*л\\.?|ч\\.?\\s*л\\.?|скл\\.?|дрібка|дрібки|щіпка|зубч\\.?|пучок|за\\s+смаком|до\\s+смаку|g|kg|ml|l|pcs|tsp|tbsp|cup|cups|oz|lb|to\\s+taste))[.,;]?\\s+(?=[А-ЯІЇЄҐA-Z])",
         RegexOption.IGNORE_CASE,
     )
     private val videoPosterRegex = Regex(
@@ -286,10 +295,15 @@ object JsonLdRecipeParser {
         val servings = obj.stringField("recipeYield")?.let { firstIntRegex.find(it)?.value?.toIntOrNull() }
 
         val rawIngredients = obj.stringListField("recipeIngredient")
-        val parsedIngredients = rawIngredients
-            .map { decodeHtmlEntities(it).trim() }
-            .filter { it.isNotEmpty() }
-            .mapIndexed { idx, raw -> IngredientParser.parse(raw, id = "jsonld_ing_$idx") }
+        val expandedRawIngredients = rawIngredients
+            .flatMap { splitContinuousIngredientBlock(decodeHtmlEntities(it)) }
+            .distinctBy { UkrainianSearchNormalizer.normalize(it) }
+        val parsedIngredients = expandedRawIngredients
+            .mapIndexed { idx, raw ->
+                UnitTokenNormalizer.sanitizeIngredient(
+                    IngredientParser.parse(raw, id = "jsonld_ing_$idx"),
+                )
+            }
 
         val steps = extractInstructions(obj["recipeInstructions"])
         val keywords = obj.stringField("keywords")
@@ -330,26 +344,81 @@ object JsonLdRecipeParser {
         )
     }
 
+    /**
+     * Splits a single continuous ingredient text block (newlines, bullets, semicolons,
+     * or inline quantity-unit boundaries like "Борошно 200 г Яйця 2 шт. Молоко 300 мл")
+     * into individual clean ingredient entries.
+     */
+    fun splitContinuousIngredientBlock(rawBlock: String): List<String> {
+        val cleaned = rawBlock.replace("\r\n", "\n").trim()
+        if (cleaned.isEmpty()) return emptyList()
+
+        // First split on explicit line breaks, bullets, or semicolons
+        val initialChunks = cleaned
+            .split(Regex("[\\n;•●▪]+"))
+            .map { it.trim().trimStart('-', '–', '—', '*', '·', ' ') }
+            .filter { it.isNotBlank() }
+
+        return initialChunks.flatMap { chunk ->
+            // If a chunk is long and contains multiple inline "Name <qty> <unit> NextName..." entries, split them
+            if (chunk.length > 42 && inlineIngredientQuantityBoundaryRegex.containsMatchIn(chunk)) {
+                chunk.split(inlineIngredientQuantityBoundaryRegex)
+                    .map { it.trim().trimEnd(',', ';', '.') }
+                    .filter { it.length >= 2 }
+            } else {
+                listOf(chunk)
+            }
+        }
+    }
+
+    private fun isClutterInstruction(text: String): Boolean {
+        val clean = text.replace(Regex("\\s+"), " ").trim()
+        if (clean.length < 10) return true
+        val words = clean.split(Regex("\\s+")).filter { it.any { ch -> ch.isLetter() } }
+        if (words.size < 2 || (words.size == 2 && clean.length < 14)) return true
+        if (instructionClutterRegex.matches(clean)) return true
+        if (blogNoiseLineRegex.containsMatchIn(clean)) return true
+        return false
+    }
+
     private fun extractInstructions(element: JsonElement?): List<Step> {
         val result = mutableListOf<Step>()
+        val seenNormalized = mutableSetOf<String>()
+
+        fun addIfValid(rawText: String?, rawTitle: String? = null) {
+            val text = rawText?.let(::decodeHtmlEntities)
+                ?.let { htmlTagRegex.replace(it, " ") }
+                ?.replace(Regex("\\s+"), " ")
+                ?.trim()
+                .orEmpty()
+            if (text.isEmpty() || isClutterInstruction(text)) return
+            val norm = UkrainianSearchNormalizer.normalize(text)
+            if (norm.isEmpty() || !seenNormalized.add(norm)) return
+            val cleanTitle = rawTitle?.let(::decodeHtmlEntities)?.trim()
+                ?.takeIf { it.isNotEmpty() && !it.equals(text, ignoreCase = true) && !instructionClutterRegex.matches(it) }
+            result += Step(
+                order = result.size + 1,
+                title = cleanTitle,
+                instruction = text,
+            )
+        }
+
         fun collect(node: JsonElement?) {
             when (node) {
                 is JsonPrimitive -> {
-                    val text = node.contentOrNull?.let(::decodeHtmlEntities)?.trim().orEmpty()
-                    if (text.isNotEmpty()) {
-                        result += Step(order = result.size + 1, instruction = text)
+                    val raw = node.contentOrNull?.trim().orEmpty()
+                    if (raw.contains('\n')) {
+                        raw.lineSequence().forEach { addIfValid(it) }
+                    } else {
+                        addIfValid(raw)
                     }
                 }
                 is JsonArray -> node.forEach(::collect)
                 is JsonObject -> {
-                    val text = node.stringField("text")?.let(::decodeHtmlEntities)?.trim()
-                    val title = node.stringField("name")?.let(::decodeHtmlEntities)?.trim()
-                    if (!text.isNullOrEmpty()) {
-                        result += Step(
-                            order = result.size + 1,
-                            title = title?.takeIf { it != text },
-                            instruction = text,
-                        )
+                    val text = node.stringField("text")
+                    val title = node.stringField("name")
+                    if (!text.isNullOrBlank()) {
+                        addIfValid(text, title)
                     } else {
                         collect(node["itemListElement"])
                     }

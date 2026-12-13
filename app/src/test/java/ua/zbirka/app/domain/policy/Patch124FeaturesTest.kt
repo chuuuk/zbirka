@@ -173,7 +173,6 @@ class Patch124FeaturesTest {
         val engFile = File("src/main/java/ua/zbirka/app/ui/screens/EngineeringMenuScreen.kt")
         val engSource = engFile.readText()
         assertTrue(engSource.contains("var versionExpanded by remember { mutableStateOf(false) }"))
-        assertTrue(engSource.contains("var aiConfigExpanded by remember { mutableStateOf(false) }"))
         assertTrue(engSource.contains("var diagnosticsExpanded by remember { mutableStateOf(false) }"))
         assertTrue(engSource.contains("var logsExpanded by remember { mutableStateOf(false) }"))
     }

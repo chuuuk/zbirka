@@ -98,7 +98,11 @@ sealed interface AiImportInput {
     data class RawText(val text: String, val sourceUrl: String? = null) : AiImportInput
     data class Url(val url: String) : AiImportInput
     data class PhotoPaths(val imagePaths: List<String>, val captionHint: String? = null) : AiImportInput
-    data class VideoPath(val videoPath: String, val captionHint: String? = null) : AiImportInput
+    data class VideoPath(
+        val videoPath: String,
+        val captionHint: String? = null,
+        val fallbackFramePaths: List<String> = emptyList(),
+    ) : AiImportInput
 }
 
 interface AiImportRepository : DomainRepository {

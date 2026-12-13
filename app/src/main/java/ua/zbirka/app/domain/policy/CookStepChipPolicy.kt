@@ -27,7 +27,8 @@ object CookStepChipPolicy {
         mentionedIngredients.take(2).forEach { ingredient ->
             val shortName = shortenLabel(ingredient.name, maxChars = 16)
             if (isUkrainian) {
-                prompts.add("Чим замінити $shortName?")
+                val inflected = UkrainianCaseInflector.toAccusative(shortName)
+                prompts.add("Чим замінити $inflected?")
             } else {
                 prompts.add("Swap for $shortName?")
             }

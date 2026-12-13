@@ -62,7 +62,8 @@ object ContextualChatChipPolicy {
             val shortTitle = shortenDishName(title)
             if (shortTitle.isNotEmpty()) {
                 if (isUkrainian) {
-                    val prompt = if (index == 0) "Гарнір до $shortTitle" else "Соус до $shortTitle"
+                    val inflected = UkrainianCaseInflector.toGenitive(shortTitle)
+                    val prompt = if (index == 0) "Гарнір до $inflected" else "Соус до $inflected"
                     prompts.add(prompt)
                 } else {
                     val prompt = if (index == 0) "Side for $shortTitle" else "Sauce for $shortTitle"

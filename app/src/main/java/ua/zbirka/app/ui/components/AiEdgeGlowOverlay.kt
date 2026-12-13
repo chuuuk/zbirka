@@ -35,10 +35,10 @@ object AiEdgeGlowSpec {
     const val INTERIOR_IS_TRANSPARENT = true
     const val USES_SOFT_FEATHER_BLUR = true
     const val USES_THEME_ACCENT_PALETTE = true
-    const val ANIMATION_DURATION_MS = 3000
-    const val PULSE_DURATION_MS = 2000
-    const val MAX_LIGHT_THEME_ALPHA = 0.78f
-    const val MAX_DARK_THEME_ALPHA = 0.86f
+    const val ANIMATION_DURATION_MS = 2600
+    const val PULSE_DURATION_MS = 1800
+    const val MAX_LIGHT_THEME_ALPHA = 0.84f
+    const val MAX_DARK_THEME_ALPHA = 0.89f
     const val MULTI_TONE_STOP_COUNT = 5
 
     /**
@@ -93,13 +93,22 @@ fun AiEdgeGlowOverlay(
         label = "ai_edge_glow_angle",
     )
     val pulse by infiniteTransition.animateFloat(
-        initialValue = 0.84f,
+        initialValue = 0.78f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = AiEdgeGlowSpec.PULSE_DURATION_MS, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse,
         ),
         label = "ai_edge_glow_pulse",
+    )
+    val strokePulse by infiniteTransition.animateFloat(
+        initialValue = 0.88f,
+        targetValue = 1.18f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = AiEdgeGlowSpec.PULSE_DURATION_MS, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "ai_edge_glow_stroke_pulse",
     )
 
     val baseStops = remember(colors) {
@@ -116,8 +125,8 @@ fun AiEdgeGlowOverlay(
     val shaderMatrix = remember { Matrix() }
 
     Canvas(modifier = modifier.fillMaxSize()) {
-        val strokePx = sizes.aiGlowStrokeWidth.toPx()
-        val blurPx = sizes.aiGlowBlurRadius.toPx().coerceAtLeast(1f)
+        val strokePx = sizes.aiGlowStrokeWidth.toPx() * strokePulse
+        val blurPx = sizes.aiGlowBlurRadius.toPx().coerceAtLeast(1f) * strokePulse
         val cornerPx = radii.sheet.toPx()
         val cx = size.width / 2f
         val cy = size.height / 2f

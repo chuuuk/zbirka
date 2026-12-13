@@ -121,6 +121,8 @@ object ZbirkaPalette {
     val BrandLime = Color(0xFFD8F36A)
     val WarningYellow = Color(0xFFF5D547)
     val FavoriteCoral = Color(0xFFFF5B2E)
+    val SoftError = Color(0xFFD64545)
+    val SoftSuccess = Color(0xFF2E8B57)
     val ScrimLight = Color(0x881A1D18)
     val ScrimDark = Color(0xB3000000)
 

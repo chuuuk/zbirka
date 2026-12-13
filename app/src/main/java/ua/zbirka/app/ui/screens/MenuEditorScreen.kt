@@ -6,6 +6,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,13 +37,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -53,6 +52,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -68,7 +68,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.launch
@@ -614,21 +618,37 @@ fun MenuEditorScreen(
                         MenuDashedDividerLine(modifier = Modifier.weight(1f))
                     }
 
-                    // 6. Clean deduplicated Course Cards
-                    courses.forEachIndexed { courseIdx, course ->
+                    // 6. Clean deduplicated Course Cards with drag-and-drop handle (⋮⋮)
+                    var draggingCourseId by remember { mutableStateOf<String?>(null) }
+                    var courseDragOffsetY by remember { mutableFloatStateOf(0f) }
+                    val courseHeightsPx = remember { mutableStateMapOf<String, Int>() }
+                    val courseSpacingPx = with(LocalDensity.current) { spacing.md.toPx() }
+
+                    courses.forEach { course ->
                         val dishNameInput = draftDishNames[course.id].orEmpty()
                         val dishQtyInput = draftDishQtys[course.id].orEmpty()
+                        val isDraggingThisCourse = draggingCourseId == course.id
 
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .zIndex(if (isDraggingThisCourse) 10f else 0f)
+                                .onSizeChanged { courseHeightsPx[course.id] = it.height }
+                                .graphicsLayer {
+                                    translationY = if (isDraggingThisCourse) courseDragOffsetY else 0f
+                                    shadowElevation = if (isDraggingThisCourse) 14f else 0f
+                                }
                                 .clip(shapes.card)
                                 .background(colors.surface)
-                                .border(sizes.borderThin, colors.cardBorder, shapes.card)
+                                .border(
+                                    width = if (isDraggingThisCourse) sizes.borderAccent else sizes.borderThin,
+                                    color = if (isDraggingThisCourse) colors.accent else colors.cardBorder,
+                                    shape = shapes.card,
+                                )
                                 .padding(spacing.md),
                             verticalArrangement = Arrangement.spacedBy(spacing.sm),
                         ) {
-                            // Course header + reorder & delete controls
+                            // Course header + drag handle (⋮⋮) & delete control
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -642,46 +662,68 @@ fun MenuEditorScreen(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
-                                Row(horizontalArrangement = Arrangement.spacedBy(spacing.xxs)) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(sizes.stepBadge)
-                                            .clip(CircleShape)
-                                            .clickable(enabled = courseIdx > 0) {
-                                                val mutable = courses.toMutableList()
-                                                val item = mutable.removeAt(courseIdx)
-                                                mutable.add(courseIdx - 1, item)
-                                                courses = mutable.mapIndexed { i, c -> c.copy(order = i + 1) }
-                                            },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ArrowUpward,
-                                            contentDescription = null,
-                                            tint = if (courseIdx > 0) colors.ink else colors.inkMuted.copy(alpha = 0.4f),
-                                            modifier = Modifier.size(sizes.iconSm),
-                                        )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .size(sizes.stepBadge)
-                                            .clip(CircleShape)
-                                            .clickable(enabled = courseIdx < courses.lastIndex) {
-                                                val mutable = courses.toMutableList()
-                                                val item = mutable.removeAt(courseIdx)
-                                                mutable.add(courseIdx + 1, item)
-                                                courses = mutable.mapIndexed { i, c -> c.copy(order = i + 1) }
-                                            },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ArrowDownward,
-                                            contentDescription = null,
-                                            tint = if (courseIdx < courses.lastIndex) colors.ink else colors.inkMuted.copy(alpha = 0.4f),
-                                            modifier = Modifier.size(sizes.iconSm),
-                                        )
-                                    }
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
                                     if (courses.size > 1) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(sizes.stepBadge)
+                                                .clip(CircleShape)
+                                                .pointerInput(course.id) {
+                                                    detectVerticalDragGestures(
+                                                        onDragStart = {
+                                                            draggingCourseId = course.id
+                                                            courseDragOffsetY = 0f
+                                                        },
+                                                        onDragEnd = {
+                                                            draggingCourseId = null
+                                                            courseDragOffsetY = 0f
+                                                        },
+                                                        onDragCancel = {
+                                                            draggingCourseId = null
+                                                            courseDragOffsetY = 0f
+                                                        },
+                                                        onVerticalDrag = { change, dragAmount ->
+                                                            change.consume()
+                                                            courseDragOffsetY += dragAmount
+                                                            val currentIdx = courses.indexOfFirst { it.id == course.id }
+                                                            if (currentIdx != -1) {
+                                                                if (courseDragOffsetY > 0f && currentIdx < courses.lastIndex) {
+                                                                    val nextCourse = courses[currentIdx + 1]
+                                                                    val nextH = (courseHeightsPx[nextCourse.id] ?: 180).toFloat() + courseSpacingPx
+                                                                    if (courseDragOffsetY > nextH * 0.45f) {
+                                                                        val mutable = courses.toMutableList()
+                                                                        val moved = mutable.removeAt(currentIdx)
+                                                                        mutable.add(currentIdx + 1, moved)
+                                                                        courses = mutable.mapIndexed { i, c -> c.copy(order = i + 1) }
+                                                                        courseDragOffsetY -= nextH
+                                                                    }
+                                                                } else if (courseDragOffsetY < 0f && currentIdx > 0) {
+                                                                    val prevCourse = courses[currentIdx - 1]
+                                                                    val prevH = (courseHeightsPx[prevCourse.id] ?: 180).toFloat() + courseSpacingPx
+                                                                    if (courseDragOffsetY < -prevH * 0.45f) {
+                                                                        val mutable = courses.toMutableList()
+                                                                        val moved = mutable.removeAt(currentIdx)
+                                                                        mutable.add(currentIdx - 1, moved)
+                                                                        courses = mutable.mapIndexed { i, c -> c.copy(order = i + 1) }
+                                                                        courseDragOffsetY += prevH
+                                                                    }
+                                                                }
+                                                            }
+                                                        },
+                                                    )
+                                                },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.DragIndicator,
+                                                contentDescription = null,
+                                                tint = if (isDraggingThisCourse) colors.accent else colors.inkMuted,
+                                                modifier = Modifier.size(sizes.iconMd),
+                                            )
+                                        }
                                         Box(
                                             modifier = Modifier
                                                 .size(sizes.stepBadge)
@@ -826,23 +868,6 @@ fun MenuEditorScreen(
                                             textStyle = typography.caption.copy(color = colors.ink),
                                             cursorBrush = SolidColor(colors.accent),
                                             modifier = Modifier.fillMaxWidth(),
-                                        )
-                                    }
-
-                                    Box(
-                                        modifier = Modifier
-                                            .size(sizes.minTouchTarget)
-                                            .clip(shapes.iconControl)
-                                            .background(colors.mascotButtonBackground)
-                                            .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.iconControl)
-                                            .clickable { pickerCourseId = course.id },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Description,
-                                            contentDescription = stringResource(R.string.menu_pick_dishes_title),
-                                            tint = colors.accent,
-                                            modifier = Modifier.size(sizes.iconSm),
                                         )
                                     }
                                 }

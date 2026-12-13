@@ -23,6 +23,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -43,6 +45,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -70,8 +75,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ua.zbirka.app.BuildConfig
 import ua.zbirka.app.R
+import ua.zbirka.app.data.ai.AiConfigBundle
+import ua.zbirka.app.data.ai.AiKeyValidator
+import ua.zbirka.app.data.ai.AiModelConfig
+import ua.zbirka.app.data.ai.ImportErrorMapper
+import ua.zbirka.app.data.ai.KeyFormatValidation
 import ua.zbirka.app.data.local.AppEventLogger
 import ua.zbirka.app.domain.model.AccentPreference
+import ua.zbirka.app.domain.model.AiProvider
 import ua.zbirka.app.domain.model.AppLocale
 import ua.zbirka.app.domain.model.AppReleaseInfo
 import ua.zbirka.app.domain.model.AppSettings
@@ -124,17 +135,46 @@ private enum class EngineeringTab {
  * compact "Zbirka • Version <versionName>" footer, info dialog on "Zbirka" tap,
  * and hidden 3-tap Engineering Menu (Changelog & App Logs) on "Version" tap.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
     recipeCount: Int,
     hasApiKey: Boolean,
+    maskedApiKeyHint: String? = null,
     onBack: () -> Unit,
     onUpdateThemeMode: (ThemeModePreference) -> Unit,
     onUpdateAccent: (AccentPreference) -> Unit,
     onUpdateLanguage: (AppLocale) -> Unit,
     onUpdateAlwaysShowReview: (Boolean) -> Unit,
-    onSaveApiKey: (String) -> Unit,
+    onSaveApiKey: (String) -> Unit = {},
+    onSaveAiConfig: (
+        provider: AiProvider,
+        primaryModel: String,
+        fallbacks: List<String>,
+        customBaseUrl: String,
+        newApiKey: String?,
+    ) -> Unit = { _, _, _, _, newKey ->
+        if (!newKey.isNullOrBlank()) onSaveApiKey(newKey)
+    },
+    onClearApiKey: (AiProvider) -> Unit = {},
+    onTestAiConnection: (suspend (
+        provider: AiProvider,
+        primaryModel: String,
+        fallbacks: List<String>,
+        customBaseUrl: String,
+        overrideKey: String?,
+    ) -> Result<Pair<String, Long>>)? = null,
+    onExportAiConfigJson: () -> String = {
+        AiModelConfig.exportConfigJson(
+            AiConfigBundle(
+                provider = settings.aiProvider.id,
+                baseUrl = settings.aiCustomBaseUrl.ifBlank { null },
+                primaryModel = settings.aiModelName,
+                fallbackModels = settings.aiFallbackModels.ifEmpty { AiModelConfig.getFallbackModels() },
+            ),
+        )
+    },
     onExportBackup: suspend () -> Result<BackupExportResult> = { Result.failure(IllegalStateException("Unavailable")) },
     onRestoreBackup: suspend (String) -> Result<BackupRestoreSummary> = { Result.failure(IllegalStateException("Unavailable")) },
     onOpenEngineeringMenu: () -> Unit = {},
@@ -149,7 +189,27 @@ fun SettingsScreen(
     val sizes = ZbirkaTheme.sizes
     val shapes = ZbirkaTheme.shapes
 
-    var showApiKeyDialog by remember { mutableStateOf(false) }
+    var aiSpoilerExpanded by remember { mutableStateOf(false) }
+    var selectedProvider by remember(settings.aiProvider) { mutableStateOf(settings.aiProvider) }
+    var primaryModelInput by remember(settings.aiModelName, settings.aiProvider) {
+        mutableStateOf(settings.aiModelName)
+    }
+    var fallbacksInput by remember(settings.aiFallbackModels, settings.aiProvider) {
+        val list = settings.aiFallbackModels.ifEmpty {
+            if (settings.aiProvider == AiProvider.GEMINI) AiModelConfig.getFallbackModels()
+            else settings.aiProvider.defaultFallbackModels
+        }
+        mutableStateOf(list.joinToString(", "))
+    }
+    var customBaseUrlInput by remember(settings.aiCustomBaseUrl) { mutableStateOf(settings.aiCustomBaseUrl) }
+    var apiKeyInput by remember(selectedProvider) { mutableStateOf("") }
+    var keyValidationError by remember(selectedProvider) { mutableStateOf<String?>(null) }
+    var baseUrlValidationError by remember(selectedProvider) { mutableStateOf<String?>(null) }
+    var isTestingConnection by remember { mutableStateOf(false) }
+    var connectionVerifiedText by remember(selectedProvider) { mutableStateOf<String?>(null) }
+    var connectionErrorText by remember(selectedProvider) { mutableStateOf<String?>(null) }
+    var aiConfigStatusMessage by remember { mutableStateOf<String?>(null) }
+
     var showAboutInfoDialog by remember { mutableStateOf(false) }
     var showEngineeringMenu by remember { mutableStateOf(false) }
     var backupStatusMessage by remember { mutableStateOf<String?>(null) }
@@ -158,6 +218,103 @@ fun SettingsScreen(
     var updateStatusMessage by remember { mutableStateOf<String?>(null) }
     val tapDetector = remember { EngineeringTapDetector() }
     val logEntries by AppEventLogger.entries.collectAsStateWithLifecycle()
+
+    fun runLiveConnectionTest(
+        provider: AiProvider,
+        model: String,
+        fallbacks: List<String>,
+        baseUrl: String,
+        overrideKey: String?,
+    ) {
+        val tester = onTestAiConnection ?: return
+        isTestingConnection = true
+        connectionVerifiedText = null
+        connectionErrorText = null
+        scope.launch {
+            tester(provider, model, fallbacks, baseUrl, overrideKey).onSuccess { (workingModel, latencyMs) ->
+                isTestingConnection = false
+                connectionVerifiedText = context.getString(
+                    R.string.settings_ai_key_verified,
+                    workingModel,
+                    latencyMs,
+                )
+                connectionErrorText = null
+                AppEventLogger.log("AI_CONFIG", "Live connection verified: ${provider.id}/$workingModel (${latencyMs}ms)")
+            }.onFailure { err ->
+                isTestingConnection = false
+                connectionVerifiedText = null
+                connectionErrorText = ImportErrorMapper.toUserMessage(context, err)
+                AppEventLogger.log("AI_CONFIG", "Live connection test failed (${provider.id}): ${err.message}")
+            }
+        }
+    }
+
+    val importAiConfigLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val raw = runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+            }.getOrNull().orEmpty()
+            AiModelConfig.parseConfigJson(raw).onSuccess { bundle ->
+                val prov = bundle.resolvedProvider()
+                val validKey = bundle.resolvedValidApiKey()
+                val hadRawKey = !bundle.resolvedApiKey().isNullOrBlank()
+                selectedProvider = prov
+                primaryModelInput = bundle.primaryModel
+                fallbacksInput = bundle.fallbackModels.joinToString(", ")
+                customBaseUrlInput = bundle.baseUrl.orEmpty()
+                apiKeyInput = ""
+                keyValidationError = null
+                baseUrlValidationError = null
+                // Never overwrite existing stored key with empty or invalid value
+                onSaveAiConfig(
+                    prov,
+                    bundle.primaryModel,
+                    bundle.fallbackModels,
+                    bundle.baseUrl.orEmpty(),
+                    validKey,
+                )
+                aiConfigStatusMessage = if (validKey == null && (hasApiKey || hadRawKey)) {
+                    context.getString(R.string.settings_ai_config_imported_key_preserved, prov.displayName)
+                } else {
+                    context.getString(R.string.settings_ai_config_imported, prov.displayName)
+                }
+                AppEventLogger.log("AI_CONFIG", "Imported JSON config for provider=${prov.id}, primary=${bundle.primaryModel}, keyUpdated=${validKey != null}")
+                if (validKey != null || hasApiKey) {
+                    runLiveConnectionTest(
+                        provider = prov,
+                        model = bundle.primaryModel,
+                        fallbacks = bundle.fallbackModels,
+                        baseUrl = bundle.baseUrl.orEmpty(),
+                        overrideKey = validKey,
+                    )
+                }
+            }.onFailure { err ->
+                aiConfigStatusMessage = context.getString(R.string.settings_ai_config_import_failed)
+                AppEventLogger.log("AI_CONFIG", "JSON config import failed: ${err.message}")
+            }
+        }
+    }
+
+    val exportAiConfigLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                val payload = onExportAiConfigJson()
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(payload.toByteArray(Charsets.UTF_8))
+                } ?: error("Cannot open destination")
+            }.onSuccess {
+                aiConfigStatusMessage = context.getString(R.string.settings_ai_config_exported)
+                AppEventLogger.log("AI_CONFIG", "Exported AI config JSON successfully.")
+            }.onFailure { err ->
+                aiConfigStatusMessage = context.getString(R.string.settings_ai_config_export_failed)
+                AppEventLogger.log("AI_CONFIG", "Exported AI config JSON failed: ${err.message}")
+            }
+        }
+    }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json"),
@@ -421,25 +578,22 @@ fun SettingsScreen(
                 }
 
                 Spacer(modifier = Modifier.height(spacing.lg))
-                Text(
-                    text = stringResource(R.string.settings_section_ai),
-                    style = typography.overline,
-                    color = colors.inkMuted,
-                )
-                Spacer(modifier = Modifier.height(spacing.xs))
 
+                // Unified collapsible AI Assistant & Models spoiler (replaces narrow "ІМПОРТ" header & split Engineering AI controls)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(shapes.card)
                         .background(colors.surface)
+                        .border(sizes.borderThin, colors.cardBorder, shapes.card)
+                        .animateContentSize(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing))
                         .padding(spacing.md),
                     verticalArrangement = Arrangement.spacedBy(spacing.md),
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { showApiKeyDialog = true },
+                            .clickable { aiSpoilerExpanded = !aiSpoilerExpanded },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(
@@ -452,52 +606,475 @@ fun SettingsScreen(
                             Icon(
                                 imageVector = Icons.Rounded.AutoAwesome,
                                 contentDescription = null,
-                                tint = colors.ink,
+                                tint = colors.accent,
                                 modifier = Modifier.size(sizes.iconSm),
                             )
                         }
                         Spacer(modifier = Modifier.width(spacing.sm))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = stringResource(R.string.settings_ai_key_label),
+                                text = stringResource(R.string.settings_ai_spoiler_title),
                                 style = typography.cardTitle,
                                 color = colors.ink,
                             )
                             Text(
-                                text = stringResource(
-                                    if (hasApiKey) R.string.settings_ai_key_saved else R.string.settings_ai_key_missing,
-                                ),
+                                text = buildString {
+                                    append(settings.aiProvider.displayName)
+                                    append(" · ")
+                                    append(
+                                        stringResource(
+                                            if (hasApiKey) R.string.settings_ai_key_saved else R.string.settings_ai_key_missing,
+                                        ),
+                                    )
+                                },
                                 style = typography.caption,
                                 color = colors.inkMuted,
+                                maxLines = 1,
                             )
                         }
+                        Icon(
+                            imageVector = if (aiSpoilerExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = colors.inkMuted,
+                            modifier = Modifier.size(sizes.iconMd),
+                        )
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                    AnimatedVisibility(
+                        visible = aiSpoilerExpanded,
+                        enter = expandVertically(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing)) +
+                            fadeIn(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing)),
+                        exit = shrinkVertically(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)) +
+                            fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)),
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                            HorizontalDivider(thickness = sizes.borderThin, color = colors.blockBorder)
+
+                            // 1. Provider selector
                             Text(
-                                text = stringResource(R.string.settings_always_review_title),
-                                style = typography.cardTitle,
-                                color = colors.ink,
-                            )
-                            Text(
-                                text = stringResource(R.string.settings_always_review_body),
-                                style = typography.caption,
+                                text = stringResource(R.string.settings_ai_provider_label),
+                                style = typography.overline,
                                 color = colors.inkMuted,
                             )
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                                verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                            ) {
+                                AiProvider.entries.forEach { provider ->
+                                    val isSelected = selectedProvider == provider
+                                    Box(
+                                        modifier = Modifier
+                                            .heightIn(min = sizes.stepBadge)
+                                            .clip(shapes.chip)
+                                            .background(if (isSelected) colors.accent else colors.inactiveSelectorSurface)
+                                            .border(
+                                                sizes.borderThin,
+                                                if (isSelected) colors.accent else colors.blockBorder,
+                                                shapes.chip,
+                                            )
+                                            .clickable {
+                                                if (selectedProvider != provider) {
+                                                    selectedProvider = provider
+                                                    primaryModelInput = provider.defaultPrimaryModel
+                                                    fallbacksInput = provider.defaultFallbackModels.joinToString(", ")
+                                                    keyValidationError = null
+                                                    baseUrlValidationError = null
+                                                    connectionVerifiedText = null
+                                                    connectionErrorText = null
+                                                }
+                                            }
+                                            .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = provider.displayName,
+                                            style = typography.chip,
+                                            color = if (isSelected) colors.onAccent else colors.ink,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
+                            }
+
+                            // 2. Custom Base URL (when Custom OpenAI-compatible provider is selected)
+                            if (selectedProvider == AiProvider.CUSTOM) {
+                                Text(
+                                    text = stringResource(R.string.settings_ai_base_url_label),
+                                    style = typography.overline,
+                                    color = colors.inkMuted,
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(shapes.button)
+                                        .background(colors.background)
+                                        .border(
+                                            sizes.borderThin,
+                                            if (baseUrlValidationError != null) ZbirkaPalette.SoftError else colors.blockBorder,
+                                            shapes.button,
+                                        )
+                                        .padding(horizontal = spacing.md, vertical = spacing.sm),
+                                ) {
+                                    if (customBaseUrlInput.isEmpty()) {
+                                        Text(
+                                            text = stringResource(R.string.settings_ai_base_url_hint),
+                                            style = typography.caption,
+                                            color = colors.inkMuted,
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = customBaseUrlInput,
+                                        onValueChange = { updated ->
+                                            customBaseUrlInput = updated
+                                            baseUrlValidationError = if (updated.isNotBlank() && !AiKeyValidator.isValidBaseUrl(updated)) {
+                                                context.getString(R.string.settings_ai_base_url_invalid)
+                                            } else {
+                                                null
+                                            }
+                                        },
+                                        singleLine = true,
+                                        textStyle = typography.bodyMedium.copy(color = colors.ink),
+                                        cursorBrush = SolidColor(colors.accent),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                baseUrlValidationError?.let { errMsg ->
+                                    Text(
+                                        text = errMsg,
+                                        style = typography.caption,
+                                        color = ZbirkaPalette.SoftError,
+                                    )
+                                }
+                            }
+
+                            // 3. API Key input, active status, format validation & live test feedback
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.settings_ai_key_label),
+                                    style = typography.overline,
+                                    color = colors.inkMuted,
+                                )
+                                if (hasApiKey && selectedProvider == settings.aiProvider) {
+                                    Text(
+                                        text = stringResource(R.string.settings_ai_clear_key),
+                                        style = typography.caption,
+                                        color = ZbirkaPalette.SoftError,
+                                        modifier = Modifier
+                                            .clip(shapes.chip)
+                                            .clickable {
+                                                onClearApiKey(selectedProvider)
+                                                apiKeyInput = ""
+                                                connectionVerifiedText = null
+                                                connectionErrorText = null
+                                            }
+                                            .padding(horizontal = spacing.xs, vertical = spacing.xxs),
+                                    )
+                                }
+                            }
+
+                            if (hasApiKey && selectedProvider == settings.aiProvider && !maskedApiKeyHint.isNullOrBlank()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Lock,
+                                        contentDescription = null,
+                                        tint = colors.accent,
+                                        modifier = Modifier.size(sizes.iconSm),
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.settings_ai_key_active_status, maskedApiKeyHint),
+                                        style = typography.caption,
+                                        color = colors.ink,
+                                    )
+                                }
+                            }
+
+                            val hasKeyError = keyValidationError != null || connectionErrorText != null
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(shapes.button)
+                                    .background(colors.background)
+                                    .border(
+                                        sizes.borderThin,
+                                        if (hasKeyError) ZbirkaPalette.SoftError else colors.blockBorder,
+                                        shapes.button,
+                                    )
+                                    .padding(horizontal = spacing.md, vertical = spacing.sm),
+                            ) {
+                                if (apiKeyInput.isEmpty()) {
+                                    Text(
+                                        text = stringResource(R.string.settings_ai_key_input_hint),
+                                        style = typography.caption,
+                                        color = colors.inkMuted,
+                                        maxLines = 1,
+                                    )
+                                }
+                                BasicTextField(
+                                    value = apiKeyInput,
+                                    onValueChange = { updated ->
+                                        apiKeyInput = updated
+                                        connectionErrorText = null
+                                        connectionVerifiedText = null
+                                        val check = AiKeyValidator.validateKeyFormat(selectedProvider, updated)
+                                        keyValidationError = if (check == KeyFormatValidation.INVALID_FORMAT) {
+                                            context.getString(R.string.settings_ai_key_invalid_format)
+                                        } else {
+                                            null
+                                        }
+                                    },
+                                    singleLine = true,
+                                    textStyle = typography.bodyMedium.copy(color = colors.ink),
+                                    cursorBrush = SolidColor(colors.accent),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+
+                            if (isTestingConnection) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(sizes.updateSpinnerSize),
+                                        strokeWidth = sizes.borderAccent,
+                                        color = colors.accent,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.settings_ai_key_testing),
+                                        style = typography.caption,
+                                        color = colors.inkMuted,
+                                    )
+                                }
+                            } else if (connectionVerifiedText != null) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = null,
+                                        tint = ZbirkaPalette.SoftSuccess,
+                                        modifier = Modifier.size(sizes.iconSm),
+                                    )
+                                    Text(
+                                        text = connectionVerifiedText.orEmpty(),
+                                        style = typography.caption,
+                                        color = ZbirkaPalette.SoftSuccess,
+                                    )
+                                }
+                            } else if (keyValidationError != null || connectionErrorText != null) {
+                                Text(
+                                    text = keyValidationError ?: connectionErrorText.orEmpty(),
+                                    style = typography.caption,
+                                    color = ZbirkaPalette.SoftError,
+                                )
+                            }
+
+                            // 4. Primary model ID
+                            Text(
+                                text = stringResource(R.string.engineering_ai_primary_label),
+                                style = typography.overline,
+                                color = colors.inkMuted,
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(shapes.button)
+                                    .background(colors.background)
+                                    .border(sizes.borderThin, colors.blockBorder, shapes.button)
+                                    .padding(horizontal = spacing.md, vertical = spacing.sm),
+                            ) {
+                                BasicTextField(
+                                    value = primaryModelInput,
+                                    onValueChange = { primaryModelInput = it },
+                                    singleLine = true,
+                                    textStyle = typography.bodyMedium.copy(color = colors.ink),
+                                    cursorBrush = SolidColor(colors.accent),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+
+                            // 5. Fallback model chain
+                            Text(
+                                text = stringResource(R.string.engineering_ai_fallbacks_label),
+                                style = typography.overline,
+                                color = colors.inkMuted,
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(shapes.button)
+                                    .background(colors.background)
+                                    .border(sizes.borderThin, colors.blockBorder, shapes.button)
+                                    .padding(horizontal = spacing.md, vertical = spacing.sm),
+                            ) {
+                                BasicTextField(
+                                    value = fallbacksInput,
+                                    onValueChange = { fallbacksInput = it },
+                                    singleLine = true,
+                                    textStyle = typography.bodyMedium.copy(color = colors.ink),
+                                    cursorBrush = SolidColor(colors.accent),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+
+                            // 6. Save & Auto-Test action
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = sizes.minTouchTarget)
+                                    .clip(shapes.button)
+                                    .background(colors.accent)
+                                    .clickable(enabled = !isTestingConnection) {
+                                        val trimmedKey = apiKeyInput.trim()
+                                        if (trimmedKey.isNotEmpty() &&
+                                            AiKeyValidator.validateKeyFormat(selectedProvider, trimmedKey) == KeyFormatValidation.INVALID_FORMAT
+                                        ) {
+                                            keyValidationError = context.getString(R.string.settings_ai_key_invalid_format)
+                                            return@clickable
+                                        }
+                                        val trimmedBaseUrl = customBaseUrlInput.trim()
+                                        if (selectedProvider == AiProvider.CUSTOM && !AiKeyValidator.isValidBaseUrl(trimmedBaseUrl)) {
+                                            baseUrlValidationError = context.getString(R.string.settings_ai_base_url_invalid)
+                                            return@clickable
+                                        }
+                                        val parsedFallbacks = fallbacksInput
+                                            .split(',')
+                                            .map { it.trim() }
+                                            .filter { it.isNotEmpty() }
+                                        val cleanPrimary = AiModelConfig.sanitizeModelName(primaryModelInput, selectedProvider)
+                                        primaryModelInput = cleanPrimary
+                                        keyValidationError = null
+                                        baseUrlValidationError = null
+                                        // Never wipe stored key when trimmedKey is empty
+                                        onSaveAiConfig(
+                                            selectedProvider,
+                                            cleanPrimary,
+                                            parsedFallbacks,
+                                            trimmedBaseUrl,
+                                            trimmedKey.ifEmpty { null },
+                                        )
+                                        apiKeyInput = ""
+                                        aiConfigStatusMessage = context.getString(R.string.settings_ai_config_saved)
+                                        if (trimmedKey.isNotEmpty() || hasApiKey) {
+                                            runLiveConnectionTest(
+                                                provider = selectedProvider,
+                                                model = cleanPrimary,
+                                                fallbacks = parsedFallbacks,
+                                                baseUrl = trimmedBaseUrl,
+                                                overrideKey = trimmedKey.ifEmpty { null },
+                                            )
+                                        }
+                                    }
+                                    .padding(horizontal = spacing.md, vertical = spacing.sm),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.engineering_ai_save_config),
+                                    style = typography.button,
+                                    color = colors.onAccent,
+                                )
+                            }
+
+                            // 7. JSON Config Import / Export
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = sizes.minTouchTarget)
+                                        .clip(shapes.button)
+                                        .background(colors.background)
+                                        .border(sizes.borderThin, colors.blockBorder, shapes.button)
+                                        .clickable {
+                                            runCatching { importAiConfigLauncher.launch(arrayOf("application/json", "*/*")) }
+                                                .onFailure {
+                                                    aiConfigStatusMessage = context.getString(R.string.settings_ai_config_import_failed)
+                                                }
+                                        }
+                                        .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.engineering_ai_import_json),
+                                        style = typography.chip,
+                                        color = colors.ink,
+                                        maxLines = 1,
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = sizes.minTouchTarget)
+                                        .clip(shapes.button)
+                                        .background(colors.background)
+                                        .border(sizes.borderThin, colors.blockBorder, shapes.button)
+                                        .clickable {
+                                            runCatching { exportAiConfigLauncher.launch("zbirka-ai-config.json") }
+                                                .onFailure {
+                                                    aiConfigStatusMessage = context.getString(R.string.settings_ai_config_export_failed)
+                                                }
+                                        }
+                                        .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.engineering_ai_export_json),
+                                        style = typography.chip,
+                                        color = colors.ink,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+
+                            aiConfigStatusMessage?.let { status ->
+                                Text(
+                                    text = status,
+                                    style = typography.caption,
+                                    color = colors.accent,
+                                )
+                            }
+
+                            HorizontalDivider(thickness = sizes.borderThin, color = colors.blockBorder)
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.settings_always_review_title),
+                                        style = typography.cardTitle,
+                                        color = colors.ink,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.settings_always_review_body),
+                                        style = typography.caption,
+                                        color = colors.inkMuted,
+                                    )
+                                }
+                                Switch(
+                                    checked = settings.alwaysShowReview,
+                                    onCheckedChange = onUpdateAlwaysShowReview,
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = colors.onAccent,
+                                        checkedTrackColor = colors.accent,
+                                    ),
+                                )
+                            }
                         }
-                        Switch(
-                            checked = settings.alwaysShowReview,
-                            onCheckedChange = onUpdateAlwaysShowReview,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = colors.onAccent,
-                                checkedTrackColor = colors.accent,
-                            ),
-                        )
                     }
                 }
 
@@ -746,71 +1323,6 @@ fun SettingsScreen(
                             .padding(horizontal = spacing.xs, vertical = spacing.xs),
                     )
                 }
-            }
-
-            if (showApiKeyDialog) {
-                var keyInput by remember { mutableStateOf("") }
-                AlertDialog(
-                    onDismissRequest = { showApiKeyDialog = false },
-                    containerColor = colors.surface,
-                    title = {
-                        Text(
-                            text = stringResource(R.string.settings_ai_key_label),
-                            style = typography.sectionHeading,
-                            color = colors.ink,
-                        )
-                    },
-                    text = {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(sizes.searchBarHeight)
-                                .clip(shapes.button)
-                                .background(colors.background)
-                                .padding(horizontal = spacing.md),
-                            contentAlignment = Alignment.CenterStart,
-                        ) {
-                            if (keyInput.isEmpty()) {
-                                Text(
-                                    text = stringResource(R.string.settings_ai_key_hint),
-                                    style = typography.body,
-                                    color = colors.inkMuted,
-                                )
-                            }
-                            BasicTextField(
-                                value = keyInput,
-                                onValueChange = { keyInput = it },
-                                singleLine = true,
-                                textStyle = typography.body.copy(color = colors.ink),
-                                cursorBrush = SolidColor(colors.accent),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                    },
-                    confirmButton = {
-                        TextButton(
-                            onClick = {
-                                onSaveApiKey(keyInput)
-                                showApiKeyDialog = false
-                            },
-                        ) {
-                            Text(
-                                text = stringResource(R.string.action_save),
-                                style = typography.button,
-                                color = colors.accent,
-                            )
-                        }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { showApiKeyDialog = false }) {
-                            Text(
-                                text = stringResource(R.string.action_cancel),
-                                style = typography.button,
-                                color = colors.ink,
-                            )
-                        }
-                    },
-                )
             }
 
             if (showAboutInfoDialog) {

@@ -18,6 +18,7 @@ import ua.zbirka.app.data.local.AppEventLogger
 import ua.zbirka.app.data.media.NormalizedCropBox
 import ua.zbirka.app.data.remote.WebExtractionResult
 import ua.zbirka.app.data.remote.WebRecipeExtractor
+import ua.zbirka.app.domain.model.AiProvider
 import ua.zbirka.app.domain.model.AppLocale
 import ua.zbirka.app.domain.model.ConfidenceLevel
 import ua.zbirka.app.domain.model.Difficulty
@@ -446,12 +447,24 @@ class GeminiAiImportClient : AiImportClient {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     fun buildLocalizedSystemInstruction(languageTag: String): String {
-        val targetLang = if (languageTag.lowercase().startsWith("uk")) "Ukrainian (uk)" else "English (en)"
+        val isUk = languageTag.lowercase().startsWith("uk")
+        val targetLang = if (isUk) "Ukrainian (uk)" else "English (en)"
+        val ukrainianGrammarPass = if (isUk) {
+            """
+            UKRAINIAN LINGUISTIC & GRAMMAR VERIFICATION PASS (MANDATORY BEFORE OUTPUTTING JSON):
+            - Review every title, description, ingredient name, note, step title, and step instruction for natural Ukrainian declensions, grammatical gender/number/case agreement, and current Ukrainian orthography (Правопис 2019).
+            - Eliminate broken adjective-noun agreement and calques (for example, write "тонкою хрусткою картоплею фрі" instead of "тонкими хрусткими картопляними фрі", "вершкове масло" instead of "масло вершковий", "дрібка" instead of "щіпка").
+            - Never leave raw English tokens such as "to_taste", "as_needed", or "optional" inside ingredient names or notes; use the canonical unit field ("to_taste" only in the unit field, never in name/note).
+            """.trimIndent()
+        } else {
+            ""
+        }
         return """
             You are an expert culinary editor and recipe parser.
             Translate and naturally adapt ALL user-facing text (title, description, ingredient names, notes, step titles, step instructions, tags, and conflict messages) strictly into natural, idiomatic $targetLang.
             Adapt foreign or compound dish titles into authentic, natural culinary phrasing rather than awkward transliterations or literal word-for-word hybrids (for example, in Ukrainian adapt "DONUT SUSHIS" naturally to "Суші-пончики" rather than "Суші-донеци", and use proper meat cut terms such as "бараняча лопатка", "каре ягняти", or "корма з баранини").
             Ensure descriptions and tags read like a real native cookbook in $targetLang.
+            $ukrainianGrammarPass
             Convert imperial/US units (oz, lb, fl oz, cups, pt, qt, °F) into metric units (g, kg, ml, l, °C). Keep tsp, tbsp, pcs, pinch, to_taste only when idiomatic. In Ukrainian, ALWAYS write "дрібка" (never "щіпка") when referring to a pinch.
             For cooking oil used in deep-frying, oil submersion, or generous frying (e.g., heating oil to 175–180 °C, frying in batches until golden, or deep-frying), NEVER assign "to_taste"; infer and populate a realistic metric volume in "ml" (e.g., 400–800 ml for deep-frying or 100–250 ml for generous/shallow frying) based on servings, while always preserving any explicit oil quantity stated in the source text.
             STRICT ANTI-HALLUCINATION RULE:
@@ -507,47 +520,34 @@ class GeminiAiImportClient : AiImportClient {
         targetLanguageTag: String = "uk",
         imageFiles: List<File> = emptyList(),
         videoFile: File? = null,
+        fallbackFrameFiles: List<File> = emptyList(),
         sourceUrl: String? = null,
         sourceSummary: String? = null,
+        provider: AiProvider = AiProvider.GEMINI,
+        customBaseUrl: String = "",
+        fallbackModels: List<String> = AiModelConfig.getFallbackModels(),
     ): Result<ParsedGeminiReview> = withContext(Dispatchers.IO) {
         runCatching {
-            val safeModel = AiModelConfig.sanitizeModelName(modelName)
-            AppEventLogger.log("AI", "Starting $sourceType import via $safeModel ($targetLanguageTag)")
+            val safeModel = AiModelConfig.sanitizeModelName(modelName, provider)
+            AppEventLogger.log("AI", "Starting $sourceType import via ${provider.id}/$safeModel ($targetLanguageTag)")
             var uploadedFileName: String? = null
+            val systemInstruction = buildLocalizedSystemInstruction(targetLanguageTag)
 
             try {
-                val baseParts = buildJsonArray {
-                    add(
-                        buildJsonObject {
-                            put("text", buildLocalizedSystemInstruction(targetLanguageTag) + "\n\n" + promptText)
-                        },
-                    )
+                val effectiveImages = imageFiles.filter { it.exists() && it.isFile }.toMutableList()
+                var effectivePrompt = promptText
+                var uploadedVideoPart: JsonObject? = null
 
-                    imageFiles.take(MAX_PHOTOS).forEach { file ->
-                        if (file.exists() && file.isFile) {
-                            val encoded = Base64.getEncoder().encodeToString(file.readBytes())
-                            add(
-                                buildJsonObject {
-                                    put(
-                                        "inlineData",
-                                        buildJsonObject {
-                                            put("mimeType", guessMimeType(file))
-                                            put("data", encoded)
-                                        },
-                                    )
-                                },
-                            )
-                        }
-                    }
-
-                    if (videoFile != null && videoFile.exists()) {
+                if (videoFile != null && videoFile.exists()) {
+                    val validFrames = fallbackFrameFiles.filter { it.exists() && it.isFile }.take(MAX_PHOTOS)
+                    if (provider.supportsFilesApi) {
                         require(videoFile.length() <= MAX_VIDEO_BYTES) {
                             "Video exceeds 50 MB limit."
                         }
-                        val uploaded = uploadVideoViaFilesApi(apiKey, videoFile)
-                        uploadedFileName = uploaded.first
-                        waitForFileActive(apiKey, uploaded.first)
-                        add(
+                        val uploadAttempt = runCatching {
+                            val uploaded = uploadVideoViaFilesApi(apiKey, videoFile)
+                            uploadedFileName = uploaded.first
+                            waitForFileActive(apiKey, uploaded.first)
                             buildJsonObject {
                                 put(
                                     "fileData",
@@ -556,12 +556,49 @@ class GeminiAiImportClient : AiImportClient {
                                         put("fileUri", uploaded.second)
                                     },
                                 )
-                            },
+                            }
+                        }
+                        if (uploadAttempt.isSuccess) {
+                            uploadedVideoPart = uploadAttempt.getOrThrow()
+                        } else {
+                            val uploadErr = uploadAttempt.exceptionOrNull()!!
+                            if (validFrames.isNotEmpty()) {
+                                AppEventLogger.log(
+                                    "AI",
+                                    "Gemini Files API video upload failed (${uploadErr.message}); falling back to ${validFrames.size} extracted key frames",
+                                )
+                                effectiveImages.addAll(validFrames)
+                                effectivePrompt = "$promptText\n\n(Note: Analyze these key frames extracted sequentially from the cooking video to extract the full recipe.)"
+                            } else {
+                                throw uploadErr
+                            }
+                        }
+                    } else if (validFrames.isNotEmpty()) {
+                        AppEventLogger.log(
+                            "AI",
+                            "Provider ${provider.id} does not support Files API; analyzing ${validFrames.size} extracted video key frames",
                         )
+                        effectiveImages.addAll(validFrames)
+                        effectivePrompt = "$promptText\n\n(Note: Analyze these key frames extracted sequentially from the cooking video to extract the full recipe.)"
+                    } else {
+                        error("Video import requires extracted key frames for provider ${provider.displayName}.")
                     }
                 }
 
-                val firstResponseText = callGenerateContent(apiKey, safeModel, baseParts)
+                val firstResponseText = invokeProviderTextOrMultimodal(
+                    provider = provider,
+                    customBaseUrl = customBaseUrl,
+                    apiKey = apiKey,
+                    primaryModel = safeModel,
+                    fallbackModels = fallbackModels,
+                    systemInstruction = systemInstruction,
+                    userPrompt = effectivePrompt,
+                    imageFiles = effectiveImages.take(MAX_PHOTOS),
+                    geminiExtraParts = listOfNotNull(uploadedVideoPart),
+                    expectJson = true,
+                    readTimeoutMs = 45_000,
+                    logCategory = "AI",
+                )
                 val firstParsed = GeminiResponseParser.parse(
                     rawModelText = firstResponseText,
                     sourceType = sourceType,
@@ -578,20 +615,23 @@ class GeminiAiImportClient : AiImportClient {
                     firstParsed.getOrThrow()
                 } else {
                     AppEventLogger.log("AI", "Malformed JSON received; running single repair retry")
-                    val repairParts = buildJsonArray {
-                        add(
-                            buildJsonObject {
-                                put(
-                                    "text",
-                                    GeminiResponseParser.buildRepairPrompt(
-                                        malformedJson = firstResponseText,
-                                        errorMessage = firstParsed.exceptionOrNull()?.message ?: "malformed JSON",
-                                    ),
-                                )
-                            },
-                        )
-                    }
-                    val repairedText = callGenerateContent(apiKey, safeModel, repairParts)
+                    val repairPrompt = GeminiResponseParser.buildRepairPrompt(
+                        malformedJson = firstResponseText,
+                        errorMessage = firstParsed.exceptionOrNull()?.message ?: "malformed JSON",
+                    )
+                    val repairedText = invokeProviderTextOrMultimodal(
+                        provider = provider,
+                        customBaseUrl = customBaseUrl,
+                        apiKey = apiKey,
+                        primaryModel = safeModel,
+                        fallbackModels = fallbackModels,
+                        systemInstruction = null,
+                        userPrompt = repairPrompt,
+                        imageFiles = emptyList(),
+                        expectJson = true,
+                        readTimeoutMs = 45_000,
+                        logCategory = "AI",
+                    )
                     GeminiResponseParser.parse(
                         rawModelText = repairedText,
                         sourceType = sourceType,
@@ -603,15 +643,21 @@ class GeminiAiImportClient : AiImportClient {
                 // Graceful retry on sparse/empty extraction (0 ingredients & 0 steps)
                 if (resolved.isSparseEmptyRecipe) {
                     AppEventLogger.log("AI", "Empty extraction (0 ingredients, 0 steps); running recovery pass")
-                    val recoveryParts = buildJsonArray {
-                        baseParts.forEach { add(it) }
-                        add(
-                            buildJsonObject {
-                                put("text", GeminiResponseParser.buildSparseRecoveryPrompt(targetLanguageTag))
-                            },
-                        )
-                    }
-                    val retryText = callGenerateContent(apiKey, safeModel, recoveryParts)
+                    val recoveryPrompt = "$effectivePrompt\n\n${GeminiResponseParser.buildSparseRecoveryPrompt(targetLanguageTag)}"
+                    val retryText = invokeProviderTextOrMultimodal(
+                        provider = provider,
+                        customBaseUrl = customBaseUrl,
+                        apiKey = apiKey,
+                        primaryModel = safeModel,
+                        fallbackModels = fallbackModels,
+                        systemInstruction = systemInstruction,
+                        userPrompt = recoveryPrompt,
+                        imageFiles = effectiveImages.take(MAX_PHOTOS),
+                        geminiExtraParts = listOfNotNull(uploadedVideoPart),
+                        expectJson = true,
+                        readTimeoutMs = 45_000,
+                        logCategory = "AI",
+                    )
                     val retryParsed = GeminiResponseParser.parse(
                         rawModelText = retryText,
                         sourceType = sourceType,
@@ -665,33 +711,28 @@ class GeminiAiImportClient : AiImportClient {
         libraryRecipeTitles: List<String>,
         targetLanguageTag: String = "uk",
         imageFiles: List<File> = emptyList(),
+        provider: AiProvider = AiProvider.GEMINI,
+        customBaseUrl: String = "",
+        fallbackModels: List<String> = AiModelConfig.getFallbackModels(),
     ): Result<GeminiMenuPlanDto> = withContext(Dispatchers.IO) {
         runCatching {
-            val safeModel = AiModelConfig.sanitizeModelName(modelName)
-            AppEventLogger.log("AI", "Generating menu plan via $safeModel ($targetLanguageTag)")
+            val safeModel = AiModelConfig.sanitizeModelName(modelName, provider)
+            AppEventLogger.log("AI", "Generating menu plan via ${provider.id}/$safeModel ($targetLanguageTag)")
             val prompt = buildMenuGenerationPrompt(rawListText, libraryRecipeTitles, targetLanguageTag)
 
-            val parts = buildJsonArray {
-                add(buildJsonObject { put("text", prompt) })
-                imageFiles.take(MAX_PHOTOS).forEach { file ->
-                    if (file.exists() && file.isFile) {
-                        val encoded = Base64.getEncoder().encodeToString(file.readBytes())
-                        add(
-                            buildJsonObject {
-                                put(
-                                    "inlineData",
-                                    buildJsonObject {
-                                        put("mimeType", guessMimeType(file))
-                                        put("data", encoded)
-                                    },
-                                )
-                            },
-                        )
-                    }
-                }
-            }
-
-            val text = callGenerateContent(apiKey, safeModel, parts)
+            val text = invokeProviderTextOrMultimodal(
+                provider = provider,
+                customBaseUrl = customBaseUrl,
+                apiKey = apiKey,
+                primaryModel = safeModel,
+                fallbackModels = fallbackModels,
+                systemInstruction = null,
+                userPrompt = prompt,
+                imageFiles = imageFiles.filter { it.exists() && it.isFile }.take(MAX_PHOTOS),
+                expectJson = true,
+                readTimeoutMs = 45_000,
+                logCategory = "AI",
+            )
             val parsed = GeminiResponseParser.parseMenuPlan(text).getOrThrow()
             AppEventLogger.log(
                 "AI",
@@ -704,7 +745,7 @@ class GeminiAiImportClient : AiImportClient {
 
     /**
      * Answers quick culinary questions (boiling times, portion weights, substitutions, °C temperatures)
-     * concisely via gemini-3.5-flash-lite with multi-turn continuity, plain-text formatting,
+     * concisely with multi-turn continuity, plain-text formatting,
      * prompt-injection separation via systemInstruction, and off-topic culinary guardrails.
      */
     suspend fun answerCookingQuestion(
@@ -714,11 +755,14 @@ class GeminiAiImportClient : AiImportClient {
         targetLanguageTag: String = "uk",
         history: List<CookingChatTurn> = emptyList(),
         recipeContext: String? = null,
+        provider: AiProvider = AiProvider.GEMINI,
+        customBaseUrl: String = "",
+        fallbackModels: List<String> = AiModelConfig.getFallbackModels(),
     ): Result<CookingChatAnswer> = withContext(Dispatchers.IO) {
         runCatching {
-            val safeModel = AiModelConfig.sanitizeModelName(modelName)
+            val safeModel = AiModelConfig.sanitizeModelName(modelName, provider)
             val isFollowUp = history.isNotEmpty()
-            AppEventLogger.log("CHAT", "Asking cooking chat via $safeModel ($targetLanguageTag, turns=${history.size + 1}, hasContext=${!recipeContext.isNullOrBlank()})")
+            AppEventLogger.log("CHAT", "Asking cooking chat via ${provider.id}/$safeModel ($targetLanguageTag, turns=${history.size + 1}, hasContext=${!recipeContext.isNullOrBlank()})")
 
             val baseSystemText = CookingChatFormatter.buildSystemInstruction(targetLanguageTag, isFollowUp)
             val systemText = if (!recipeContext.isNullOrBlank()) {
@@ -726,55 +770,18 @@ class GeminiAiImportClient : AiImportClient {
             } else {
                 baseSystemText
             }
-            val contentsArray = buildJsonArray {
-                history.takeLast(8).forEach { turn ->
-                    add(
-                        buildJsonObject {
-                            put("role", if (turn.isUser) "user" else "model")
-                            put(
-                                "parts",
-                                buildJsonArray {
-                                    add(buildJsonObject { put("text", turn.text) })
-                                },
-                            )
-                        },
-                    )
-                }
-                add(
-                    buildJsonObject {
-                        put("role", "user")
-                        put(
-                            "parts",
-                            buildJsonArray {
-                                add(buildJsonObject { put("text", question.trim()) })
-                            },
-                        )
-                    },
-                )
-            }
-
-            val requestBody = buildJsonObject {
-                put(
-                    "systemInstruction",
-                    buildJsonObject {
-                        put("parts", buildJsonArray { add(buildJsonObject { put("text", systemText) }) })
-                    },
-                )
-                put("contents", contentsArray)
-                put(
-                    "generationConfig",
-                    buildJsonObject {
-                        put("temperature", 0.3)
-                        put("maxOutputTokens", COOKING_CHAT_MAX_OUTPUT_TOKENS)
-                        put("responseMimeType", "application/json")
-                    },
-                )
-            }.toString()
-
-            val rawAnswer = executeWithRetryAndFallback(
+            val rawAnswer = invokeProviderChat(
+                provider = provider,
+                customBaseUrl = customBaseUrl,
                 apiKey = apiKey,
                 primaryModel = safeModel,
-                requestBody = requestBody,
+                fallbackModels = fallbackModels,
+                systemInstruction = systemText,
+                history = history.takeLast(8),
+                userMessage = question.trim(),
+                maxOutputTokens = COOKING_CHAT_MAX_OUTPUT_TOKENS,
+                temperature = 0.3,
+                expectJson = true,
                 readTimeoutMs = COOKING_CHAT_READ_TIMEOUT_MS,
                 logCategory = "CHAT",
             )
@@ -783,7 +790,7 @@ class GeminiAiImportClient : AiImportClient {
     }
 
     /**
-     * Analyzes a recipe's title, description, ingredients, and steps via Gemini to suggest
+     * Analyzes a recipe's title, description, ingredients, and steps to suggest
      * 3-6 concise, relevant cuisine/dish tags in the active app language.
      */
     suspend fun suggestRecipeTags(
@@ -791,9 +798,12 @@ class GeminiAiImportClient : AiImportClient {
         modelName: String,
         draft: RecipeDraft,
         targetLanguageTag: String,
+        provider: AiProvider = AiProvider.GEMINI,
+        customBaseUrl: String = "",
+        fallbackModels: List<String> = AiModelConfig.getFallbackModels(),
     ): Result<List<String>> = withContext(Dispatchers.IO) {
         runCatching {
-            val safeModel = AiModelConfig.sanitizeModelName(modelName)
+            val safeModel = AiModelConfig.sanitizeModelName(modelName, provider)
             val isUkrainian = targetLanguageTag.startsWith("uk", ignoreCase = true)
             val languageName = if (isUkrainian) "Ukrainian" else "English"
             val summary = buildString {
@@ -816,10 +826,19 @@ class GeminiAiImportClient : AiImportClient {
                 $summary
             """.trimIndent()
 
-            val parts = buildJsonArray {
-                add(buildJsonObject { put("text", prompt) })
-            }
-            val raw = callGenerateContent(apiKey, safeModel, parts)
+            val raw = invokeProviderTextOrMultimodal(
+                provider = provider,
+                customBaseUrl = customBaseUrl,
+                apiKey = apiKey,
+                primaryModel = safeModel,
+                fallbackModels = fallbackModels,
+                systemInstruction = null,
+                userPrompt = prompt,
+                imageFiles = emptyList(),
+                expectJson = true,
+                readTimeoutMs = 45_000,
+                logCategory = "AI",
+            )
             val cleaned = raw.trim()
                 .removePrefix("```json")
                 .removePrefix("```")
@@ -856,9 +875,12 @@ class GeminiAiImportClient : AiImportClient {
         ingredientName: String,
         recipeTitle: String,
         targetLanguageTag: String,
+        provider: AiProvider = AiProvider.GEMINI,
+        customBaseUrl: String = "",
+        fallbackModels: List<String> = AiModelConfig.getFallbackModels(),
     ): Result<IngredientExplanation> = withContext(Dispatchers.IO) {
         runCatching {
-            val safeModel = AiModelConfig.sanitizeModelName(modelName)
+            val safeModel = AiModelConfig.sanitizeModelName(modelName, provider)
             val isUkrainian = targetLanguageTag.startsWith("uk", ignoreCase = true)
             val languageName = if (isUkrainian) "Ukrainian" else "English"
             val dishContext = if (recipeTitle.isNotBlank()) " in the dish \"$recipeTitle\"" else ""
@@ -869,10 +891,19 @@ class GeminiAiImportClient : AiImportClient {
                 Do not use markdown formatting or bullet symbols.
             """.trimIndent()
 
-            val parts = buildJsonArray {
-                add(buildJsonObject { put("text", prompt) })
-            }
-            val raw = callGenerateContent(apiKey, safeModel, parts)
+            val raw = invokeProviderTextOrMultimodal(
+                provider = provider,
+                customBaseUrl = customBaseUrl,
+                apiKey = apiKey,
+                primaryModel = safeModel,
+                fallbackModels = fallbackModels,
+                systemInstruction = null,
+                userPrompt = prompt,
+                imageFiles = emptyList(),
+                expectJson = true,
+                readTimeoutMs = 45_000,
+                logCategory = "AI",
+            )
             val cleaned = raw.trim()
                 .removePrefix("```json")
                 .removePrefix("```")
@@ -895,87 +926,395 @@ class GeminiAiImportClient : AiImportClient {
         }
     }
 
-    private suspend fun callGenerateContent(apiKey: String, model: String, parts: JsonArray): String {
-        val requestBody = buildJsonObject {
-            put(
-                "contents",
-                buildJsonArray {
-                    add(buildJsonObject { put("parts", parts) })
-                },
-            )
-            put(
-                "generationConfig",
-                buildJsonObject {
-                    put("temperature", TEMPERATURE)
-                    put("responseMimeType", "application/json")
-                },
-            )
-        }.toString()
-
-        return executeWithRetryAndFallback(
-            apiKey = apiKey,
-            primaryModel = model,
-            requestBody = requestBody,
-            readTimeoutMs = 45_000,
-            logCategory = "AI",
-        )
-    }
-
     /**
-     * Quick diagnostic ping against the active model fallback chain returning `(workingModel, latencyMs)`.
+     * Quick diagnostic ping against the active provider & model chain returning `(workingModel, latencyMs)`.
      */
     suspend fun pingActiveModel(
         apiKey: String,
         modelName: String = AiModelConfig.DEFAULT_GEMINI_MODEL,
+        provider: AiProvider = AiProvider.GEMINI,
+        customBaseUrl: String = "",
+        fallbackModels: List<String> = AiModelConfig.getFallbackModels(),
     ): Result<Pair<String, Long>> = withContext(Dispatchers.IO) {
         runCatching {
             val startedMs = System.currentTimeMillis()
-            val body = buildJsonObject {
-                put(
-                    "contents",
-                    buildJsonArray {
-                        add(
-                            buildJsonObject {
-                                put("role", "user")
-                                put(
-                                    "parts",
-                                    buildJsonArray {
-                                        add(buildJsonObject { put("text", "Reply with OK") })
-                                    },
-                                )
-                            },
-                        )
-                    },
-                )
-                put(
-                    "generationConfig",
-                    buildJsonObject {
-                        put("maxOutputTokens", 8)
-                        put("temperature", 0.0)
-                    },
-                )
-            }.toString()
-            executeWithRetryAndFallback(
+            invokeProviderChat(
+                provider = provider,
+                customBaseUrl = customBaseUrl,
                 apiKey = apiKey,
                 primaryModel = modelName,
-                requestBody = body,
+                fallbackModels = fallbackModels,
+                systemInstruction = null,
+                history = emptyList(),
+                userMessage = "Reply with OK",
+                maxOutputTokens = 16,
+                temperature = 0.0,
+                expectJson = false,
                 readTimeoutMs = 15_000,
                 logCategory = "PING",
             )
             val latencyMs = (System.currentTimeMillis() - startedMs).coerceAtLeast(1L)
-            val activeModel = AiModelConfig.getSessionWorkingModel() ?: AiModelConfig.sanitizeModelName(modelName)
+            val activeModel = AiModelConfig.getSessionWorkingModel(provider)
+                ?: AiModelConfig.sanitizeModelName(modelName, provider)
             activeModel to latencyMs
         }
     }
 
-    private suspend fun executeWithRetryAndFallback(
+    private suspend fun invokeProviderTextOrMultimodal(
+        provider: AiProvider,
+        customBaseUrl: String,
         apiKey: String,
         primaryModel: String,
-        requestBody: String,
+        fallbackModels: List<String>,
+        systemInstruction: String?,
+        userPrompt: String,
+        imageFiles: List<File>,
+        geminiExtraParts: List<JsonObject> = emptyList(),
+        expectJson: Boolean,
         readTimeoutMs: Int,
         logCategory: String,
     ): String {
-        val modelChain = AiModelConfig.buildModelChain(primaryModel)
+        val combinedPrompt = if (systemInstruction.isNullOrBlank()) userPrompt else "$systemInstruction\n\n$userPrompt"
+        return when (provider) {
+            AiProvider.GEMINI -> {
+                val parts = buildJsonArray {
+                    add(buildJsonObject { put("text", combinedPrompt) })
+                    imageFiles.forEach { file ->
+                        val encoded = Base64.getEncoder().encodeToString(file.readBytes())
+                        add(
+                            buildJsonObject {
+                                put(
+                                    "inlineData",
+                                    buildJsonObject {
+                                        put("mimeType", guessMimeType(file))
+                                        put("data", encoded)
+                                    },
+                                )
+                            },
+                        )
+                    }
+                    geminiExtraParts.forEach { add(it) }
+                }
+                val requestBody = buildJsonObject {
+                    put("contents", buildJsonArray { add(buildJsonObject { put("parts", parts) }) })
+                    put(
+                        "generationConfig",
+                        buildJsonObject {
+                            put("temperature", TEMPERATURE)
+                            if (expectJson) put("responseMimeType", "application/json")
+                        },
+                    )
+                }.toString()
+                executeWithRetryAndFallback(
+                    provider = provider,
+                    customBaseUrl = customBaseUrl,
+                    apiKey = apiKey,
+                    primaryModel = primaryModel,
+                    fallbackModels = fallbackModels,
+                    buildRequestForModel = { requestBody },
+                    readTimeoutMs = readTimeoutMs,
+                    logCategory = logCategory,
+                )
+            }
+
+            AiProvider.ANTHROPIC -> {
+                val contentBlocks = buildJsonArray {
+                    imageFiles.forEach { file ->
+                        val encoded = Base64.getEncoder().encodeToString(file.readBytes())
+                        add(
+                            buildJsonObject {
+                                put("type", "image")
+                                put(
+                                    "source",
+                                    buildJsonObject {
+                                        put("type", "base64")
+                                        put("media_type", guessMimeType(file))
+                                        put("data", encoded)
+                                    },
+                                )
+                            },
+                        )
+                    }
+                    add(
+                        buildJsonObject {
+                            put("type", "text")
+                            put("text", userPrompt)
+                        },
+                    )
+                }
+                executeWithRetryAndFallback(
+                    provider = provider,
+                    customBaseUrl = customBaseUrl,
+                    apiKey = apiKey,
+                    primaryModel = primaryModel,
+                    fallbackModels = fallbackModels,
+                    buildRequestForModel = { modelName ->
+                        buildJsonObject {
+                            put("model", modelName)
+                            put("max_tokens", 4096)
+                            put("temperature", TEMPERATURE)
+                            if (!systemInstruction.isNullOrBlank()) {
+                                put("system", systemInstruction)
+                            }
+                            put(
+                                "messages",
+                                buildJsonArray {
+                                    add(
+                                        buildJsonObject {
+                                            put("role", "user")
+                                            put("content", contentBlocks)
+                                        },
+                                    )
+                                },
+                            )
+                        }.toString()
+                    },
+                    readTimeoutMs = readTimeoutMs,
+                    logCategory = logCategory,
+                )
+            }
+
+            // OpenAI-compatible: OPENROUTER, GROQ, MISTRAL, OPENAI, CUSTOM
+            else -> {
+                val userContent = if (imageFiles.isEmpty()) {
+                    JsonPrimitive(userPrompt)
+                } else {
+                    buildJsonArray {
+                        add(
+                            buildJsonObject {
+                                put("type", "text")
+                                put("text", userPrompt)
+                            },
+                        )
+                        imageFiles.forEach { file ->
+                            val encoded = Base64.getEncoder().encodeToString(file.readBytes())
+                            val mime = guessMimeType(file)
+                            add(
+                                buildJsonObject {
+                                    put("type", "image_url")
+                                    put(
+                                        "image_url",
+                                        buildJsonObject {
+                                            put("url", "data:$mime;base64,$encoded")
+                                        },
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
+                executeWithRetryAndFallback(
+                    provider = provider,
+                    customBaseUrl = customBaseUrl,
+                    apiKey = apiKey,
+                    primaryModel = primaryModel,
+                    fallbackModels = fallbackModels,
+                    buildRequestForModel = { modelName ->
+                        buildJsonObject {
+                            put("model", modelName)
+                            put("temperature", TEMPERATURE)
+                            if (expectJson) {
+                                put("response_format", buildJsonObject { put("type", "json_object") })
+                            }
+                            put(
+                                "messages",
+                                buildJsonArray {
+                                    if (!systemInstruction.isNullOrBlank()) {
+                                        add(
+                                            buildJsonObject {
+                                                put("role", "system")
+                                                put("content", systemInstruction)
+                                            },
+                                        )
+                                    }
+                                    add(
+                                        buildJsonObject {
+                                            put("role", "user")
+                                            put("content", userContent)
+                                        },
+                                    )
+                                },
+                            )
+                        }.toString()
+                    },
+                    readTimeoutMs = readTimeoutMs,
+                    logCategory = logCategory,
+                )
+            }
+        }
+    }
+
+    private suspend fun invokeProviderChat(
+        provider: AiProvider,
+        customBaseUrl: String,
+        apiKey: String,
+        primaryModel: String,
+        fallbackModels: List<String>,
+        systemInstruction: String?,
+        history: List<CookingChatTurn>,
+        userMessage: String,
+        maxOutputTokens: Int,
+        temperature: Double,
+        expectJson: Boolean,
+        readTimeoutMs: Int,
+        logCategory: String,
+    ): String {
+        return when (provider) {
+            AiProvider.GEMINI -> {
+                val contentsArray = buildJsonArray {
+                    history.forEach { turn ->
+                        add(
+                            buildJsonObject {
+                                put("role", if (turn.isUser) "user" else "model")
+                                put("parts", buildJsonArray { add(buildJsonObject { put("text", turn.text) }) })
+                            },
+                        )
+                    }
+                    add(
+                        buildJsonObject {
+                            put("role", "user")
+                            put("parts", buildJsonArray { add(buildJsonObject { put("text", userMessage) }) })
+                        },
+                    )
+                }
+                val requestBody = buildJsonObject {
+                    if (!systemInstruction.isNullOrBlank()) {
+                        put(
+                            "systemInstruction",
+                            buildJsonObject {
+                                put("parts", buildJsonArray { add(buildJsonObject { put("text", systemInstruction) }) })
+                            },
+                        )
+                    }
+                    put("contents", contentsArray)
+                    put(
+                        "generationConfig",
+                        buildJsonObject {
+                            put("temperature", temperature)
+                            put("maxOutputTokens", maxOutputTokens)
+                            if (expectJson) put("responseMimeType", "application/json")
+                        },
+                    )
+                }.toString()
+                executeWithRetryAndFallback(
+                    provider = provider,
+                    customBaseUrl = customBaseUrl,
+                    apiKey = apiKey,
+                    primaryModel = primaryModel,
+                    fallbackModels = fallbackModels,
+                    buildRequestForModel = { requestBody },
+                    readTimeoutMs = readTimeoutMs,
+                    logCategory = logCategory,
+                )
+            }
+
+            AiProvider.ANTHROPIC -> {
+                val messages = buildJsonArray {
+                    history.forEach { turn ->
+                        add(
+                            buildJsonObject {
+                                put("role", if (turn.isUser) "user" else "assistant")
+                                put("content", turn.text)
+                            },
+                        )
+                    }
+                    add(
+                        buildJsonObject {
+                            put("role", "user")
+                            put("content", userMessage)
+                        },
+                    )
+                }
+                executeWithRetryAndFallback(
+                    provider = provider,
+                    customBaseUrl = customBaseUrl,
+                    apiKey = apiKey,
+                    primaryModel = primaryModel,
+                    fallbackModels = fallbackModels,
+                    buildRequestForModel = { modelName ->
+                        buildJsonObject {
+                            put("model", modelName)
+                            put("max_tokens", maxOutputTokens.coerceAtLeast(16))
+                            put("temperature", temperature)
+                            if (!systemInstruction.isNullOrBlank()) {
+                                put("system", systemInstruction)
+                            }
+                            put("messages", messages)
+                        }.toString()
+                    },
+                    readTimeoutMs = readTimeoutMs,
+                    logCategory = logCategory,
+                )
+            }
+
+            else -> {
+                val messages = buildJsonArray {
+                    if (!systemInstruction.isNullOrBlank()) {
+                        add(
+                            buildJsonObject {
+                                put("role", "system")
+                                put("content", systemInstruction)
+                            },
+                        )
+                    }
+                    history.forEach { turn ->
+                        add(
+                            buildJsonObject {
+                                put("role", if (turn.isUser) "user" else "assistant")
+                                put("content", turn.text)
+                            },
+                        )
+                    }
+                    add(
+                        buildJsonObject {
+                            put("role", "user")
+                            put("content", userMessage)
+                        },
+                    )
+                }
+                executeWithRetryAndFallback(
+                    provider = provider,
+                    customBaseUrl = customBaseUrl,
+                    apiKey = apiKey,
+                    primaryModel = primaryModel,
+                    fallbackModels = fallbackModels,
+                    buildRequestForModel = { modelName ->
+                        buildJsonObject {
+                            put("model", modelName)
+                            put("max_tokens", maxOutputTokens.coerceAtLeast(16))
+                            put("temperature", temperature)
+                            if (expectJson) {
+                                put("response_format", buildJsonObject { put("type", "json_object") })
+                            }
+                            put("messages", messages)
+                        }.toString()
+                    },
+                    readTimeoutMs = readTimeoutMs,
+                    logCategory = logCategory,
+                )
+            }
+        }
+    }
+
+    private suspend fun executeWithRetryAndFallback(
+        provider: AiProvider,
+        customBaseUrl: String,
+        apiKey: String,
+        primaryModel: String,
+        fallbackModels: List<String>,
+        buildRequestForModel: (String) -> String,
+        readTimeoutMs: Int,
+        logCategory: String,
+    ): String {
+        val baseUrl = AiKeyValidator.normalizeBaseUrl(provider, customBaseUrl)
+        if (provider == AiProvider.CUSTOM && !AiKeyValidator.isValidBaseUrl(baseUrl)) {
+            throw GeminiHttpException(400, "Invalid custom baseUrl")
+        }
+        val modelChain = AiModelConfig.buildModelChain(
+            primaryModel = primaryModel,
+            fallbacks = fallbackModels,
+            provider = provider,
+        )
         val transientBackoffsMs = listOf(0L, 1_000L, 2_200L)
         var lastError: Throwable? = null
 
@@ -984,22 +1323,42 @@ class GeminiAiImportClient : AiImportClient {
             if (modelIdx > 0) {
                 AppEventLogger.log(
                     logCategory,
-                    "Fallback transition -> switching to model=$modelName (step ${modelIdx + 1}/${modelChain.size})",
+                    "Fallback transition -> switching to ${provider.id}/$modelName (step ${modelIdx + 1}/${modelChain.size})",
                 )
             }
+            val requestBody = buildRequestForModel(modelName)
 
             for ((retryIdx, backoffMs) in transientBackoffsMs.withIndex()) {
                 if (backoffMs > 0L) {
                     delay(backoffMs)
                 }
                 val startedMs = System.currentTimeMillis()
-                val endpoint = "$BASE_URL/v1beta/models/$modelName:generateContent?key=$apiKey"
+                val endpoint = when (provider) {
+                    AiProvider.GEMINI -> "$baseUrl/v1beta/models/$modelName:generateContent?key=$apiKey"
+                    AiProvider.ANTHROPIC -> "$baseUrl/messages"
+                    else -> "$baseUrl/chat/completions"
+                }
                 val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 20_000
                     readTimeout = readTimeoutMs
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                    when (provider) {
+                        AiProvider.GEMINI -> Unit
+                        AiProvider.ANTHROPIC -> {
+                            setRequestProperty("x-api-key", apiKey)
+                            setRequestProperty("anthropic-version", "2023-06-01")
+                        }
+                        AiProvider.OPENROUTER -> {
+                            setRequestProperty("Authorization", "Bearer $apiKey")
+                            setRequestProperty("HTTP-Referer", "https://github.com/chuuuk/zbirka")
+                            setRequestProperty("X-Title", "Zbirka")
+                        }
+                        else -> {
+                            setRequestProperty("Authorization", "Bearer $apiKey")
+                        }
+                    }
                 }
 
                 try {
@@ -1009,20 +1368,34 @@ class GeminiAiImportClient : AiImportClient {
                     val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
                     if (code in 200..299) {
                         val elapsedMs = (System.currentTimeMillis() - startedMs).coerceAtLeast(1L)
-                        AiModelConfig.cacheWorkingModel(modelName)
+                        AiModelConfig.cacheWorkingModel(modelName, provider)
                         AppEventLogger.log(
                             logCategory,
-                            "Request handled by model=$modelName (${elapsedMs}ms)",
+                            "Request handled by ${provider.id}/$modelName (${elapsedMs}ms)",
                         )
-                        return extractCandidateText(body)
+                        return extractProviderResponseText(provider, body)
                     }
-                    val httpErr = GeminiHttpException(code)
+                    val detail = extractSafeErrorDetail(body, apiKey)
+                    AppEventLogger.log(
+                        logCategory,
+                        "HTTP $code from ${provider.id}/$modelName: ${detail.ifBlank { "<empty body>" }}",
+                    )
+                    val httpErr = GeminiHttpException(code, detail)
                     lastError = httpErr
+
+                    // Do NOT burn through fallback models when the error is key-level or request-level
+                    if (AiModelConfig.isKeyOrRequestLevelError(httpErr)) {
+                        AppEventLogger.log(
+                            logCategory,
+                            "Key/request-level error (HTTP $code) on ${provider.id}/$modelName; aborting fallback chain",
+                        )
+                        throw httpErr
+                    }
 
                     if (AiModelConfig.isModelUnavailableError(httpErr) && hasNextModel) {
                         AppEventLogger.log(
                             logCategory,
-                            "Model unavailable (HTTP $code) on $modelName; switching immediately to ${modelChain[modelIdx + 1]}",
+                            "Model unavailable (HTTP $code) on ${provider.id}/$modelName; switching immediately to ${modelChain[modelIdx + 1]}",
                         )
                         break
                     }
@@ -1031,13 +1404,13 @@ class GeminiAiImportClient : AiImportClient {
                         if (hasMoreRetries) {
                             AppEventLogger.log(
                                 logCategory,
-                                "Transient HTTP $code from $modelName (retry ${retryIdx + 1}/${transientBackoffsMs.size}); backoff=${transientBackoffsMs[retryIdx + 1]}ms",
+                                "Transient HTTP $code from ${provider.id}/$modelName (retry ${retryIdx + 1}/${transientBackoffsMs.size}); backoff=${transientBackoffsMs[retryIdx + 1]}ms",
                             )
                             continue
                         } else if (hasNextModel) {
                             AppEventLogger.log(
                                 logCategory,
-                                "Transient HTTP $code persisted on $modelName; moving to fallback ${modelChain[modelIdx + 1]}",
+                                "Transient HTTP $code persisted on ${provider.id}/$modelName; moving to fallback ${modelChain[modelIdx + 1]}",
                             )
                             break
                         }
@@ -1049,13 +1422,13 @@ class GeminiAiImportClient : AiImportClient {
                     if (hasMoreRetries) {
                         AppEventLogger.log(
                             logCategory,
-                            "SocketTimeoutException from $modelName (retry ${retryIdx + 1}/${transientBackoffsMs.size})",
+                            "SocketTimeoutException from ${provider.id}/$modelName (retry ${retryIdx + 1}/${transientBackoffsMs.size})",
                         )
                         continue
                     } else if (hasNextModel) {
                         AppEventLogger.log(
                             logCategory,
-                            "Timeout persisted on $modelName; moving to fallback ${modelChain[modelIdx + 1]}",
+                            "Timeout persisted on ${provider.id}/$modelName; moving to fallback ${modelChain[modelIdx + 1]}",
                         )
                         break
                     } else {
@@ -1069,6 +1442,31 @@ class GeminiAiImportClient : AiImportClient {
         throw lastError ?: GeminiHttpException(503)
     }
 
+    private fun extractSafeErrorDetail(rawBody: String, apiKey: String): String {
+        val redacted = if (apiKey.isNotBlank()) rawBody.replace(apiKey, "***") else rawBody
+        val compact = redacted.replace(Regex("\\s+"), " ").trim()
+        if (compact.isEmpty()) return ""
+        val parsedMsg = runCatching {
+            val root = json.parseToJsonElement(rawBody) as? JsonObject
+            val errObj = root?.get("error") as? JsonObject
+            val msg = (errObj?.get("message") as? JsonPrimitive)?.contentOrNull
+                ?: (root?.get("message") as? JsonPrimitive)?.contentOrNull
+            val status = (errObj?.get("status") as? JsonPrimitive)?.contentOrNull
+                ?: (errObj?.get("type") as? JsonPrimitive)?.contentOrNull
+                ?: (errObj?.get("code") as? JsonPrimitive)?.contentOrNull
+            listOfNotNull(status?.takeIf { it.isNotBlank() }, msg?.takeIf { it.isNotBlank() })
+                .joinToString(": ")
+        }.getOrNull().orEmpty()
+        val chosen = parsedMsg.ifBlank { compact }
+        return (if (apiKey.isNotBlank()) chosen.replace(apiKey, "***") else chosen).take(450)
+    }
+
+    private fun extractProviderResponseText(provider: AiProvider, responseJson: String): String = when (provider) {
+        AiProvider.GEMINI -> extractCandidateText(responseJson)
+        AiProvider.ANTHROPIC -> extractAnthropicText(responseJson)
+        else -> extractOpenAiCompatibleText(responseJson)
+    }
+
     private fun extractCandidateText(responseJson: String): String {
         val root = json.parseToJsonElement(responseJson) as JsonObject
         val candidates = root["candidates"] as? JsonArray ?: error("Empty Gemini candidates.")
@@ -1077,6 +1475,30 @@ class GeminiAiImportClient : AiImportClient {
         val parts = content["parts"] as? JsonArray ?: error("Missing candidate parts.")
         val text = (parts.firstOrNull() as? JsonObject)?.get("text") as? JsonPrimitive
         return text?.contentOrNull ?: error("Missing text in Gemini candidate.")
+    }
+
+    private fun extractOpenAiCompatibleText(responseJson: String): String {
+        val root = json.parseToJsonElement(responseJson) as JsonObject
+        val choices = root["choices"] as? JsonArray ?: error("Empty response choices.")
+        val first = choices.firstOrNull() as? JsonObject ?: error("No response choice returned.")
+        val message = first["message"] as? JsonObject ?: error("Missing choice message.")
+        return when (val content = message["content"]) {
+            is JsonPrimitive -> content.contentOrNull ?: error("Missing text in choice message.")
+            is JsonArray -> content
+                .mapNotNull { ((it as? JsonObject)?.get("text") as? JsonPrimitive)?.contentOrNull }
+                .joinToString("\n")
+                .ifBlank { error("Empty content array in choice message.") }
+            else -> error("Missing content in choice message.")
+        }
+    }
+
+    private fun extractAnthropicText(responseJson: String): String {
+        val root = json.parseToJsonElement(responseJson) as JsonObject
+        val content = root["content"] as? JsonArray ?: error("Empty Anthropic content.")
+        val text = content
+            .mapNotNull { ((it as? JsonObject)?.get("text") as? JsonPrimitive)?.contentOrNull }
+            .joinToString("\n")
+        return text.ifBlank { error("Missing text in Anthropic response.") }
     }
 
     private fun uploadVideoViaFilesApi(apiKey: String, videoFile: File): Pair<String, String> {
@@ -1095,7 +1517,11 @@ class GeminiAiImportClient : AiImportClient {
             val code = conn.responseCode
             val body = (if (code in 200..299) conn.inputStream else conn.errorStream)
                 ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            require(code in 200..299) { "Gemini Files upload failed ($code)." }
+            if (code !in 200..299) {
+                val detail = extractSafeErrorDetail(body, apiKey)
+                AppEventLogger.log("AI", "Gemini Files API upload HTTP $code: ${detail.ifBlank { "<empty body>" }}")
+                throw GeminiHttpException(code, detail.ifBlank { "Files upload failed" })
+            }
             val fileObj = (json.parseToJsonElement(body) as JsonObject)["file"] as JsonObject
             val name = (fileObj["name"] as JsonPrimitive).content
             val uri = (fileObj["uri"] as JsonPrimitive).content
@@ -1167,10 +1593,16 @@ class AiImportRepositoryImpl(
     private val geminiClient: GeminiAiImportClient = GeminiAiImportClient(),
 ) : AiImportRepository {
 
-    override suspend fun hasConfiguredApiKey(): Boolean = secretStore.hasGeminiApiKey()
+    override suspend fun hasConfiguredApiKey(): Boolean {
+        val provider = settingsRepository.observeSettings().first().aiProvider
+        return secretStore.hasApiKey(provider)
+    }
 
     override suspend fun importRecipe(input: AiImportInput): Result<ReviewDraft> {
         val settings = settingsRepository.observeSettings().first()
+        val provider = settings.aiProvider
+        val customBaseUrl = settings.aiCustomBaseUrl
+        val fallbacks = settings.aiFallbackModels.ifEmpty { AiModelConfig.getFallbackModels() }
         val targetLang = resolveTargetLanguageTag(settings.language)
 
         if (input is AiImportInput.Url) {
@@ -1185,8 +1617,8 @@ class AiImportRepositoryImpl(
                     ),
                 )
             }
-            val apiKey = secretStore.readGeminiApiKey()
-                ?: return Result.failure(IllegalStateException("Gemini API key is not configured."))
+            val apiKey = secretStore.readApiKey(provider)
+                ?: return Result.failure(IllegalStateException("API key is not configured."))
             val captionText = (value as? WebExtractionResult.CaptionPreview)?.extractedText ?: input.url
             return geminiClient.generateStructuredRecipe(
                 apiKey = apiKey,
@@ -1196,11 +1628,14 @@ class AiImportRepositoryImpl(
                 targetLanguageTag = targetLang,
                 sourceUrl = input.url,
                 sourceSummary = (value as? WebExtractionResult.CaptionPreview)?.pageTitle ?: input.url,
+                provider = provider,
+                customBaseUrl = customBaseUrl,
+                fallbackModels = fallbacks,
             ).map { it.reviewDraft }
         }
 
-        val apiKey = secretStore.readGeminiApiKey()
-            ?: return Result.failure(IllegalStateException("Gemini API key is not configured."))
+        val apiKey = secretStore.readApiKey(provider)
+            ?: return Result.failure(IllegalStateException("API key is not configured."))
 
         return when (input) {
             is AiImportInput.RawText -> geminiClient.generateStructuredRecipe(
@@ -1211,6 +1646,9 @@ class AiImportRepositoryImpl(
                 targetLanguageTag = targetLang,
                 sourceUrl = input.sourceUrl,
                 sourceSummary = input.sourceUrl,
+                provider = provider,
+                customBaseUrl = customBaseUrl,
+                fallbackModels = fallbacks,
             ).map { it.reviewDraft }
 
             is AiImportInput.PhotoPaths -> geminiClient.generateStructuredRecipe(
@@ -1221,6 +1659,9 @@ class AiImportRepositoryImpl(
                 targetLanguageTag = targetLang,
                 imageFiles = input.imagePaths.map { File(it) },
                 sourceSummary = null,
+                provider = provider,
+                customBaseUrl = customBaseUrl,
+                fallbackModels = fallbacks,
             ).map { it.reviewDraft }
 
             is AiImportInput.VideoPath -> geminiClient.generateStructuredRecipe(
@@ -1230,7 +1671,11 @@ class AiImportRepositoryImpl(
                 promptText = input.captionHint ?: "Extract the recipe from this cooking video.",
                 targetLanguageTag = targetLang,
                 videoFile = File(input.videoPath),
+                fallbackFrameFiles = input.fallbackFramePaths.map { File(it) },
                 sourceSummary = File(input.videoPath).name,
+                provider = provider,
+                customBaseUrl = customBaseUrl,
+                fallbackModels = fallbacks,
             ).map { it.reviewDraft }
 
             is AiImportInput.Url -> error("Handled above")

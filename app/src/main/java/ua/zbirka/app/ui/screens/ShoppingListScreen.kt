@@ -24,8 +24,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -49,6 +50,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import ua.zbirka.app.R
 import ua.zbirka.app.domain.model.MeasurementUnit
 import ua.zbirka.app.domain.policy.UnitTokenNormalizer
@@ -78,6 +80,7 @@ fun ShoppingListScreen(
     val spacing = ZbirkaTheme.spacing
     val sizes = ZbirkaTheme.sizes
     val shapes = ZbirkaTheme.shapes
+    val radii = ZbirkaTheme.radii
 
     var copiedFeedback by remember { mutableStateOf(false) }
     var newItemRaw by remember { mutableStateOf("") }
@@ -114,9 +117,9 @@ fun ShoppingListScreen(
                     top = spacing.xs,
                     bottom = spacing.bottomBarClearance,
                 ),
-                verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                verticalArrangement = Arrangement.spacedBy(spacing.none),
             ) {
-                item {
+                item(key = "shopping_header") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -157,7 +160,7 @@ fun ShoppingListScreen(
 
                     Spacer(modifier = Modifier.height(spacing.md))
 
-                    // Add new item input row
+                    // Compact single-line "Add product" input row aligned cleanly with the "+" button
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(spacing.xs),
@@ -166,9 +169,10 @@ fun ShoppingListScreen(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(sizes.searchBarHeight)
+                                .height(sizes.iconControl)
                                 .clip(shapes.button)
                                 .background(colors.surface)
+                                .border(sizes.borderThin, colors.cardBorder, shapes.button)
                                 .padding(horizontal = spacing.md),
                             contentAlignment = Alignment.CenterStart,
                         ) {
@@ -177,6 +181,9 @@ fun ShoppingListScreen(
                                     text = stringResource(R.string.shopping_add_hint),
                                     style = typography.body,
                                     color = colors.inkMuted,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             BasicTextField(
@@ -191,7 +198,7 @@ fun ShoppingListScreen(
 
                         Box(
                             modifier = Modifier
-                                .size(sizes.searchBarHeight)
+                                .size(sizes.iconControl)
                                 .clip(shapes.button)
                                 .background(if (newItemRaw.isNotBlank()) colors.accent else colors.surfaceMuted)
                                 .clickable(enabled = newItemRaw.isNotBlank()) {
@@ -249,11 +256,11 @@ fun ShoppingListScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(spacing.xs))
+                    Spacer(modifier = Modifier.height(spacing.sm))
                 }
 
                 if (items.isEmpty()) {
-                    item {
+                    item(key = "shopping_empty") {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -270,88 +277,96 @@ fun ShoppingListScreen(
                     }
                 } else {
                     val sortedItems = items.sortedBy { it.isChecked }
-                    item(key = "unified_shopping_card") {
+                    val cardRadius = radii.card
+                    itemsIndexed(sortedItems, key = { _, item -> item.id }) { idx, item ->
+                        val isFirst = idx == 0
+                        val isLast = idx == sortedItems.lastIndex
+                        val rowShape = RoundedCornerShape(
+                            topStart = if (isFirst) cardRadius else spacing.none,
+                            topEnd = if (isFirst) cardRadius else spacing.none,
+                            bottomStart = if (isLast) cardRadius else spacing.none,
+                            bottomEnd = if (isLast) cardRadius else spacing.none,
+                        )
+                        val qtyText = formatShoppingItemQuantity(item, unitLabels)
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(shapes.card)
+                                .animateItem()
+                                .clip(rowShape)
                                 .background(colors.surface)
-                                .border(sizes.borderThin, colors.cardBorder, shapes.card),
+                                .border(sizes.borderThin, colors.cardBorder, rowShape),
                         ) {
-                            sortedItems.forEachIndexed { idx, item ->
-                                val qtyText = formatShoppingItemQuantity(item, unitLabels)
-                                Row(
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onToggleItemChecked(item.id, !item.isChecked) }
+                                    .padding(horizontal = spacing.md, vertical = spacing.xs),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { onToggleItemChecked(item.id, !item.isChecked) }
-                                        .padding(horizontal = spacing.md, vertical = spacing.xs),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                        .size(sizes.checkboxSize)
+                                        .clip(CircleShape)
+                                        .background(if (item.isChecked) colors.accent else colors.surface)
+                                        .then(
+                                            if (item.isChecked) Modifier
+                                            else Modifier.border(sizes.borderThin, colors.outlineStrong, CircleShape),
+                                        ),
+                                    contentAlignment = Alignment.Center,
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(sizes.checkboxSize)
-                                            .clip(CircleShape)
-                                            .background(if (item.isChecked) colors.accent else colors.surface)
-                                            .then(
-                                                if (item.isChecked) Modifier
-                                                else Modifier.border(sizes.borderThin, colors.outlineStrong, CircleShape),
-                                            ),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        if (item.isChecked) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Check,
-                                                contentDescription = null,
-                                                tint = colors.onAccent,
-                                                modifier = Modifier.size(sizes.iconSm),
-                                            )
-                                        }
-                                    }
-
-                                    Spacer(modifier = Modifier.width(spacing.sm))
-
-                                    Text(
-                                        text = item.name,
-                                        style = if (item.isChecked) {
-                                            typography.body.copy(textDecoration = TextDecoration.LineThrough)
-                                        } else {
-                                            typography.body
-                                        },
-                                        color = if (item.isChecked) colors.inkMuted else colors.ink,
-                                        modifier = Modifier.weight(1f),
-                                    )
-
-                                    if (qtyText.isNotBlank()) {
-                                        Spacer(modifier = Modifier.width(spacing.sm))
-                                        Text(
-                                            text = qtyText,
-                                            style = typography.cardTitle,
-                                            color = if (item.isChecked) colors.inkMuted else colors.ink,
-                                        )
-                                    }
-
-                                    Box(
-                                        modifier = Modifier
-                                            .size(sizes.minTouchTarget)
-                                            .clip(CircleShape)
-                                            .clickable { onDeleteItem(item.id) },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
+                                    if (item.isChecked) {
                                         Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = stringResource(R.string.cd_remove_item),
-                                            tint = colors.inkMuted,
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = colors.onAccent,
                                             modifier = Modifier.size(sizes.iconSm),
                                         )
                                     }
                                 }
-                                if (idx < sortedItems.lastIndex) {
-                                    HorizontalDivider(
-                                        thickness = sizes.borderThin,
-                                        color = colors.blockBorder,
-                                        modifier = Modifier.padding(horizontal = spacing.md),
+
+                                Spacer(modifier = Modifier.width(spacing.sm))
+
+                                Text(
+                                    text = item.name,
+                                    style = if (item.isChecked) {
+                                        typography.body.copy(textDecoration = TextDecoration.LineThrough)
+                                    } else {
+                                        typography.body
+                                    },
+                                    color = if (item.isChecked) colors.inkMuted else colors.ink,
+                                    modifier = Modifier.weight(1f),
+                                )
+
+                                if (qtyText.isNotBlank()) {
+                                    Spacer(modifier = Modifier.width(spacing.sm))
+                                    Text(
+                                        text = qtyText,
+                                        style = typography.cardTitle,
+                                        color = if (item.isChecked) colors.inkMuted else colors.ink,
                                     )
                                 }
+
+                                Box(
+                                    modifier = Modifier
+                                        .size(sizes.minTouchTarget)
+                                        .clip(CircleShape)
+                                        .clickable { onDeleteItem(item.id) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = stringResource(R.string.cd_remove_item),
+                                        tint = colors.inkMuted,
+                                        modifier = Modifier.size(sizes.iconSm),
+                                    )
+                                }
+                            }
+                            if (!isLast) {
+                                HorizontalDivider(
+                                    thickness = sizes.borderThin,
+                                    color = colors.blockBorder,
+                                    modifier = Modifier.padding(horizontal = spacing.md),
+                                )
                             }
                         }
                     }
