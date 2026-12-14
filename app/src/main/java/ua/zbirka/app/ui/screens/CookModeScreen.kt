@@ -132,6 +132,7 @@ fun CookModeScreen(
     onAskCookingAi: (suspend (question: String, recipeContext: String, history: List<CookingChatTurn>) -> Result<String>)? = null,
     onResolveIngredientTooltip: (suspend (ingredientName: String, recipeTitle: String) -> Result<IngredientExplanation>)? = null,
     isUkrainian: Boolean = true,
+    selectedServings: Int = recipe.servings.coerceAtLeast(1),
 ) {
     val context = LocalContext.current
     var keepScreenAwake by remember { mutableStateOf(false) }
@@ -169,9 +170,13 @@ fun CookModeScreen(
     }
     val pagerState = rememberPagerState(pageCount = { steps.size })
     val scope = rememberCoroutineScope()
-    var targetServings by remember(recipe.id) { mutableIntStateOf(recipe.servings.coerceAtLeast(1)) }
-    val scaledRecipe = remember(recipe, targetServings) {
-        PortionScaler.scaleRecipe(recipe, targetServings)
+    val effectiveServings = selectedServings.coerceAtLeast(1)
+    val scaledRecipe = remember(recipe, effectiveServings) {
+        if (effectiveServings == recipe.servings.coerceAtLeast(1)) {
+            recipe
+        } else {
+            PortionScaler.scaleRecipe(recipe, effectiveServings)
+        }
     }
     var showCustomTimerDialog by remember { mutableStateOf(false) }
     var customTimerLabel by remember { mutableStateOf("") }
@@ -242,7 +247,7 @@ fun CookModeScreen(
             ).joinToString(" ")
         }
         return buildString {
-            appendLine("Recipe: ${scaledRecipe.title} ($targetServings servings)")
+            appendLine("Recipe: ${scaledRecipe.title} ($effectiveServings servings)")
             if (ingredientsSummary.isNotBlank()) appendLine("Ingredients: $ingredientsSummary")
             appendLine("Current Step ${currentIdx + 1}/${steps.size}: ${activeStep.title.orEmpty()} ${activeStep.instruction}".trim())
         }.trim()
@@ -396,63 +401,15 @@ fun CookModeScreen(
 
                 Spacer(modifier = Modifier.height(spacing.xs))
 
-                // Compact live portion scaler, + Timer, and Keep Awake toggle (wraps cleanly at large fontScale)
-                FlowRow(
+                // Streamlined single-row controls: "+ Таймер" and "Не гасити" side by side
+                Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                    verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(
                         modifier = Modifier
-                            .heightIn(min = sizes.stepBadge)
-                            .clip(shapes.chip)
-                            .background(colors.surface)
-                            .border(sizes.borderThin, colors.blockBorder, shapes.chip)
-                            .padding(horizontal = spacing.xs, vertical = spacing.xxs),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(sizes.checkboxSize)
-                                .clip(CircleShape)
-                                .background(colors.surfaceMuted)
-                                .clickable(enabled = targetServings > 1) { targetServings -= 1 },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Remove,
-                                contentDescription = null,
-                                tint = if (targetServings > 1) colors.ink else colors.inkMuted,
-                                modifier = Modifier.size(sizes.iconSm),
-                            )
-                        }
-                        Text(
-                            text = "${stringResource(R.string.stat_servings)}: $targetServings",
-                            style = typography.caption,
-                            color = colors.ink,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(sizes.checkboxSize)
-                                .clip(CircleShape)
-                                .background(colors.surfaceMuted)
-                                .clickable { targetServings += 1 },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = null,
-                                tint = colors.ink,
-                                modifier = Modifier.size(sizes.iconSm),
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier
+                            .weight(1f)
                             .heightIn(min = sizes.stepBadge)
                             .clip(shapes.chip)
                             .background(colors.surface)
@@ -463,8 +420,8 @@ fun CookModeScreen(
                                 showCustomTimerDialog = true
                             }
                             .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xxs, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Timer,
@@ -478,11 +435,13 @@ fun CookModeScreen(
                             color = colors.ink,
                             maxLines = 1,
                             softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
 
                     Row(
                         modifier = Modifier
+                            .weight(1f)
                             .heightIn(min = sizes.stepBadge)
                             .clip(shapes.chip)
                             .background(if (keepScreenAwake) colors.accent else colors.surface)
@@ -501,8 +460,8 @@ fun CookModeScreen(
                                 }
                             }
                             .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xxs, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Lightbulb,
@@ -516,6 +475,7 @@ fun CookModeScreen(
                             color = if (keepScreenAwake) colors.onAccent else colors.ink,
                             maxLines = 1,
                             softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }

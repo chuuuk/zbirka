@@ -662,6 +662,12 @@
     <string name="menu_dish_ai_no_key">Add an API key in Settings to autofill ingredients automatically.</string>
     <string name="menu_dish_ingredients_empty">Add ingredients manually or tap the strawberry to autofill classic ingredients for %1$d guests.</string>
     <string name="menu_dish_subtitle_calc">Scaled for %1$s · %2$s</string>
+    <string name="menu_add_to_shopping_list">To shopping list</string>
+    <string name="action_open">Open</string>
+    <string name="menu_added_to_shopping_toast">Menu ingredients added to shopping list</string>
+    <string name="menu_dish_add_to_shopping">+ To shopping</string>
+    <string name="menu_dish_added_to_shopping_toast">Added \"%1$s\" ingredients to shopping list</string>
+    <string name="menu_dish_nothing_to_add_toast">Add ingredients to dishes first</string>
     <plurals name="menu_guests_genitive_plural">
         <item quantity="one">%1$d guest</item>
         <item quantity="other">%1$d guests</item>
@@ -670,6 +676,8 @@
         <item quantity="one">%1$d ingredient</item>
         <item quantity="other">%1$d ingredients</item>
     </plurals>
+    <string name="changelog_1_3_0_title">1.3.0 — Unified Global Shopping List, Explicit Save in Menu Dish Sheet, Long-Press Drag-and-Drop &amp; Streamlined Cook Mode</string>
+    <string name="changelog_1_3_0_body">• Unified menu shopping into the single global Shopping List: removed the embedded shopping list card from Menu Detail, added a "To shopping list" pill in the menu header, and added "+ To shopping" inside the dish bottom sheet with clean merging and confirmation toasts.\n• Refined the Menu Dish bottom sheet to 75% height with a pinned bottom "Save" button, 3-line dish title wrapping, and a clean "Ingredient" input placeholder.\n• Removed visual ⋮⋮ drag handles from menu dish cards to maximize title space while preserving smooth reordering via long-press drag-and-drop with haptic feedback.\n• Streamlined Cook Mode controls by removing the servings stepper so "+ Timer" and "Keep awake" sit cleanly on one row, with accurate end-to-end servings propagation from Recipe Detail.</string>
     <string name="changelog_1_2_9_title">1.2.9 — Interactive Menu Dish Sheet with AI Autofill &amp; Drag-and-Drop, Cooking Wake-Lock &amp; UI Polish</string>
     <string name="changelog_1_2_9_body">• Replaced the menu dish rename dialog with a spacious 2/3-height bottom sheet featuring inline title editing, dish-level AI strawberry ingredient autofill scaled to guest count (Replace / Append), smooth handle-only drag-and-drop reordering, inline row editing, and live Shopping List sync.\n• Added a "Keep awake" screen wake-lock toggle chip with custom toast and automatic reset on exit in Cook Mode, auto-folding AI Assistant chat on step change, and clean ingredient word wrapping.\n• Automatically hide empty tags on Home, keep the Shopping Cart button pinned across both Recipes and Menus tabs, and fix top-bar title truncation on Edit Recipe.\n• Capitalized the first letter of all ingredients app-wide, simplified the AI Assistant Settings subtitle to "Provider · Added ✓", and tuned Language segmented control widths.</string>
     <string name="changelog_1_2_8_title">1.2.8 — Ukrainian Unit Chips, Manual Editor Overhaul, Favorite Badge &amp; Font Scale Adaptation</string>

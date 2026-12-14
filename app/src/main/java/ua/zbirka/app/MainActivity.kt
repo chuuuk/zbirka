@@ -2214,7 +2214,12 @@ private fun ZbirkaAppRoot(
                                                 scope.launch { container.recipeRepository.toggleFavorite(pageRecipe.id) }
                                             },
                                             onStartCookMode = { scaledRecipe ->
-                                                backStack = backStack.push(ZbirkaRoute.CookMode(scaledRecipe))
+                                                backStack = backStack.push(
+                                                    ZbirkaRoute.CookMode(
+                                                        recipe = scaledRecipe,
+                                                        selectedServings = scaledRecipe.servings.coerceAtLeast(1),
+                                                    ),
+                                                )
                                             },
                                             onAddToShoppingList = { scaledRecipe ->
                                                 scope.launch {
@@ -2333,6 +2338,7 @@ private fun ZbirkaAppRoot(
                         is ZbirkaRoute.CookMode -> {
                             CookModeScreen(
                                 recipe = route.recipe,
+                                selectedServings = route.selectedServings,
                                 activeTimers = activeTimers,
                                 isUkrainian = activeLanguageTag.startsWith("uk"),
                                 onExit = { backStack = backStack.pop() },
@@ -2535,8 +2541,80 @@ private fun ZbirkaAppRoot(
                                         }
                                     },
                                     onOpenShoppingList = {
-                                        syncMenuShoppingList(menu)
-                                        backStack = backStack.push(ZbirkaRoute.ShoppingList(menu.id))
+                                        backStack = backStack.push(ZbirkaRoute.ShoppingList())
+                                    },
+                                    onAddMenuToGlobalShoppingList = { currentMenu ->
+                                        val incoming = container.buildMergedMenuShoppingListUseCase(currentMenu, recipesById)
+                                        if (incoming.isNotEmpty()) {
+                                            scope.launch {
+                                                val existing = container.shoppingRepository
+                                                    .observeShoppingItems(ShoppingScope.RECIPE, "global")
+                                                    .first()
+                                                val merged = ShoppingListMerger.mergeIntoExisting(
+                                                    existing = existing,
+                                                    incoming = incoming,
+                                                    scope = ShoppingScope.RECIPE,
+                                                    scopeId = "global",
+                                                )
+                                                container.shoppingRepository.replaceShoppingItems(
+                                                    scope = ShoppingScope.RECIPE,
+                                                    scopeId = "global",
+                                                    items = merged,
+                                                )
+                                                AppEventLogger.log(
+                                                    "SHOPPING",
+                                                    "Added ${incoming.size} items from menu '${currentMenu.title}' to global shopping list",
+                                                )
+                                            }
+                                        }
+                                        incoming.size
+                                    },
+                                    onAddDishIngredientsToGlobalShoppingList = { dishTitle, dishIngredients ->
+                                        if (dishIngredients.isNotEmpty()) {
+                                            val syntheticRecipe = Recipe(
+                                                id = RecipeId("dish_${UUID.randomUUID().toString().take(8)}"),
+                                                title = dishTitle,
+                                                servings = 1,
+                                                ingredientGroups = listOf(
+                                                    ua.zbirka.app.domain.model.IngredientGroup(
+                                                        title = null,
+                                                        ingredients = dishIngredients,
+                                                    ),
+                                                ),
+                                            )
+                                            val incoming = ShoppingListMerger.merge(
+                                                contributions = listOf(
+                                                    ShoppingListMerger.RecipeContribution(
+                                                        recipe = syntheticRecipe,
+                                                        targetServings = 1,
+                                                    ),
+                                                ),
+                                                scope = ShoppingScope.RECIPE,
+                                                scopeId = "global",
+                                            )
+                                            if (incoming.isNotEmpty()) {
+                                                scope.launch {
+                                                    val existing = container.shoppingRepository
+                                                        .observeShoppingItems(ShoppingScope.RECIPE, "global")
+                                                        .first()
+                                                    val merged = ShoppingListMerger.mergeIntoExisting(
+                                                        existing = existing,
+                                                        incoming = incoming,
+                                                        scope = ShoppingScope.RECIPE,
+                                                        scopeId = "global",
+                                                    )
+                                                    container.shoppingRepository.replaceShoppingItems(
+                                                        scope = ShoppingScope.RECIPE,
+                                                        scopeId = "global",
+                                                        items = merged,
+                                                    )
+                                                    AppEventLogger.log(
+                                                        "SHOPPING",
+                                                        "Added ${incoming.size} items from dish '$dishTitle' to global shopping list",
+                                                    )
+                                                }
+                                            }
+                                        }
                                     },
                                     onOpenRecipe = { recipeId ->
                                         val target = recipesById[recipeId]

@@ -17,7 +17,10 @@ sealed interface ZbirkaRoute {
         val recipeId: RecipeId,
         val orderedRecipeIds: List<RecipeId> = emptyList(),
     ) : ZbirkaRoute
-    data class CookMode(val recipe: Recipe) : ZbirkaRoute
+    data class CookMode(
+        val recipe: Recipe,
+        val selectedServings: Int = recipe.servings.coerceAtLeast(1),
+    ) : ZbirkaRoute
     data class MenuDetail(val menuId: MenuId) : ZbirkaRoute
     data class MenuEditor(
         val menuId: MenuId? = null,

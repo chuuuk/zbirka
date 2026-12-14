@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -80,6 +81,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.zIndex
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ua.zbirka.app.R
 import ua.zbirka.app.domain.model.Ingredient
@@ -113,6 +115,7 @@ fun MenuDishDetailSheet(
     onRenameDish: (newTitle: String) -> Unit,
     onUpdateIngredients: (List<Ingredient>) -> Unit,
     onOpenLinkedRecipe: ((Recipe) -> Unit)?,
+    onAddDishToGlobalShoppingList: ((dishTitle: String, ingredients: List<Ingredient>) -> Unit)? = null,
     onGenerateDishIngredients: (suspend (dishName: String, guests: Int) -> Result<List<Ingredient>>)?,
 ) {
     val colors = ZbirkaTheme.colors
@@ -163,6 +166,14 @@ fun MenuDishDetailSheet(
     var isAiLoading by remember { mutableStateOf(false) }
     var showAiOverwriteChoice by remember { mutableStateOf(false) }
     var aiErrorText by remember { mutableStateOf<String?>(null) }
+    var dishShoppingToast by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(dishShoppingToast) {
+        if (dishShoppingToast != null) {
+            delay(2_400L)
+            dishShoppingToast = null
+        }
+    }
 
     val quickAddUnits = remember(isUkrainian) {
         if (isUkrainian) {
@@ -287,16 +298,21 @@ fun MenuDishDetailSheet(
             }
         },
     ) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.67f)
+                .fillMaxHeight(0.75f)
                 .imePadding()
-                .navigationBarsPadding()
-                .padding(horizontal = spacing.screenHorizontal)
-                .animateContentSize(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing)),
-            verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                .navigationBarsPadding(),
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight()
+                    .padding(horizontal = spacing.screenHorizontal)
+                    .animateContentSize(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing)),
+                verticalArrangement = Arrangement.spacedBy(spacing.sm),
+            ) {
             // 1. Top Dish Header + Dish-Level AI Strawberry Pill Button
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -369,7 +385,7 @@ fun MenuDishDetailSheet(
                                 text = SmartUnitSuggestionPolicy.capitalizeFirst(titleDraft.ifBlank { dishTitle }),
                                 style = typography.sectionHeading,
                                 color = colors.ink,
-                                maxLines = 2,
+                                maxLines = 3,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false),
                             )
@@ -437,27 +453,69 @@ fun MenuDishDetailSheet(
                 }
             }
 
-            // Optional "Відкрити рецепт ↗" pill when linked to a saved library recipe
-            if (linkedRecipe != null && onOpenLinkedRecipe != null) {
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    Box(
-                        modifier = Modifier
-                            .clip(shapes.chip)
-                            .background(colors.bannerBackground)
-                            .border(sizes.borderThin, colors.cardBorder, shapes.chip)
-                            .clickable {
-                                onDismiss()
-                                onOpenLinkedRecipe(linkedRecipe)
-                            }
-                            .padding(horizontal = spacing.sm, vertical = spacing.xs),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.menu_dish_open_recipe),
-                            style = typography.chip,
-                            color = colors.accent,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
+            // Action pills row: optional "Відкрити рецепт ↗" + dish-level "+ У покупки"
+            val canOpenLinked = linkedRecipe != null && onOpenLinkedRecipe != null
+            val canSendToShopping = onAddDishToGlobalShoppingList != null && liveIngredients.isNotEmpty()
+            if (canOpenLinked || canSendToShopping) {
+                val activeDishLabel = SmartUnitSuggestionPolicy.capitalizeFirst(titleDraft.ifBlank { dishTitle })
+                val dishAddedMsg = stringResource(R.string.menu_dish_added_to_shopping_toast, activeDishLabel)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (canOpenLinked && linkedRecipe != null && onOpenLinkedRecipe != null) {
+                        Box(
+                            modifier = Modifier
+                                .clip(shapes.chip)
+                                .background(colors.bannerBackground)
+                                .border(sizes.borderThin, colors.cardBorder, shapes.chip)
+                                .clickable {
+                                    onDismiss()
+                                    onOpenLinkedRecipe(linkedRecipe)
+                                }
+                                .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.menu_dish_open_recipe),
+                                style = typography.chip,
+                                color = colors.accent,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+
+                    if (canSendToShopping && onAddDishToGlobalShoppingList != null) {
+                        Row(
+                            modifier = Modifier
+                                .clip(shapes.chip)
+                                .background(colors.background)
+                                .border(sizes.borderThin, colors.cardBorder, shapes.chip)
+                                .clickable {
+                                    onAddDishToGlobalShoppingList(activeDishLabel, liveIngredients)
+                                    dishShoppingToast = dishAddedMsg
+                                }
+                                .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ShoppingCart,
+                                contentDescription = null,
+                                tint = colors.accent,
+                                modifier = Modifier.size(sizes.iconSm),
+                            )
+                            Text(
+                                text = stringResource(R.string.menu_dish_add_to_shopping),
+                                style = typography.chip,
+                                color = colors.ink,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                     }
                 }
             }
@@ -917,7 +975,7 @@ fun MenuDishDetailSheet(
                     }
                 }
 
-                // 4. Compact "+ Додати продукт" quick-add input row with Ukrainian unit chips
+                // 4. Compact quick-add input row with balanced widths & Ukrainian unit chips
                 Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -926,17 +984,17 @@ fun MenuDishDetailSheet(
                     ) {
                         Box(
                             modifier = Modifier
-                                .weight(1f)
+                                .weight(1.45f)
                                 .heightIn(min = sizes.iconControl)
                                 .clip(shapes.button)
                                 .background(colors.background)
                                 .border(sizes.borderThin, colors.cardBorder, shapes.button)
-                                .padding(horizontal = spacing.md, vertical = spacing.xs),
+                                .padding(horizontal = spacing.sm, vertical = spacing.xs),
                             contentAlignment = Alignment.CenterStart,
                         ) {
                             if (newIngName.isEmpty()) {
                                 Text(
-                                    text = stringResource(R.string.review_add_ingredient),
+                                    text = stringResource(R.string.review_ingredient_name_hint),
                                     style = typography.body,
                                     color = colors.inkMuted,
                                     maxLines = 1,
@@ -960,7 +1018,7 @@ fun MenuDishDetailSheet(
 
                         Box(
                             modifier = Modifier
-                                .width(sizes.reviewQtyFieldWidth)
+                                .weight(0.95f)
                                 .heightIn(min = sizes.iconControl)
                                 .clip(shapes.button)
                                 .background(colors.background)
@@ -974,6 +1032,7 @@ fun MenuDishDetailSheet(
                                     style = typography.caption,
                                     color = colors.inkMuted,
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             BasicTextField(
@@ -1031,6 +1090,56 @@ fun MenuDishDetailSheet(
                         }
                     }
                 }
+            }
+
+            // 5. Explicit pinned bottom "Зберегти" primary pill button
+            HorizontalDivider(thickness = sizes.borderThin, color = colors.blockBorder)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = spacing.sm)
+                    .heightIn(min = sizes.primaryActionHeight)
+                    .clip(shapes.buttonLarge)
+                    .background(colors.accent)
+                    .clickable {
+                        if (isEditingTitle) {
+                            commitTitleEdit()
+                        }
+                        if (newIngName.isNotBlank()) {
+                            addQuickIngredient()
+                        } else {
+                            commitIngredients(liveIngredients)
+                        }
+                        scope.launch {
+                            runCatching { sheetState.hide() }
+                            onDismiss()
+                        }
+                    }
+                    .padding(horizontal = spacing.md, vertical = spacing.sm),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(R.string.action_save),
+                    style = typography.button,
+                    color = colors.onAccent,
+                    maxLines = 1,
+                )
+            }
+        }
+
+            // Subtle confirmation toast inside sheet when pushing a single dish to Shopping List
+            androidx.compose.animation.AnimatedVisibility(
+                visible = dishShoppingToast != null,
+                enter = fadeIn(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)),
+                exit = fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = spacing.screenHorizontal, vertical = spacing.bottomBarClearance),
+            ) {
+                ZbirkaNotificationBanner(
+                    message = dishShoppingToast.orEmpty(),
+                    fillWidth = true,
+                )
             }
         }
     }

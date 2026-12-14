@@ -4,7 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,8 +44,14 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -64,10 +70,13 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.zIndex
+import kotlinx.coroutines.delay
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -84,7 +93,9 @@ import ua.zbirka.app.domain.policy.MenuDishLinkPolicy
 import ua.zbirka.app.ui.components.MenuDishDetailSheet
 import ua.zbirka.app.ui.components.StrawberryMascot
 import ua.zbirka.app.ui.components.StrawberryMascotMood
+import ua.zbirka.app.ui.components.ZbirkaNotificationBanner
 import ua.zbirka.app.ui.components.ZbirkaScreenSurface
+import ua.zbirka.app.ui.theme.ZbirkaMotion
 import ua.zbirka.app.ui.theme.ZbirkaTheme
 
 /**
@@ -106,6 +117,8 @@ fun MenuDetailScreen(
     onBack: () -> Unit,
     onUpdateMenu: (Menu) -> Unit,
     onOpenShoppingList: () -> Unit,
+    onAddMenuToGlobalShoppingList: (Menu) -> Int = { 0 },
+    onAddDishIngredientsToGlobalShoppingList: (dishTitle: String, ingredients: List<Ingredient>) -> Unit = { _, _ -> },
     onOpenRecipe: (RecipeId) -> Unit,
     onStartCookingMenu: (Menu) -> Unit,
     onEditMenu: (Menu) -> Unit,
@@ -118,6 +131,7 @@ fun MenuDetailScreen(
     val sizes = ZbirkaTheme.sizes
     val shapes = ZbirkaTheme.shapes
     val radii = ZbirkaTheme.radii
+    val haptic = LocalHapticFeedback.current
 
     val realRecipes = remember(availableRecipes) { availableRecipes.filterNot { it.isEmptyStub } }
     var notesDraft by remember(menu.id, menu.notes) { mutableStateOf(menu.notes) }
@@ -126,6 +140,16 @@ fun MenuDetailScreen(
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var activeGlobalDraggingDishId by remember { mutableStateOf<String?>(null) }
     var activeDishSheetTarget by remember { mutableStateOf<Pair<String, RecipeId>?>(null) }
+    var shoppingToastMessage by remember { mutableStateOf<String?>(null) }
+    var shoppingToastCanOpen by remember { mutableStateOf(false) }
+
+    LaunchedEffect(shoppingToastMessage) {
+        if (shoppingToastMessage != null) {
+            delay(3_200L)
+            shoppingToastMessage = null
+            shoppingToastCanOpen = false
+        }
+    }
 
     fun toggleDishCooked(courseId: String, dishRecipeId: RecipeId) {
         val updatedCourses = menu.courses.map { c ->
@@ -231,60 +255,103 @@ fun MenuDetailScreen(
                         )
                     }
 
-                    Box {
-                        Box(
+                    val menuAddedToast = stringResource(R.string.menu_added_to_shopping_toast)
+                    val menuEmptyToast = stringResource(R.string.menu_dish_nothing_to_add_toast)
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
                             modifier = Modifier
-                                .size(sizes.iconControl)
-                                .clip(shapes.iconControl)
-                                .background(colors.surface)
-                                .border(sizes.borderThin, colors.blockBorder, shapes.iconControl)
-                                .clickable { showOverflowMenu = true },
-                            contentAlignment = Alignment.Center,
+                                .heightIn(min = sizes.iconControl)
+                                .clip(shapes.chip)
+                                .background(colors.mascotButtonBackground)
+                                .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
+                                .clickable {
+                                    val count = onAddMenuToGlobalShoppingList(menu)
+                                    if (count > 0) {
+                                        shoppingToastMessage = menuAddedToast
+                                        shoppingToastCanOpen = true
+                                    } else {
+                                        shoppingToastMessage = menuEmptyToast
+                                        shoppingToastCanOpen = false
+                                    }
+                                }
+                                .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.MoreHoriz,
+                                imageVector = Icons.Rounded.ShoppingCart,
                                 contentDescription = null,
-                                tint = colors.ink,
-                                modifier = Modifier.size(sizes.iconMd),
+                                tint = colors.accent,
+                                modifier = Modifier.size(sizes.iconSm),
+                            )
+                            Text(
+                                text = stringResource(R.string.menu_add_to_shopping_list),
+                                style = typography.chip,
+                                color = colors.accent,
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
-                        DropdownMenu(
-                            expanded = showOverflowMenu,
-                            onDismissRequest = { showOverflowMenu = false },
-                            shape = shapes.buttonLarge,
-                            containerColor = colors.surface,
-                            border = BorderStroke(sizes.borderThin, colors.cardBorder),
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.action_edit_recipe), style = typography.bodyMedium, color = colors.ink) },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    onEditMenu(menu)
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.action_duplicate_menu), style = typography.bodyMedium, color = colors.ink) },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    onDuplicateMenu(menu)
-                                },
-                            )
-                            if (anyCookedDish) {
+
+                        Box {
+                            Box(
+                                modifier = Modifier
+                                    .size(sizes.iconControl)
+                                    .clip(shapes.iconControl)
+                                    .background(colors.surface)
+                                    .border(sizes.borderThin, colors.blockBorder, shapes.iconControl)
+                                    .clickable { showOverflowMenu = true },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreHoriz,
+                                    contentDescription = null,
+                                    tint = colors.ink,
+                                    modifier = Modifier.size(sizes.iconMd),
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showOverflowMenu,
+                                onDismissRequest = { showOverflowMenu = false },
+                                shape = shapes.buttonLarge,
+                                containerColor = colors.surface,
+                                border = BorderStroke(sizes.borderThin, colors.cardBorder),
+                            ) {
                                 DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.menu_reset_cooked_marks), style = typography.bodyMedium, color = colors.ink) },
+                                    text = { Text(stringResource(R.string.action_edit_recipe), style = typography.bodyMedium, color = colors.ink) },
                                     onClick = {
                                         showOverflowMenu = false
-                                        resetAllCookedMarks()
+                                        onEditMenu(menu)
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.action_duplicate_menu), style = typography.bodyMedium, color = colors.ink) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onDuplicateMenu(menu)
+                                    },
+                                )
+                                if (anyCookedDish) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.menu_reset_cooked_marks), style = typography.bodyMedium, color = colors.ink) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            resetAllCookedMarks()
+                                        },
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.action_delete), style = typography.bodyMedium, color = colors.accent) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showDeleteConfirm = true
                                     },
                                 )
                             }
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.action_delete), style = typography.bodyMedium, color = colors.accent) },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    showDeleteConfirm = true
-                                },
-                            )
                         }
                     }
                 }
@@ -410,60 +477,7 @@ fun MenuDetailScreen(
                         }
                     }
 
-                    // 3. Shopping List card with bought progress
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(shapes.card)
-                            .background(colors.bannerBackground)
-                            .border(sizes.borderThin, colors.cardBorder, shapes.card)
-                            .clickable(onClick = onOpenShoppingList)
-                            .padding(horizontal = spacing.md, vertical = spacing.md),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(sizes.iconControl)
-                                .clip(CircleShape)
-                                .background(colors.accent),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ShoppingCart,
-                                contentDescription = null,
-                                tint = colors.onAccent,
-                                modifier = Modifier.size(sizes.iconMd),
-                            )
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(spacing.xxs),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.shopping_title),
-                                style = typography.cardTitle,
-                                color = colors.bannerText,
-                            )
-                            Text(
-                                text = stringResource(
-                                    R.string.menu_shopping_progress,
-                                    checkedShoppingCount,
-                                    shoppingItems.size,
-                                ),
-                                style = typography.caption,
-                                color = colors.bannerSubtext,
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = colors.accent,
-                            modifier = Modifier.size(sizes.iconMd),
-                        )
-                    }
-
-                    // 4. Context-aware mascot tip tailored to the menu's dishes
+                    // 3. Context-aware mascot tip tailored to the menu's dishes
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -717,6 +731,11 @@ fun MenuDetailScreen(
                                             " · " + stringResource(R.string.meta_minutes, mins)
                                         }.orEmpty()
                                         val isDragging = draggingDishId == dish.recipeId.value
+                                        val animatedScale by animateFloatAsState(
+                                            targetValue = if (isDragging) 1.02f else 1f,
+                                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                            label = "menu_dish_drag_scale",
+                                        )
 
                                         Row(
                                             modifier = Modifier
@@ -724,6 +743,8 @@ fun MenuDetailScreen(
                                                 .zIndex(if (isDragging) 10f else 0f)
                                                 .onSizeChanged { dishHeightsPx[dish.recipeId.value] = it.height }
                                                 .graphicsLayer {
+                                                    scaleX = animatedScale
+                                                    scaleY = animatedScale
                                                     translationY = if (isDragging) dishDragOffsetY else 0f
                                                     shape = shapes.card
                                                     clip = true
@@ -735,6 +756,75 @@ fun MenuDetailScreen(
                                                     color = if (isDragging) colors.accent else colors.cardBorder,
                                                     shape = shapes.card,
                                                 )
+                                                .pointerInput(course.id, dish.recipeId.value) {
+                                                    detectDragGesturesAfterLongPress(
+                                                        onDragStart = {
+                                                            if (liveDishes.size <= 1) return@detectDragGesturesAfterLongPress
+                                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                            draggingDishId = dish.recipeId.value
+                                                            activeGlobalDraggingDishId = dish.recipeId.value
+                                                            dishDragOffsetY = 0f
+                                                        },
+                                                        onDragEnd = {
+                                                            val finalOrder = liveDishes.mapIndexed { i, d -> d.copy(order = i + 1) }
+                                                            draggingDishId = null
+                                                            activeGlobalDraggingDishId = null
+                                                            dishDragOffsetY = 0f
+                                                            val updatedCourses = menu.courses.map { c ->
+                                                                if (c.id == course.id) c.copy(dishes = finalOrder) else c
+                                                            }
+                                                            onUpdateMenu(
+                                                                menu.copy(
+                                                                    courses = updatedCourses,
+                                                                    updatedAtEpochMs = System.currentTimeMillis(),
+                                                                ),
+                                                            )
+                                                        },
+                                                        onDragCancel = {
+                                                            draggingDishId = null
+                                                            activeGlobalDraggingDishId = null
+                                                            dishDragOffsetY = 0f
+                                                            liveDishes = course.dishes.sortedBy { it.order }
+                                                        },
+                                                        onDrag = { change, dragAmount ->
+                                                            if (liveDishes.size <= 1) return@detectDragGesturesAfterLongPress
+                                                            change.consume()
+                                                            dishDragOffsetY += dragAmount.y
+                                                            while (dishDragOffsetY > 0f) {
+                                                                val idxNow = liveDishes.indexOfFirst { it.recipeId.value == dish.recipeId.value }
+                                                                if (idxNow == -1 || idxNow >= liveDishes.lastIndex) break
+                                                                val nextDish = liveDishes[idxNow + 1]
+                                                                val stepH = (dishHeightsPx[nextDish.recipeId.value] ?: 140).toFloat() + dishSpacingPx
+                                                                if (dishDragOffsetY > stepH * 0.45f) {
+                                                                    val mutable = liveDishes.toMutableList()
+                                                                    val moved = mutable.removeAt(idxNow)
+                                                                    mutable.add(idxNow + 1, moved)
+                                                                    liveDishes = mutable
+                                                                    dishDragOffsetY -= stepH
+                                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                } else {
+                                                                    break
+                                                                }
+                                                            }
+                                                            while (dishDragOffsetY < 0f) {
+                                                                val idxNow = liveDishes.indexOfFirst { it.recipeId.value == dish.recipeId.value }
+                                                                if (idxNow <= 0) break
+                                                                val prevDish = liveDishes[idxNow - 1]
+                                                                val stepH = (dishHeightsPx[prevDish.recipeId.value] ?: 140).toFloat() + dishSpacingPx
+                                                                if (dishDragOffsetY < -stepH * 0.45f) {
+                                                                    val mutable = liveDishes.toMutableList()
+                                                                    val moved = mutable.removeAt(idxNow)
+                                                                    mutable.add(idxNow - 1, moved)
+                                                                    liveDishes = mutable
+                                                                    dishDragOffsetY += stepH
+                                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                } else {
+                                                                    break
+                                                                }
+                                                            }
+                                                        },
+                                                    )
+                                                }
                                                 .clickable {
                                                     activeDishSheetTarget = course.id to dish.recipeId
                                                 }
@@ -777,7 +867,7 @@ fun MenuDetailScreen(
                                                         typography.cardTitle
                                                     },
                                                     color = if (dish.isCooked) colors.inkMuted else colors.ink,
-                                                    maxLines = 1,
+                                                    maxLines = 2,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
                                                 Text(
@@ -789,96 +879,20 @@ fun MenuDetailScreen(
                                                 )
                                             }
 
-                                            if (linkedRecipe == null) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(sizes.stepBadge)
-                                                        .clip(CircleShape)
-                                                        .clickable { removeDishFromCourse(course.id, dish.recipeId) },
-                                                    contentAlignment = Alignment.Center,
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.Close,
-                                                        contentDescription = stringResource(R.string.cd_remove_item),
-                                                        tint = colors.inkMuted,
-                                                        modifier = Modifier.size(sizes.iconSm),
-                                                    )
-                                                }
-                                            }
-
-                                            Icon(
-                                                imageVector = Icons.Rounded.DragIndicator,
-                                                contentDescription = null,
-                                                tint = if (isDragging) colors.accent else colors.inkMuted,
+                                            Box(
                                                 modifier = Modifier
-                                                    .size(sizes.iconMd)
-                                                    .pointerInput(course.id, dish.recipeId.value) {
-                                                        detectVerticalDragGestures(
-                                                            onDragStart = {
-                                                                if (liveDishes.size <= 1) return@detectVerticalDragGestures
-                                                                draggingDishId = dish.recipeId.value
-                                                                activeGlobalDraggingDishId = dish.recipeId.value
-                                                                dishDragOffsetY = 0f
-                                                            },
-                                                            onDragEnd = {
-                                                                val finalOrder = liveDishes.mapIndexed { i, d -> d.copy(order = i + 1) }
-                                                                draggingDishId = null
-                                                                activeGlobalDraggingDishId = null
-                                                                dishDragOffsetY = 0f
-                                                                val updatedCourses = menu.courses.map { c ->
-                                                                    if (c.id == course.id) c.copy(dishes = finalOrder) else c
-                                                                }
-                                                                onUpdateMenu(
-                                                                    menu.copy(
-                                                                        courses = updatedCourses,
-                                                                        updatedAtEpochMs = System.currentTimeMillis(),
-                                                                    ),
-                                                                )
-                                                            },
-                                                            onDragCancel = {
-                                                                draggingDishId = null
-                                                                activeGlobalDraggingDishId = null
-                                                                dishDragOffsetY = 0f
-                                                                liveDishes = course.dishes.sortedBy { it.order }
-                                                            },
-                                                            onVerticalDrag = { change, dragAmount ->
-                                                                if (liveDishes.size <= 1) return@detectVerticalDragGestures
-                                                                change.consume()
-                                                                dishDragOffsetY += dragAmount
-                                                                while (dishDragOffsetY > 0f) {
-                                                                    val idxNow = liveDishes.indexOfFirst { it.recipeId.value == dish.recipeId.value }
-                                                                    if (idxNow == -1 || idxNow >= liveDishes.lastIndex) break
-                                                                    val nextDish = liveDishes[idxNow + 1]
-                                                                    val stepH = (dishHeightsPx[nextDish.recipeId.value] ?: 140).toFloat() + dishSpacingPx
-                                                                    if (dishDragOffsetY > stepH * 0.45f) {
-                                                                        val mutable = liveDishes.toMutableList()
-                                                                        val moved = mutable.removeAt(idxNow)
-                                                                        mutable.add(idxNow + 1, moved)
-                                                                        liveDishes = mutable
-                                                                        dishDragOffsetY -= stepH
-                                                                    } else {
-                                                                        break
-                                                                    }
-                                                                }
-                                                                while (dishDragOffsetY < 0f) {
-                                                                    val idxNow = liveDishes.indexOfFirst { it.recipeId.value == dish.recipeId.value }
-                                                                    if (idxNow <= 0) break
-                                                                    val prevDish = liveDishes[idxNow - 1]
-                                                                    val stepH = (dishHeightsPx[prevDish.recipeId.value] ?: 140).toFloat() + dishSpacingPx
-                                                                    if (dishDragOffsetY < -stepH * 0.45f) {
-                                                                        val mutable = liveDishes.toMutableList()
-                                                                        val moved = mutable.removeAt(idxNow)
-                                                                        mutable.add(idxNow - 1, moved)
-                                                                        liveDishes = mutable
-                                                                        dishDragOffsetY += stepH
-                                                                    } else {
-                                                                        break
-                                                                    }
-                                                                }
-                                                            },
-                                                        )
-                                                    },
-                                            )
+                                                    .size(sizes.stepBadge)
+                                                    .clip(CircleShape)
+                                                    .clickable { removeDishFromCourse(course.id, dish.recipeId) },
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Close,
+                                                    contentDescription = stringResource(R.string.cd_remove_item),
+                                                    tint = colors.inkMuted,
+                                                    modifier = Modifier.size(sizes.iconSm),
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1047,9 +1061,38 @@ fun MenuDetailScreen(
                         onOpenLinkedRecipe = linkedRecipe?.let { recipe ->
                             { onOpenRecipe(recipe.id) }
                         },
+                        onAddDishToGlobalShoppingList = { finalTitle, finalIngredients ->
+                            onAddDishIngredientsToGlobalShoppingList(finalTitle, finalIngredients)
+                            shoppingToastMessage = null
+                        },
                         onGenerateDishIngredients = onGenerateDishIngredients,
                     )
                 }
+            }
+
+            // Confirmation toast when menu ingredients are added to the global Shopping List
+            AnimatedVisibility(
+                visible = shoppingToastMessage != null,
+                enter = fadeIn(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)),
+                exit = fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = spacing.screenHorizontal, vertical = spacing.md),
+            ) {
+                ZbirkaNotificationBanner(
+                    message = shoppingToastMessage.orEmpty(),
+                    actionLabel = if (shoppingToastCanOpen) stringResource(R.string.action_open) else null,
+                    onActionClick = if (shoppingToastCanOpen) {
+                        {
+                            shoppingToastMessage = null
+                            onOpenShoppingList()
+                        }
+                    } else {
+                        null
+                    },
+                    fillWidth = true,
+                )
             }
 
             if (showDeleteConfirm) {
