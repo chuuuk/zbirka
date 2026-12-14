@@ -45,6 +45,7 @@ data class Ingredient(
     val customUnit: String? = null,
     val note: String? = null,
     val originalRaw: String? = null,
+    val suggestedUnits: List<String> = emptyList(),
 )
 
 data class IngredientGroup(

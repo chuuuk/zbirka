@@ -47,7 +47,7 @@ object ZbirkaMappers {
         val recipeId = recipe.id.value
         val recipeEntity = RecipeEntity(
             id = recipeId,
-            title = recipe.title,
+            title = ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy.capitalizeFirst(recipe.title),
             description = recipe.description,
             type = recipe.type.name,
             difficulty = recipe.difficulty.name,
@@ -112,7 +112,7 @@ object ZbirkaMappers {
             }
             TagEntity(
                 id = tag.id.ifBlank { "tag_$normalized" },
-                name = tag.name.trim(),
+                name = ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy.capitalizeFirst(tag.name),
                 normalizedName = normalized,
             )
         }
@@ -200,7 +200,9 @@ object ZbirkaMappers {
                 )
             }
 
-        val tags = details.tags.map { toDomain(it) }
+        val tags = details.tags
+            .map { toDomain(it) }
+            .distinctBy { UkrainianSearchNormalizer.normalize(it.name) }
         val links = details.links.map { link ->
             RecipeLink(
                 parentRecipeId = RecipeId(link.parentRecipeId),
@@ -211,7 +213,7 @@ object ZbirkaMappers {
 
         return Recipe(
             id = RecipeId(r.id),
-            title = r.title,
+            title = ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy.capitalizeFirst(r.title),
             description = r.description,
             type = runCatching { RecipeType.valueOf(r.type) }.getOrDefault(RecipeType.DISH),
             difficulty = runCatching { Difficulty.valueOf(r.difficulty) }.getOrDefault(Difficulty.MEDIUM),
@@ -232,11 +234,14 @@ object ZbirkaMappers {
         )
     }
 
-    fun toDomain(tag: TagEntity): Tag = Tag(
-        id = tag.id,
-        name = tag.name,
-        normalizedName = tag.normalizedName,
-    )
+    fun toDomain(tag: TagEntity): Tag {
+        val capitalized = ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy.capitalizeFirst(tag.name)
+        return Tag(
+            id = tag.id,
+            name = capitalized,
+            normalizedName = tag.normalizedName.ifBlank { UkrainianSearchNormalizer.normalize(capitalized) },
+        )
+    }
 
     private const val MENU_DRAFT_MARKER = "\u200B[ZBIRKA_DRAFT]\n"
 
@@ -276,6 +281,7 @@ object ZbirkaMappers {
                     sortOrder = if (dish.order > 0) dish.order else dishIdx + 1,
                     servingsOverride = dish.servingsOverride,
                     note = dish.note,
+                    isCooked = dish.isCooked,
                 )
             }
         }
@@ -309,6 +315,7 @@ object ZbirkaMappers {
                                     order = d.sortOrder,
                                     servingsOverride = d.servingsOverride,
                                     note = d.note,
+                                    isCooked = d.isCooked,
                                 )
                             },
                     )

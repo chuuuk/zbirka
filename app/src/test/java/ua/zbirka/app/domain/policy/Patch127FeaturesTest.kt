@@ -1,0 +1,158 @@
+package ua.zbirka.app.domain.policy
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import ua.zbirka.app.domain.model.Ingredient
+import ua.zbirka.app.domain.model.MeasurementUnit
+import ua.zbirka.app.domain.model.ShoppingItem
+import ua.zbirka.app.domain.model.ShoppingScope
+import ua.zbirka.app.domain.model.Tag
+import java.time.LocalDate
+
+class Patch127FeaturesTest {
+
+    @Test
+    fun capitalizeFirstNormalizesLeadingCharacter() {
+        assertEquals("Борщ", SmartUnitSuggestionPolicy.capitalizeFirst("борщ"))
+        assertEquals("Кіко кола", SmartUnitSuggestionPolicy.capitalizeFirst("  кіко кола "))
+        assertEquals("Десерт", SmartUnitSuggestionPolicy.capitalizeFirst("десерт"))
+        assertEquals("", SmartUnitSuggestionPolicy.capitalizeFirst("   "))
+    }
+
+    @Test
+    fun hybridUnitSuggestionsPreferAiUnitsAndClassifyLocally() {
+        val aiUnits = SmartUnitSuggestionPolicy.suggestUnitsForIngredient(
+            ingredientName = "Молоко",
+            aiSuggestedUnits = listOf("мл", "склянка"),
+        )
+        assertEquals(listOf("мл", "склянка"), aiUnits)
+
+        val liquidUnits = SmartUnitSuggestionPolicy.suggestUnitsForIngredient("Оливкова олія")
+        assertEquals(listOf("мл", "л", "ст. л.", "ч. л."), liquidUnits)
+
+        val spiceUnits = SmartUnitSuggestionPolicy.suggestUnitsForIngredient("Чорний перець")
+        assertEquals(listOf("дрібка", "ч. л.", "пучок", "за смаком"), spiceUnits)
+
+        val countableUnits = SmartUnitSuggestionPolicy.suggestUnitsForIngredient("Яйце куряче")
+        assertEquals(listOf("шт", "зубчик", "г"), countableUnits)
+
+        val dryUnits = SmartUnitSuggestionPolicy.suggestUnitsForIngredient("Куряче філе")
+        assertEquals(listOf("г", "кг", "ст. л."), dryUnits)
+    }
+
+    @Test
+    fun deduplicateIngredientsMergesIdenticalItems() {
+        val merged = SmartUnitSuggestionPolicy.deduplicateIngredients(
+            listOf(
+                Ingredient(id = "1", name = "Куряче філе", amount = 200.0, unit = MeasurementUnit.G),
+                Ingredient(id = "2", name = "куряче філе", amount = 300.0, unit = MeasurementUnit.G),
+                Ingredient(id = "3", name = "Сіль", unit = MeasurementUnit.TO_TASTE),
+                Ingredient(id = "4", name = "сіль", unit = MeasurementUnit.TO_TASTE),
+            ),
+        )
+        assertEquals(2, merged.size)
+        assertEquals(500.0, merged[0].amount ?: 0.0, 0.001)
+        assertEquals("Сіль", merged[1].name)
+    }
+
+    @Test
+    fun logicalAutoTagsProduceCapitalizedPracticalTagsAndAlwaysTagDesserts() {
+        val tags = DishMetadataPolicy.buildLogicalAutoTags(
+            title = "Шоколадний торт без випікання",
+            stepsText = "Змішай печиво з кремом та охолоди в холодильнику.",
+            existingTags = listOf("торт", "шоколадний", "випічка", "до святкового столу").map {
+                Tag(id = "t_$it", name = it, normalizedName = it)
+            },
+            isUkrainian = true,
+        )
+        val tagNames = tags.map { it.name }
+        assertTrue("Expected Dessert tag in $tagNames", "Десерт" in tagNames)
+        assertTrue("Expected 2..4 tags, got $tagNames", tagNames.size in 2..4)
+        assertFalse("Should not repeat title word 'Торт'", tagNames.any { it.equals("Торт", ignoreCase = true) })
+        assertTrue("All tags must start with uppercase", tagNames.all { it.first().isUpperCase() })
+    }
+
+    @Test
+    fun unlinkedMenuDishSupportsCapitalizationCookedFlagAndRename() {
+        val dish = MenuDishLinkPolicy.createUnlinkedDish(
+            title = "узвар",
+            order = 1,
+            servingsOverride = 4,
+            isCooked = false,
+        )
+        assertEquals("Узвар", MenuDishLinkPolicy.resolveDishTitle(dish, emptyMap()))
+        assertFalse(dish.isCooked)
+
+        val renamed = MenuDishLinkPolicy.renameUnlinkedDish(dish, "компот з вишні").copy(isCooked = true)
+        assertEquals("Компот з вишні", MenuDishLinkPolicy.resolveDishTitle(renamed, emptyMap()))
+        assertTrue(renamed.isCooked)
+    }
+
+    @Test
+    fun cleanShoppingListExportFormatsDateSkipsBoughtAndOmitsPantryUnits() {
+        val ukUnits = mapOf(
+            MeasurementUnit.G to "г",
+            MeasurementUnit.KG to "кг",
+            MeasurementUnit.ML to "мл",
+            MeasurementUnit.L to "л",
+            MeasurementUnit.TSP to "ч. л.",
+            MeasurementUnit.TBSP to "ст. л.",
+            MeasurementUnit.PCS to "шт",
+            MeasurementUnit.PINCH to "дрібка",
+            MeasurementUnit.TO_TASTE to "за смаком",
+        )
+        val items = listOf(
+            ShoppingItem(
+                id = "1",
+                scope = ShoppingScope.RECIPE,
+                scopeId = "global",
+                name = "куряче філе",
+                normalizedName = "куряче філе",
+                amount = 500.0,
+                unit = MeasurementUnit.G,
+                isChecked = false,
+            ),
+            ShoppingItem(
+                id = "2",
+                scope = ShoppingScope.RECIPE,
+                scopeId = "global",
+                name = "сіль",
+                normalizedName = "сіль",
+                amount = 1.0,
+                unit = MeasurementUnit.TSP,
+                isChecked = false,
+            ),
+            ShoppingItem(
+                id = "3",
+                scope = ShoppingScope.RECIPE,
+                scopeId = "global",
+                name = "молоко",
+                normalizedName = "молоко",
+                amount = 1.0,
+                unit = MeasurementUnit.L,
+                isChecked = true,
+            ),
+        )
+
+        val text = MenuSchedulePolicy.formatShoppingListPlainText(
+            title = "Список покупок",
+            items = items,
+            unitLabels = ukUnits,
+            date = LocalDate.of(2026, 12, 14),
+            isUkrainian = true,
+        )
+        val expected = """
+            Список покупок
+            14 грудня 2026
+
+            Куряче філе — 500 г
+            Сіль
+        """.trimIndent()
+        assertEquals(expected, text)
+        assertFalse(text.contains("[ ]"))
+        assertFalse(text.contains("[x]"))
+        assertFalse(text.contains("Молоко"))
+    }
+}

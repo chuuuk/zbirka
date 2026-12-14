@@ -120,14 +120,5 @@ fun SwipeToDeleteRow(
         ) {
             content()
         }
-
-        // Stationary outer card border overlay so the left edge never looks clipped when swiping left
-        if (animatedOffsetPx < -1f) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .border(sizes.borderThin, colors.cardBorder, shapes.card),
-            )
-        }
     }
 }

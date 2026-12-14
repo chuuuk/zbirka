@@ -147,8 +147,10 @@ class MenuPhase5Test {
         }
 
         val exported = MenuSchedulePolicy.formatShoppingListPlainText(menu.title, merged)
-        assertTrue(exported.startsWith("Сімейний обід"))
-        assertTrue(exported.contains("[x] Буряк — 400 g"))
-        assertTrue(exported.contains("[ ] Яйця — 4 pcs"))
+        assertTrue(exported.startsWith("Сімейний обід\n"))
+        assertTrue(!exported.contains("[x]"))
+        assertTrue(!exported.contains("[ ]"))
+        assertTrue(!exported.contains("Буряк"))
+        assertTrue(exported.contains("Яйця — 4 pcs"))
     }
 }

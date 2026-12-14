@@ -173,6 +173,17 @@ fun EngineeringMenuScreen(
                     }
 
                     Text(
+                        text = stringResource(R.string.changelog_1_2_7_title),
+                        style = typography.cardTitle,
+                        color = colors.accent,
+                    )
+                    Text(
+                        text = stringResource(R.string.changelog_1_2_7_body),
+                        style = typography.caption,
+                        color = colors.ink,
+                    )
+                    Spacer(modifier = Modifier.height(spacing.xs))
+                    Text(
                         text = stringResource(R.string.changelog_1_2_6_title),
                         style = typography.cardTitle,
                         color = colors.accent,
@@ -408,7 +419,7 @@ fun EngineeringMenuScreen(
                         onClick = {
                             if (!isRunningDiag) {
                                 isRunningDiag = true
-                                diagFeedback = "Pinging Gemini API..."
+                                diagFeedback = "Pinging active AI providers..."
                                 scope.launch {
                                     diagFeedback = onRunApiPingDiagnostic?.invoke() ?: diagDoneLabel
                                     isRunningDiag = false
@@ -670,8 +681,9 @@ private fun DiagnosticActionButton(
             text = label,
             style = typography.chip,
             color = colors.ink,
-            maxLines = 1,
-            softWrap = false,
+            maxLines = 2,
+            softWrap = true,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
     }
 }

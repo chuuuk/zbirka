@@ -39,7 +39,7 @@ abstract class ZbirkaDatabase : RoomDatabase() {
 
     companion object {
         const val DATABASE_NAME = "zbirka.db"
-        const val SCHEMA_VERSION = 2
+        const val SCHEMA_VERSION = 3
 
         fun create(context: Context): ZbirkaDatabase {
             return Room.databaseBuilder(
@@ -95,5 +95,11 @@ object ZbirkaDatabaseMigrations {
         }
     }
 
-    val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2)
+    val MIGRATION_2_3 = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `menu_dishes` ADD COLUMN `isCooked` INTEGER NOT NULL DEFAULT 0")
+        }
+    }
+
+    val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
 }

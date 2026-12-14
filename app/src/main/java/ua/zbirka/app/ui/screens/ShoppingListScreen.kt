@@ -99,8 +99,17 @@ fun ShoppingListScreen(
     )
 
     val displayTitle = title.ifBlank { stringResource(R.string.shopping_title) }
-    val plainText = remember(displayTitle, items, unitLabels) {
-        MenuSchedulePolicy.formatShoppingListPlainText(displayTitle, items, unitLabels)
+    val isUkrainianLocale = remember(context) {
+        val lang = context.resources.configuration.locales.get(0)?.language.orEmpty()
+        lang.isBlank() || lang.equals("uk", ignoreCase = true)
+    }
+    val plainText = remember(displayTitle, items, unitLabels, isUkrainianLocale) {
+        MenuSchedulePolicy.formatShoppingListPlainText(
+            title = displayTitle,
+            items = items,
+            unitLabels = unitLabels,
+            isUkrainian = isUkrainianLocale,
+        )
     }
 
     val checkedCount = items.count { it.isChecked }
@@ -143,8 +152,10 @@ fun ShoppingListScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = displayTitle,
-                                style = typography.screenTitle,
+                                style = typography.sectionHeading,
                                 color = colors.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 text = stringResource(
@@ -398,21 +409,24 @@ fun ShoppingListScreen(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = if (copiedFeedback) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-                        contentDescription = null,
-                        tint = colors.accent,
-                        modifier = Modifier.size(sizes.iconSm),
-                    )
-                    Spacer(modifier = Modifier.width(spacing.xs))
+                    if (!copiedFeedback) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentCopy,
+                            contentDescription = null,
+                            tint = colors.accent,
+                            modifier = Modifier.size(sizes.iconSm),
+                        )
+                        Spacer(modifier = Modifier.width(spacing.xs))
+                    }
                     Text(
                         text = stringResource(
-                            if (copiedFeedback) R.string.shopping_copied else R.string.action_copy,
+                            if (copiedFeedback) R.string.shopping_copied_short else R.string.action_copy,
                         ),
                         style = typography.button,
                         color = colors.bannerText,
                         maxLines = 1,
                         softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 

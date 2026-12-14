@@ -66,6 +66,7 @@ import ua.zbirka.app.domain.model.ReviewDraft
 import ua.zbirka.app.domain.model.Step
 import ua.zbirka.app.domain.policy.DraftValidationPolicy
 import ua.zbirka.app.domain.policy.IngredientParser
+import ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy
 import ua.zbirka.app.domain.policy.UnitTokenNormalizer
 import ua.zbirka.app.ui.components.CoverImageCropDialog
 import ua.zbirka.app.ui.components.ZbirkaScreenSurface
@@ -124,9 +125,11 @@ fun ReviewGateScreen(
     val effectiveCoverPath = if (coverRemoved) null else selectedCoverPath
     var ingredients by remember(reviewDraft.draft.id) {
         mutableStateOf(
-            reviewDraft.draft.ingredientGroups
-                .flatMap { it.ingredients }
-                .map { UnitTokenNormalizer.sanitizeIngredient(it) },
+            SmartUnitSuggestionPolicy.deduplicateIngredients(
+                reviewDraft.draft.ingredientGroups
+                    .flatMap { it.ingredients }
+                    .map { UnitTokenNormalizer.sanitizeIngredient(it) },
+            ),
         )
     }
     var steps by remember(reviewDraft.draft.id) { mutableStateOf(reviewDraft.draft.steps) }
@@ -134,11 +137,26 @@ fun ReviewGateScreen(
     var showCropDialog by remember { mutableStateOf(false) }
     val uncroppedSourceByPath = remember(reviewDraft.draft.id) { mutableStateMapOf<String, String>() }
     var focusedIngredientId by remember { mutableStateOf<String?>(null) }
+    var focusedNewIngredient by remember { mutableStateOf(false) }
     var focusedStepIdx by remember { mutableStateOf<Int?>(null) }
     val ingredientQtyDrafts = remember(reviewDraft.draft.id) { mutableStateMapOf<String, String>() }
     var newIngredientName by remember { mutableStateOf("") }
     var newIngredientQty by remember { mutableStateOf("") }
     var newStepInstruction by remember { mutableStateOf("") }
+    val isUkLocale = remember(context) {
+        context.resources.configuration.locales[0]?.language?.startsWith("uk", ignoreCase = true) ?: true
+    }
+    val forbiddenQtyPlaceholders = remember {
+        setOf("кількість", "amount", "напр. 200 г", "e.g. 200 g")
+    }
+
+    fun applyUnitChip(currentQty: String, unitChip: String): String {
+        val clean = currentQty.trim()
+        val unitNorm = unitChip.trim().lowercase()
+        if (unitNorm == "за смаком" || unitNorm == "to taste") return unitChip
+        val leadingNumber = Regex("^\\d+(?:[.,]\\d+)?(?:\\s*[-–]\\s*\\d+(?:[.,]\\d+)?)?").find(clean)?.value
+        return if (leadingNumber != null) "$leadingNumber $unitChip" else unitChip
+    }
 
     val allFrameOptions = remember(candidateCoverPaths, reviewDraft.draft.coverImagePath, galleryOverrideCoverPath, coverRemoved) {
         buildList {
@@ -598,7 +616,8 @@ fun ReviewGateScreen(
                                             if (i == idx) item.copy(name = updatedName) else item
                                         }
                                     },
-                                    singleLine = true,
+                                    singleLine = false,
+                                    maxLines = 2,
                                     textStyle = typography.body.copy(color = colors.ink),
                                     cursorBrush = SolidColor(colors.accent),
                                     modifier = Modifier
@@ -650,9 +669,16 @@ fun ReviewGateScreen(
                                         value = qtyText,
                                         onValueChange = { updatedQty ->
                                             ingredientQtyDrafts[ing.id] = updatedQty
-                                            val parsed = UnitTokenNormalizer.sanitizeIngredient(
-                                                IngredientParser.parse("${ing.name} $updatedQty", id = ing.id),
-                                            )
+                                            val cleanQty = updatedQty.trim().takeUnless {
+                                                it.lowercase() in forbiddenQtyPlaceholders
+                                            }.orEmpty()
+                                            val parsed = if (cleanQty.isEmpty()) {
+                                                ing.copy(amount = null, amountMax = null, unit = null, customUnit = null)
+                                            } else {
+                                                UnitTokenNormalizer.sanitizeIngredient(
+                                                    IngredientParser.parse("${ing.name} $cleanQty", id = ing.id),
+                                                )
+                                            }
                                             ingredients = ingredients.mapIndexed { i, item ->
                                                 if (i == idx) {
                                                     item.copy(
@@ -703,6 +729,60 @@ fun ReviewGateScreen(
                                             tint = colors.inkMuted,
                                             modifier = Modifier.size(sizes.iconSm),
                                         )
+                                    }
+                                }
+                            }
+
+                            // Hybrid smart unit chips beneath the actively focused ingredient row
+                            if (isRowFocused) {
+                                val unitChips = remember(ing.name, ing.suggestedUnits, isUkLocale) {
+                                    SmartUnitSuggestionPolicy.suggestUnitsForIngredient(
+                                        ingredientName = ing.name,
+                                        aiSuggestedUnits = ing.suggestedUnits,
+                                        isUkrainian = isUkLocale,
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(spacing.xs))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                                ) {
+                                    unitChips.forEach { chipUnit ->
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(shapes.chip)
+                                                .background(colors.mascotButtonBackground)
+                                                .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
+                                                .clickable {
+                                                    val nextQty = applyUnitChip(qtyText, chipUnit)
+                                                    ingredientQtyDrafts[ing.id] = nextQty
+                                                    val parsed = UnitTokenNormalizer.sanitizeIngredient(
+                                                        IngredientParser.parse("${ing.name} $nextQty", id = ing.id),
+                                                    )
+                                                    ingredients = ingredients.mapIndexed { i, item ->
+                                                        if (i == idx) {
+                                                            item.copy(
+                                                                amount = parsed.amount,
+                                                                amountMax = parsed.amountMax,
+                                                                unit = parsed.unit,
+                                                                customUnit = parsed.customUnit,
+                                                            )
+                                                        } else {
+                                                            item
+                                                        }
+                                                    }
+                                                }
+                                                .padding(horizontal = spacing.sm, vertical = spacing.xxs),
+                                        ) {
+                                            Text(
+                                                text = chipUnit,
+                                                style = typography.caption,
+                                                color = colors.accent,
+                                                maxLines = 1,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -793,7 +873,9 @@ fun ReviewGateScreen(
                                     textAlign = TextAlign.End,
                                 ),
                                 cursorBrush = SolidColor(colors.accent),
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onFocusChanged { focusedNewIngredient = it.isFocused },
                             )
                         }
                         Box(
@@ -802,7 +884,10 @@ fun ReviewGateScreen(
                                 .clip(CircleShape)
                                 .background(if (newIngredientName.isNotBlank()) colors.accent else colors.surfaceMuted)
                                 .clickable(enabled = newIngredientName.isNotBlank()) {
-                                    val combined = listOf(newIngredientName.trim(), newIngredientQty.trim())
+                                    val safeQty = newIngredientQty.trim().takeUnless {
+                                        it.lowercase() in forbiddenQtyPlaceholders
+                                    }.orEmpty()
+                                    val combined = listOf(newIngredientName.trim(), safeQty)
                                         .filter { it.isNotEmpty() }
                                         .joinToString(" ")
                                     val newId = "rev_ing_${UUID.randomUUID().toString().take(8)}"
@@ -814,7 +899,7 @@ fun ReviewGateScreen(
                                     } else {
                                         parsed
                                     }
-                                    ingredients = ingredients + finalIng
+                                    ingredients = SmartUnitSuggestionPolicy.deduplicateIngredients(ingredients + finalIng)
                                     newIngredientName = ""
                                     newIngredientQty = ""
                                 },
@@ -826,6 +911,42 @@ fun ReviewGateScreen(
                                 tint = if (newIngredientName.isNotBlank()) colors.onAccent else colors.inkMuted,
                                 modifier = Modifier.size(sizes.iconSm),
                             )
+                        }
+                    }
+
+                    if (focusedNewIngredient || newIngredientName.isNotBlank()) {
+                        val quickUnitChips = remember(newIngredientName, isUkLocale) {
+                            SmartUnitSuggestionPolicy.suggestUnitsForIngredient(
+                                ingredientName = newIngredientName,
+                                isUkrainian = isUkLocale,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = spacing.sm)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                        ) {
+                            quickUnitChips.forEach { chipUnit ->
+                                Box(
+                                    modifier = Modifier
+                                        .clip(shapes.chip)
+                                        .background(colors.mascotButtonBackground)
+                                        .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
+                                        .clickable {
+                                            newIngredientQty = applyUnitChip(newIngredientQty, chipUnit)
+                                        }
+                                        .padding(horizontal = spacing.sm, vertical = spacing.xxs),
+                                ) {
+                                    Text(
+                                        text = chipUnit,
+                                        style = typography.caption,
+                                        color = colors.accent,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
                         }
                     }
                 }

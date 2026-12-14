@@ -36,7 +36,7 @@ import ua.zbirka.app.R
 import ua.zbirka.app.ui.theme.ZbirkaMotion
 import ua.zbirka.app.ui.theme.ZbirkaTheme
 
-private const val LOADING_PHRASE_INTERVAL_MS = 2_200L
+private const val LOADING_PHRASE_INTERVAL_MS = 2_800L
 
 /**
  * Clean, frameless assistant processing overlay featuring the animated strawberry mascot
@@ -117,8 +117,8 @@ fun AiAssistantProcessingOverlay(
                 AnimatedContent(
                     targetState = rotatingPhrases[phraseIndex],
                     transitionSpec = {
-                        fadeIn(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)) togetherWith
-                            fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing))
+                        fadeIn(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing)) togetherWith
+                            fadeOut(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing))
                     },
                     label = "ai_loading_rotating_phrase",
                 ) { phrase ->

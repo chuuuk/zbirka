@@ -30,13 +30,22 @@ object MenuDishLinkPolicy : DomainPolicy {
         return !recipe.isEmptyStub
     }
 
+    fun capitalizeFirst(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return ""
+        return trimmed.replaceFirstChar { ch ->
+            if (ch.isLowerCase()) ch.titlecase() else ch.toString()
+        }
+    }
+
     fun createUnlinkedDish(
         title: String,
         order: Int,
         servingsOverride: Int? = null,
         quantityLabel: String? = null,
+        isCooked: Boolean = false,
     ): MenuDish {
-        val cleanTitle = title.trim()
+        val cleanTitle = capitalizeFirst(title)
         val cleanQty = quantityLabel?.trim()?.takeIf { it.isNotEmpty() }
         val encodedNote = if (cleanQty != null) "$cleanTitle$META_SEPARATOR$cleanQty" else cleanTitle
         return MenuDish(
@@ -44,7 +53,21 @@ object MenuDishLinkPolicy : DomainPolicy {
             order = order,
             servingsOverride = servingsOverride,
             note = encodedNote,
+            isCooked = isCooked,
         )
+    }
+
+    fun renameUnlinkedDish(dish: MenuDish, newTitle: String): MenuDish {
+        val cleanTitle = capitalizeFirst(newTitle)
+        if (cleanTitle.isEmpty()) return dish
+        val rawNote = dish.note?.trim().orEmpty()
+        val existingQty = if (rawNote.contains(META_SEPARATOR)) {
+            rawNote.substringAfter(META_SEPARATOR).trim().takeIf { it.isNotEmpty() }
+        } else {
+            null
+        }
+        val encoded = if (existingQty != null) "$cleanTitle$META_SEPARATOR$existingQty" else cleanTitle
+        return dish.copy(note = encoded)
     }
 
     fun resolveDishTitle(
@@ -52,10 +75,10 @@ object MenuDishLinkPolicy : DomainPolicy {
         recipesById: Map<RecipeId, Recipe>,
     ): String {
         val linked = recipesById[dish.recipeId]
-        if (linked != null && linked.title.isNotBlank()) return linked.title
+        if (linked != null && linked.title.isNotBlank()) return capitalizeFirst(linked.title)
         val rawNote = dish.note?.trim().orEmpty()
         if (rawNote.isNotEmpty()) {
-            return rawNote.substringBefore(META_SEPARATOR).trim()
+            return capitalizeFirst(rawNote.substringBefore(META_SEPARATOR))
         }
         return ""
     }

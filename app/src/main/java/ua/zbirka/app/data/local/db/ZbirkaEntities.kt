@@ -224,6 +224,7 @@ data class MenuDishEntity(
     val sortOrder: Int,
     val servingsOverride: Int?,
     val note: String?,
+    val isCooked: Boolean = false,
 )
 
 @Entity(

@@ -52,6 +52,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -241,6 +242,11 @@ fun MenuEditorScreen(
     var pickerCourseId by remember { mutableStateOf<String?>(null) }
     var showAddSectionDialog by remember { mutableStateOf(false) }
     var newSectionName by remember { mutableStateOf("") }
+    var draggingCourseId by remember { mutableStateOf<String?>(null) }
+    var courseDragOffsetY by remember { mutableFloatStateOf(0f) }
+    val courseHeightsPx = remember { mutableStateMapOf<String, Int>() }
+    var draggingDishKey by remember { mutableStateOf<String?>(null) }
+    val editorScrollState = rememberScrollState()
 
     fun applyAiPlan(plan: GeminiMenuPlanDto) {
         val planTitle = plan.title?.trim().orEmpty()
@@ -356,19 +362,22 @@ fun MenuEditorScreen(
                                 R.string.menu_editor_edit_title
                             },
                         ),
-                        style = typography.screenTitle,
+                        style = typography.sectionHeading,
                         color = colors.ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
 
-                // Scrollable body
+                // Scrollable body (preserves scroll position during & after drag-and-drop)
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(
+                            state = editorScrollState,
+                            enabled = draggingCourseId == null && draggingDishKey == null,
+                        )
                         .padding(horizontal = spacing.screenHorizontal)
                         .padding(top = spacing.xs, bottom = spacing.xl),
                     verticalArrangement = Arrangement.spacedBy(spacing.md),
@@ -618,13 +627,12 @@ fun MenuEditorScreen(
                         MenuDashedDividerLine(modifier = Modifier.weight(1f))
                     }
 
-                    // 6. Clean deduplicated Course Cards with drag-and-drop handle (⋮⋮)
-                    var draggingCourseId by remember { mutableStateOf<String?>(null) }
-                    var courseDragOffsetY by remember { mutableFloatStateOf(0f) }
-                    val courseHeightsPx = remember { mutableStateMapOf<String, Int>() }
+                    // 6. Clean deduplicated Course Cards with smooth drag-and-drop handle (⋮⋮)
                     val courseSpacingPx = with(LocalDensity.current) { spacing.md.toPx() }
+                    val dishRowSpacingPx = with(LocalDensity.current) { spacing.xs.toPx() }
 
                     courses.forEach { course ->
+                        key(course.id) {
                         val dishNameInput = draftDishNames[course.id].orEmpty()
                         val dishQtyInput = draftDishQtys[course.id].orEmpty()
                         val isDraggingThisCourse = draggingCourseId == course.id
@@ -636,7 +644,8 @@ fun MenuEditorScreen(
                                 .onSizeChanged { courseHeightsPx[course.id] = it.height }
                                 .graphicsLayer {
                                     translationY = if (isDraggingThisCourse) courseDragOffsetY else 0f
-                                    shadowElevation = if (isDraggingThisCourse) 14f else 0f
+                                    shape = shapes.card
+                                    clip = true
                                 }
                                 .clip(shapes.card)
                                 .background(colors.surface)
@@ -688,28 +697,34 @@ fun MenuEditorScreen(
                                                         onVerticalDrag = { change, dragAmount ->
                                                             change.consume()
                                                             courseDragOffsetY += dragAmount
-                                                            val currentIdx = courses.indexOfFirst { it.id == course.id }
-                                                            if (currentIdx != -1) {
-                                                                if (courseDragOffsetY > 0f && currentIdx < courses.lastIndex) {
-                                                                    val nextCourse = courses[currentIdx + 1]
-                                                                    val nextH = (courseHeightsPx[nextCourse.id] ?: 180).toFloat() + courseSpacingPx
-                                                                    if (courseDragOffsetY > nextH * 0.45f) {
-                                                                        val mutable = courses.toMutableList()
-                                                                        val moved = mutable.removeAt(currentIdx)
-                                                                        mutable.add(currentIdx + 1, moved)
-                                                                        courses = mutable.mapIndexed { i, c -> c.copy(order = i + 1) }
-                                                                        courseDragOffsetY -= nextH
-                                                                    }
-                                                                } else if (courseDragOffsetY < 0f && currentIdx > 0) {
-                                                                    val prevCourse = courses[currentIdx - 1]
-                                                                    val prevH = (courseHeightsPx[prevCourse.id] ?: 180).toFloat() + courseSpacingPx
-                                                                    if (courseDragOffsetY < -prevH * 0.45f) {
-                                                                        val mutable = courses.toMutableList()
-                                                                        val moved = mutable.removeAt(currentIdx)
-                                                                        mutable.add(currentIdx - 1, moved)
-                                                                        courses = mutable.mapIndexed { i, c -> c.copy(order = i + 1) }
-                                                                        courseDragOffsetY += prevH
-                                                                    }
+                                                            while (courseDragOffsetY > 0f) {
+                                                                val idxNow = courses.indexOfFirst { it.id == course.id }
+                                                                if (idxNow == -1 || idxNow >= courses.lastIndex) break
+                                                                val nextCourse = courses[idxNow + 1]
+                                                                val nextH = (courseHeightsPx[nextCourse.id] ?: 180).toFloat() + courseSpacingPx
+                                                                if (courseDragOffsetY > nextH * 0.45f) {
+                                                                    val mutable = courses.toMutableList()
+                                                                    val moved = mutable.removeAt(idxNow)
+                                                                    mutable.add(idxNow + 1, moved)
+                                                                    courses = mutable.mapIndexed { i, c -> c.copy(order = i + 1) }
+                                                                    courseDragOffsetY -= nextH
+                                                                } else {
+                                                                    break
+                                                                }
+                                                            }
+                                                            while (courseDragOffsetY < 0f) {
+                                                                val idxNow = courses.indexOfFirst { it.id == course.id }
+                                                                if (idxNow <= 0) break
+                                                                val prevCourse = courses[idxNow - 1]
+                                                                val prevH = (courseHeightsPx[prevCourse.id] ?: 180).toFloat() + courseSpacingPx
+                                                                if (courseDragOffsetY < -prevH * 0.45f) {
+                                                                    val mutable = courses.toMutableList()
+                                                                    val moved = mutable.removeAt(idxNow)
+                                                                    mutable.add(idxNow - 1, moved)
+                                                                    courses = mutable.mapIndexed { i, c -> c.copy(order = i + 1) }
+                                                                    courseDragOffsetY += prevH
+                                                                } else {
+                                                                    break
                                                                 }
                                                             }
                                                         },
@@ -745,60 +760,149 @@ fun MenuEditorScreen(
                                 }
                             }
 
-                            // Added dishes chips with quantity badge + remove X
+                            // Ordered dish list inside section with drag-and-drop reordering and quick delete (×)
                             if (course.dishes.isNotEmpty()) {
-                                FlowRow(
+                                val sortedCourseDishes = course.dishes.sortedBy { it.order }
+                                var courseDishOffsetY by remember(course.id) { mutableFloatStateOf(0f) }
+                                val dishRowHeightsPx = remember(course.id) { mutableStateMapOf<String, Int>() }
+
+                                Column(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                                     verticalArrangement = Arrangement.spacedBy(spacing.xs),
                                 ) {
-                                    course.dishes.forEach { dish ->
-                                        val dishLabel = MenuDishLinkPolicy.resolveDishTitle(dish, recipesById)
-                                        val qtyLabel = MenuDishLinkPolicy.resolveQuantityLabel(dish, guestCount)
-                                        if (dishLabel.isNotBlank()) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .clip(shapes.chip)
-                                                    .background(colors.mascotButtonBackground)
-                                                    .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
-                                                    .padding(horizontal = spacing.sm, vertical = spacing.xs),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                                            ) {
-                                                Text(
-                                                    text = dishLabel,
-                                                    style = typography.chip,
-                                                    color = colors.ink,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                                Text(
-                                                    text = qtyLabel,
-                                                    style = typography.chip,
-                                                    color = colors.accent,
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                )
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Close,
-                                                    contentDescription = stringResource(R.string.cd_remove_item),
-                                                    tint = colors.inkMuted,
+                                    sortedCourseDishes.forEach { dish ->
+                                        key(dish.recipeId.value) {
+                                            val dishLabel = MenuDishLinkPolicy.resolveDishTitle(dish, recipesById)
+                                            val qtyLabel = MenuDishLinkPolicy.resolveQuantityLabel(dish, guestCount)
+                                            val rowKey = "${course.id}_${dish.recipeId.value}"
+                                            val isDraggingDish = draggingDishKey == rowKey
+                                            if (dishLabel.isNotBlank()) {
+                                                Row(
                                                     modifier = Modifier
-                                                        .size(sizes.iconSm)
-                                                        .clickable {
-                                                            courses = courses.map { c ->
-                                                                if (c.id == course.id) {
-                                                                    c.copy(
-                                                                        dishes = c.dishes
-                                                                            .filterNot { it.recipeId == dish.recipeId }
-                                                                            .mapIndexed { idx, d -> d.copy(order = idx + 1) },
+                                                        .fillMaxWidth()
+                                                        .zIndex(if (isDraggingDish) 10f else 0f)
+                                                        .onSizeChanged { dishRowHeightsPx[dish.recipeId.value] = it.height }
+                                                        .graphicsLayer {
+                                                            translationY = if (isDraggingDish) courseDishOffsetY else 0f
+                                                            shape = shapes.iconControl
+                                                            clip = true
+                                                        }
+                                                        .clip(shapes.iconControl)
+                                                        .background(colors.mascotButtonBackground)
+                                                        .border(
+                                                            width = if (isDraggingDish) sizes.borderAccent else sizes.borderThin,
+                                                            color = if (isDraggingDish) colors.accent else colors.mascotBadgeBorder,
+                                                            shape = shapes.iconControl,
+                                                        )
+                                                        .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                                                ) {
+                                                    if (sortedCourseDishes.size > 1) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.DragIndicator,
+                                                            contentDescription = null,
+                                                            tint = if (isDraggingDish) colors.accent else colors.inkMuted,
+                                                            modifier = Modifier
+                                                                .size(sizes.iconSm)
+                                                                .pointerInput(course.id, dish.recipeId.value) {
+                                                                    detectVerticalDragGestures(
+                                                                        onDragStart = {
+                                                                            draggingDishKey = rowKey
+                                                                            courseDishOffsetY = 0f
+                                                                        },
+                                                                        onDragEnd = {
+                                                                            draggingDishKey = null
+                                                                            courseDishOffsetY = 0f
+                                                                        },
+                                                                        onDragCancel = {
+                                                                            draggingDishKey = null
+                                                                            courseDishOffsetY = 0f
+                                                                        },
+                                                                        onVerticalDrag = { change, dragAmount ->
+                                                                            change.consume()
+                                                                            courseDishOffsetY += dragAmount
+                                                                            val currentCourse = courses.firstOrNull { it.id == course.id }
+                                                                                ?: return@detectVerticalDragGestures
+                                                                            val listNow = currentCourse.dishes.sortedBy { it.order }.toMutableList()
+                                                                            var idxNow = listNow.indexOfFirst { it.recipeId == dish.recipeId }
+                                                                            if (idxNow == -1) return@detectVerticalDragGestures
+                                                                            var changed = false
+                                                                            while (courseDishOffsetY > 0f && idxNow < listNow.lastIndex) {
+                                                                                val nextD = listNow[idxNow + 1]
+                                                                                val stepH = (dishRowHeightsPx[nextD.recipeId.value] ?: 96).toFloat() + dishRowSpacingPx
+                                                                                if (courseDishOffsetY > stepH * 0.45f) {
+                                                                                    val moved = listNow.removeAt(idxNow)
+                                                                                    listNow.add(idxNow + 1, moved)
+                                                                                    idxNow += 1
+                                                                                    courseDishOffsetY -= stepH
+                                                                                    changed = true
+                                                                                } else break
+                                                                            }
+                                                                            while (courseDishOffsetY < 0f && idxNow > 0) {
+                                                                                val prevD = listNow[idxNow - 1]
+                                                                                val stepH = (dishRowHeightsPx[prevD.recipeId.value] ?: 96).toFloat() + dishRowSpacingPx
+                                                                                if (courseDishOffsetY < -stepH * 0.45f) {
+                                                                                    val moved = listNow.removeAt(idxNow)
+                                                                                    listNow.add(idxNow - 1, moved)
+                                                                                    idxNow -= 1
+                                                                                    courseDishOffsetY += stepH
+                                                                                    changed = true
+                                                                                } else break
+                                                                            }
+                                                                            if (changed) {
+                                                                                val reordered = listNow.mapIndexed { idx, d -> d.copy(order = idx + 1) }
+                                                                                courses = courses.map { c ->
+                                                                                    if (c.id == course.id) c.copy(dishes = reordered) else c
+                                                                                }
+                                                                            }
+                                                                        },
                                                                     )
-                                                                } else {
-                                                                    c
+                                                                },
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = dishLabel,
+                                                        style = typography.chip,
+                                                        color = colors.ink,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f),
+                                                    )
+                                                    Text(
+                                                        text = qtyLabel,
+                                                        style = typography.chip,
+                                                        color = colors.accent,
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                    )
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(sizes.stepBadge)
+                                                            .clip(CircleShape)
+                                                            .clickable {
+                                                                courses = courses.map { c ->
+                                                                    if (c.id == course.id) {
+                                                                        c.copy(
+                                                                            dishes = c.dishes
+                                                                                .filterNot { it.recipeId == dish.recipeId }
+                                                                                .mapIndexed { idx, d -> d.copy(order = idx + 1) },
+                                                                        )
+                                                                    } else {
+                                                                        c
+                                                                    }
                                                                 }
-                                                            }
-                                                        },
-                                                )
+                                                            },
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Close,
+                                                            contentDescription = stringResource(R.string.cd_remove_item),
+                                                            tint = colors.inkMuted,
+                                                            modifier = Modifier.size(sizes.iconSm),
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -932,6 +1036,7 @@ fun MenuEditorScreen(
                                 }
                             }
                         }
+                        }
                     }
 
                     // 7. Dashed "+ Add section" button
@@ -1016,9 +1121,19 @@ fun MenuEditorScreen(
             if (activeCourseId != null) {
                 val activeCourse = courses.firstOrNull { it.id == activeCourseId }
                 if (activeCourse != null) {
+                    val normalizedSection = activeCourse.title.lowercase()
+                    val isDessertsSection = normalizedSection.contains("десерт") || normalizedSection.contains("dessert")
+                    val isDrinksSection = normalizedSection.contains("напо") || normalizedSection.contains("drink")
+                    val preferredTag = when {
+                        isDessertsSection -> "Десерт"
+                        isDrinksSection -> "Напій"
+                        else -> null
+                    }
                     DishPickerOverlay(
                         availableRecipes = realRecipes,
                         selectedRecipeIds = activeCourse.dishes.map { it.recipeId }.toSet(),
+                        preferredTagFilter = preferredTag,
+                        prioritizeManualEntry = isDessertsSection || isDrinksSection,
                         onToggleRecipe = { recipeId ->
                             courses = courses.map { c ->
                                 if (c.id == activeCourseId) {
@@ -1181,6 +1296,8 @@ private fun EditorTextField(
 fun DishPickerOverlay(
     availableRecipes: List<Recipe>,
     selectedRecipeIds: Set<RecipeId>,
+    preferredTagFilter: String? = null,
+    prioritizeManualEntry: Boolean = false,
     onToggleRecipe: (RecipeId) -> Unit,
     onAddCustomDish: ((String) -> Unit)? = null,
     onDismiss: () -> Unit,
@@ -1192,6 +1309,31 @@ fun DishPickerOverlay(
     val shapes = ZbirkaTheme.shapes
     var customDishInput by remember { mutableStateOf("") }
     var lastAddedCustomDish by remember { mutableStateOf<String?>(null) }
+    var showAllRecipesOverride by remember(preferredTagFilter) { mutableStateOf(false) }
+
+    val filteredRecipes = remember(availableRecipes, preferredTagFilter, showAllRecipesOverride) {
+        if (preferredTagFilter.isNullOrBlank() || showAllRecipesOverride) {
+            availableRecipes
+        } else {
+            val normTarget = UkrainianSearchNormalizer.normalize(preferredTagFilter)
+            val altTargets = when {
+                normTarget.contains("десерт") || normTarget.contains("dessert") -> listOf("десерт", "випічк", "торт", "солодк", "dessert", "sweet", "cake")
+                normTarget.contains("напі") || normTarget.contains("напо") || normTarget.contains("drink") -> listOf("напі", "напо", "drink", "cocktail", "beverage")
+                else -> listOf(normTarget)
+            }
+            availableRecipes.filter { recipe ->
+                val tagMatch = recipe.tags.any { tag ->
+                    val n = UkrainianSearchNormalizer.normalize(tag.name)
+                    altTargets.any { n.contains(it) }
+                }
+                val typeMatch = recipe.dishType?.let { dt ->
+                    val n = UkrainianSearchNormalizer.normalize(dt)
+                    altTargets.any { n.contains(it) }
+                } == true
+                tagMatch || typeMatch
+            }
+        }
+    }
 
     BackHandler(onBack = onDismiss)
 
@@ -1307,15 +1449,52 @@ fun DishPickerOverlay(
 
             Spacer(modifier = Modifier.height(spacing.md))
 
-            if (availableRecipes.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.empty_recipes_title),
-                    style = typography.body,
-                    color = colors.inkMuted,
-                )
+            if (!preferredTagFilter.isNullOrBlank()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (showAllRecipesOverride) {
+                            stringResource(R.string.menu_picker_show_all_recipes)
+                        } else {
+                            stringResource(R.string.menu_picker_filtered_tag, preferredTagFilter)
+                        },
+                        style = typography.caption,
+                        color = colors.inkMuted,
+                    )
+                    if (!showAllRecipesOverride) {
+                        Box(
+                            modifier = Modifier
+                                .clip(shapes.chip)
+                                .background(colors.surface)
+                                .border(sizes.borderThin, colors.blockBorder, shapes.chip)
+                                .clickable { showAllRecipesOverride = true }
+                                .padding(horizontal = spacing.sm, vertical = spacing.xxs),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.menu_picker_show_all_recipes),
+                                style = typography.caption,
+                                color = colors.accent,
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(spacing.xs))
+            }
+
+            if (filteredRecipes.isEmpty()) {
+                if (!prioritizeManualEntry) {
+                    Text(
+                        text = stringResource(R.string.empty_recipes_title),
+                        style = typography.body,
+                        color = colors.inkMuted,
+                    )
+                }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
-                    availableRecipes.forEach { recipe ->
+                    filteredRecipes.forEach { recipe ->
                         val isSelected = recipe.id in selectedRecipeIds
                         Row(
                             modifier = Modifier

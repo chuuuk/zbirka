@@ -41,6 +41,7 @@ import ua.zbirka.app.domain.policy.DishMetadataPolicy
 import ua.zbirka.app.domain.policy.IngredientGroupingPolicy
 import ua.zbirka.app.domain.policy.IngredientParser
 import ua.zbirka.app.domain.policy.MenuDishTextNormalizer
+import ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy
 import ua.zbirka.app.domain.policy.UkrainianSearchNormalizer
 import ua.zbirka.app.domain.policy.UnitTokenNormalizer
 import ua.zbirka.app.domain.repository.AiImportInput
@@ -85,6 +86,7 @@ data class GeminiIngredientDto(
     val note: String? = null,
     val confidence: String? = null,
     val conflictNote: String? = null,
+    val suggestedUnits: List<String> = emptyList(),
 )
 
 @Serializable
@@ -282,9 +284,12 @@ object GeminiResponseParser {
                     customUnit = customUnit,
                     note = item.note?.trim()?.takeIf { it.isNotEmpty() },
                     originalRaw = item.raw,
+                    suggestedUnits = item.suggestedUnits.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
                 )
             } else if (!item.raw.isNullOrBlank()) {
-                IngredientParser.parse(item.raw, id = "ai_ing_$idx")
+                IngredientParser.parse(item.raw, id = "ai_ing_$idx").copy(
+                    suggestedUnits = item.suggestedUnits.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
+                )
             } else {
                 return@mapIndexedNotNull null
             }
@@ -305,6 +310,9 @@ object GeminiResponseParser {
             groupTitle to ingredient
         }
         val groupedIngredients = IngredientGroupingPolicy.buildFromTaggedIngredients(parsedTaggedIngredients)
+            .map { group ->
+                group.copy(ingredients = SmartUnitSuggestionPolicy.deduplicateIngredients(group.ingredients))
+            }
 
         dto.conflicts.forEachIndexed { idx, c ->
             if (c.message.isNotBlank()) {
@@ -350,10 +358,14 @@ object GeminiResponseParser {
             description = dto.description,
             aiDishType = dto.dishType,
         )
-        val tags = DishMetadataPolicy.appendMetadataTags(
+        val isUkTitle = dto.title.any { it in '\u0400'..'\u04FF' } || dto.description.any { it in '\u0400'..'\u04FF' }
+        val tags = DishMetadataPolicy.buildLogicalAutoTags(
+            title = dto.title,
+            description = dto.description,
+            stepsText = steps.joinToString(" ") { it.instruction },
             existingTags = rawTags,
             dishType = resolvedDishType,
-            dishCore = resolvedDishCore,
+            isUkrainian = isUkTitle,
         )
         AppEventLogger.log(
             "AI",
@@ -369,7 +381,7 @@ object GeminiResponseParser {
         val draft = CookingOilEstimationPolicy.applyToDraft(
             RecipeDraft(
                 id = DraftId(UUID.randomUUID().toString()),
-                title = dto.title.trim(),
+                title = SmartUnitSuggestionPolicy.capitalizeFirst(dto.title),
                 description = MetricUnitNormalizer.normalizeTemperaturesInText(dto.description.trim()),
                 dishCore = resolvedDishCore.ifBlank { null },
                 dishType = resolvedDishType,
@@ -475,8 +487,9 @@ class GeminiAiImportClient : AiImportClient {
             Return strictly valid JSON with keys:
             contentKind ("RECIPE"|"MENU"|"NOT_A_RECIPE"),
             title (string), description (string), dishCore (core dish noun without generic adjectives, e.g. "різотто", "буябес"), dishType (single category like "суп", "паста", "салат", "десерт", "випічка", "сніданок", "закуска", "напій", "основне"), servings (int), prepTimeMinutes (int), cookTimeMinutes (int),
-            difficulty ("EASY"|"MEDIUM"|"HARD"), tags (string[]),
-            ingredients ([{name, group, amount, unit, note, confidence: "HIGH"|"LOW", conflictNote}]),
+            difficulty ("EASY"|"MEDIUM"|"HARD"),
+            tags (2–4 concise capitalized practical tags: course category like "Перша страва"/"Основне"/"Гарнір"/"Салат"/"Закуска"/"Сніданок"/"Випічка"/"Десерт"/"Напій"/"Соус", cooking method if applicable like "Аерогриль"/"Духовка"/"На сковорідці"/"Без випікання"/"На швидку руку", and dietary/occasion trait if applicable like "Вегетаріанське"/"Пісне"/"Гостре"/"До святкового столу"; NEVER repeat words from the title; ALWAYS include "Десерт" for any sweet dish, cake, or pastry),
+            ingredients ([{name, group, amount, unit, note, suggestedUnits: string[] (3-4 tailored culinary units for this ingredient in $targetLang), confidence: "HIGH"|"LOW", conflictNote}]),
             When a recipe has distinct dish components (e.g. marinade, coating, sauce, dough, filling, base), populate each ingredient's "group" with the concise component header in $targetLang instead of repeating the component prefix inside "name"; leave "group" null for standard single-list recipes.
             steps ([{title, instruction, timerSeconds}]),
             cropBox ([ymin, xmin, ymax, xmax] in 0..1000 if a dish photo crop is identifiable, else null),

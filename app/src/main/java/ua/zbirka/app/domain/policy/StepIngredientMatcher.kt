@@ -40,9 +40,10 @@ object StepIngredientMatcher : DomainPolicy {
         scaledIngredients: List<Ingredient>,
         totalSteps: Int = 1,
     ): List<Ingredient> {
-        if (scaledIngredients.isEmpty()) return emptyList()
-        if (totalSteps <= 1) return scaledIngredients
-        return matchExplicitlyReferenced(step, scaledIngredients)
+        val uniqueIngredients = SmartUnitSuggestionPolicy.deduplicateIngredients(scaledIngredients)
+        if (uniqueIngredients.isEmpty()) return emptyList()
+        if (totalSteps <= 1) return uniqueIngredients
+        return matchExplicitlyReferenced(step, uniqueIngredients)
     }
 
     /**
@@ -56,11 +57,12 @@ object StepIngredientMatcher : DomainPolicy {
         stepIndex: Int,
         scaledIngredients: List<Ingredient>,
     ): List<Ingredient> {
-        if (scaledIngredients.isEmpty() || steps.isEmpty()) return emptyList()
-        if (steps.size <= 1) return scaledIngredients
+        val uniqueIngredients = SmartUnitSuggestionPolicy.deduplicateIngredients(scaledIngredients)
+        if (uniqueIngredients.isEmpty() || steps.isEmpty()) return emptyList()
+        if (steps.size <= 1) return uniqueIngredients
         val safeIdx = stepIndex.coerceIn(0, steps.lastIndex)
         val currentStep = steps[safeIdx]
-        val currentMatched = matchExplicitlyReferenced(currentStep, scaledIngredients)
+        val currentMatched = matchExplicitlyReferenced(currentStep, uniqueIngredients)
         if (safeIdx == 0) return currentMatched
 
         // Collect non-staple ingredients already introduced in earlier steps
@@ -70,7 +72,7 @@ object StepIngredientMatcher : DomainPolicy {
             val earlierNorm = UkrainianSearchNormalizer.normalize("${earlierStep.title.orEmpty()} ${earlierStep.instruction}")
             val isPrepOrEarlierUse = i == 0 || prepActionKeywords.any { earlierNorm.contains(it) }
             if (isPrepOrEarlierUse) {
-                matchExplicitlyReferenced(earlierStep, scaledIngredients).forEach { ing ->
+                matchExplicitlyReferenced(earlierStep, uniqueIngredients).forEach { ing ->
                     if (!isReusableStaple(ing.name)) {
                         previouslyPreppedPrimary += UkrainianSearchNormalizer.normalize(ing.name)
                     }

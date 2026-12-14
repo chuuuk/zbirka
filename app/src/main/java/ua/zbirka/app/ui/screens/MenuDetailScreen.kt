@@ -1,5 +1,6 @@
 package ua.zbirka.app.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,11 +28,13 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material3.AlertDialog
@@ -68,6 +71,7 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import ua.zbirka.app.R
 import ua.zbirka.app.domain.model.Menu
@@ -116,6 +120,66 @@ fun MenuDetailScreen(
     var pickerCourseId by remember { mutableStateOf<String?>(null) }
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var activeGlobalDraggingDishId by remember { mutableStateOf<String?>(null) }
+    var renamingTarget by remember { mutableStateOf<Pair<String, MenuDish>?>(null) }
+    var renameInput by remember { mutableStateOf("") }
+
+    fun toggleDishCooked(courseId: String, dishRecipeId: RecipeId) {
+        val updatedCourses = menu.courses.map { c ->
+            if (c.id == courseId) {
+                c.copy(
+                    dishes = c.dishes.map { d ->
+                        if (d.recipeId == dishRecipeId) d.copy(isCooked = !d.isCooked) else d
+                    },
+                )
+            } else {
+                c
+            }
+        }
+        onUpdateMenu(menu.copy(courses = updatedCourses, updatedAtEpochMs = System.currentTimeMillis()))
+    }
+
+    fun resetAllCookedMarks() {
+        val updatedCourses = menu.courses.map { c ->
+            c.copy(dishes = c.dishes.map { d -> d.copy(isCooked = false) })
+        }
+        onUpdateMenu(menu.copy(courses = updatedCourses, updatedAtEpochMs = System.currentTimeMillis()))
+    }
+
+    fun removeDishFromCourse(courseId: String, dishRecipeId: RecipeId) {
+        val updatedCourses = menu.courses.map { c ->
+            if (c.id == courseId) {
+                c.copy(
+                    dishes = c.dishes
+                        .filterNot { it.recipeId == dishRecipeId }
+                        .mapIndexed { idx, d -> d.copy(order = idx + 1) },
+                )
+            } else {
+                c
+            }
+        }
+        onUpdateMenu(menu.copy(courses = updatedCourses, updatedAtEpochMs = System.currentTimeMillis()))
+    }
+
+    fun moveDishInCourse(courseId: String, fromIndex: Int, toIndex: Int) {
+        val updatedCourses = menu.courses.map { c ->
+            if (c.id == courseId) {
+                val sorted = c.dishes.sortedBy { it.order }.toMutableList()
+                if (fromIndex in sorted.indices && toIndex in sorted.indices && fromIndex != toIndex) {
+                    val moved = sorted.removeAt(fromIndex)
+                    sorted.add(toIndex, moved)
+                    c.copy(dishes = sorted.mapIndexed { idx, d -> d.copy(order = idx + 1) })
+                } else {
+                    c
+                }
+            } else {
+                c
+            }
+        }
+        onUpdateMenu(menu.copy(courses = updatedCourses, updatedAtEpochMs = System.currentTimeMillis()))
+    }
+
+    val anyCookedDish = remember(menu) { menu.allDishes.any { it.isCooked } }
 
     val formattedDate = remember(menu.eventDateIso) { formatReadableMenuDate(menu.eventDateIso) }
     val totalMinutes = remember(menu, recipesById) {
@@ -184,7 +248,9 @@ fun MenuDetailScreen(
                         DropdownMenu(
                             expanded = showOverflowMenu,
                             onDismissRequest = { showOverflowMenu = false },
+                            shape = shapes.buttonLarge,
                             containerColor = colors.surface,
+                            border = BorderStroke(sizes.borderThin, colors.cardBorder),
                         ) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.action_edit_recipe), style = typography.bodyMedium, color = colors.ink) },
@@ -200,6 +266,15 @@ fun MenuDetailScreen(
                                     onDuplicateMenu(menu)
                                 },
                             )
+                            if (anyCookedDish) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.menu_reset_cooked_marks), style = typography.bodyMedium, color = colors.ink) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        resetAllCookedMarks()
+                                    },
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.action_delete), style = typography.bodyMedium, color = colors.accent) },
                                 onClick = {
@@ -211,12 +286,16 @@ fun MenuDetailScreen(
                     }
                 }
 
-                // Scrollable body
+                // Scrollable body (scroll pauses while dragging a dish to prevent viewport glitches)
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(
+                            state = rememberScrollState(),
+                            enabled = activeGlobalDraggingDishId == null,
+                        )
+                        .navigationBarsPadding()
                         .padding(horizontal = spacing.screenHorizontal)
                         .padding(bottom = spacing.xl),
                     verticalArrangement = Arrangement.spacedBy(spacing.md),
@@ -493,33 +572,116 @@ fun MenuDetailScreen(
                                     )
                                 }
                             } else if (isDrinkCourse) {
+                                val sortedDrinks = course.dishes.sortedBy { it.order }
                                 FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                                     verticalArrangement = Arrangement.spacedBy(spacing.xs),
                                 ) {
-                                    course.dishes.sortedBy { it.order }.forEach { dish ->
+                                    sortedDrinks.forEachIndexed { drinkIdx, dish ->
                                         val dishTitle = MenuDishLinkPolicy.resolveDishTitle(dish, recipesById)
                                         val isLinked = MenuDishLinkPolicy.isLinkedToExistingRecipe(dish, recipesById)
                                         if (dishTitle.isNotBlank()) {
-                                            Box(
+                                            Row(
                                                 modifier = Modifier
                                                     .clip(shapes.chip)
-                                                    .background(colors.surface)
-                                                    .border(sizes.borderThin, colors.cardBorder, shapes.chip)
-                                                    .then(
-                                                        if (isLinked) Modifier.clickable { onOpenRecipe(dish.recipeId) }
-                                                        else Modifier,
+                                                    .background(if (dish.isCooked) colors.surfaceMuted else colors.surface)
+                                                    .border(
+                                                        sizes.borderThin,
+                                                        if (dish.isCooked) colors.accent.copy(alpha = 0.45f) else colors.cardBorder,
+                                                        shapes.chip,
                                                     )
-                                                    .padding(horizontal = spacing.md, vertical = spacing.xs),
+                                                    .clickable {
+                                                        if (isLinked) {
+                                                            onOpenRecipe(dish.recipeId)
+                                                        } else {
+                                                            renameInput = dishTitle
+                                                            renamingTarget = course.id to dish
+                                                        }
+                                                    }
+                                                    .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                                             ) {
+                                                // Interactive "Cooked / Ready" checkmark toggle
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(sizes.iconMd)
+                                                        .clip(CircleShape)
+                                                        .background(if (dish.isCooked) colors.accent else colors.surface)
+                                                        .then(
+                                                            if (dish.isCooked) Modifier
+                                                            else Modifier.border(sizes.borderThin, colors.outlineStrong, CircleShape),
+                                                        )
+                                                        .clickable { toggleDishCooked(course.id, dish.recipeId) },
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    if (dish.isCooked) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Check,
+                                                            contentDescription = stringResource(R.string.menu_item_cooked_cd),
+                                                            tint = colors.onAccent,
+                                                            modifier = Modifier.size(sizes.iconSm),
+                                                        )
+                                                    }
+                                                }
                                                 Text(
                                                     text = dishTitle,
-                                                    style = typography.chip,
-                                                    color = colors.ink,
+                                                    style = if (dish.isCooked) {
+                                                        typography.chip.copy(textDecoration = TextDecoration.LineThrough)
+                                                    } else {
+                                                        typography.chip
+                                                    },
+                                                    color = if (dish.isCooked) colors.inkMuted else colors.ink,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
+                                                if (sortedDrinks.size > 1 && drinkIdx > 0) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(sizes.iconMd)
+                                                            .clip(CircleShape)
+                                                            .clickable { moveDishInCourse(course.id, drinkIdx, drinkIdx - 1) },
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                                                            contentDescription = null,
+                                                            tint = colors.inkMuted,
+                                                            modifier = Modifier.size(sizes.iconSm),
+                                                        )
+                                                    }
+                                                }
+                                                if (sortedDrinks.size > 1 && drinkIdx < sortedDrinks.lastIndex) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(sizes.iconMd)
+                                                            .clip(CircleShape)
+                                                            .clickable { moveDishInCourse(course.id, drinkIdx, drinkIdx + 1) },
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                                            contentDescription = null,
+                                                            tint = colors.inkMuted,
+                                                            modifier = Modifier.size(sizes.iconSm),
+                                                        )
+                                                    }
+                                                }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(sizes.iconMd)
+                                                        .clip(CircleShape)
+                                                        .clickable { removeDishFromCourse(course.id, dish.recipeId) },
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Close,
+                                                        contentDescription = stringResource(R.string.cd_remove_item),
+                                                        tint = colors.inkMuted,
+                                                        modifier = Modifier.size(sizes.iconSm),
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -547,8 +709,6 @@ fun MenuDetailScreen(
                                         } else {
                                             null
                                         }
-                                        val initial = dishTitle.firstOrNull()?.uppercaseChar()?.toString() ?: "D"
-                                        val avatarBg = if (dishIdx % 2 == 0) colors.mascotButtonBackground else colors.cardTints.butter
                                         val portionsCount = (dish.servingsOverride ?: menu.guestCount).coerceAtLeast(1)
                                         val portionsText = pluralStringResource(
                                             R.plurals.servings_count_plural,
@@ -559,11 +719,6 @@ fun MenuDetailScreen(
                                             " · " + stringResource(R.string.meta_minutes, mins)
                                         }.orEmpty()
                                         val isDragging = draggingDishId == dish.recipeId.value
-                                        val animatedElevation by animateFloatAsState(
-                                            targetValue = if (isDragging) 14f else 0f,
-                                            animationSpec = tween(160),
-                                            label = "dish_drag_elevation",
-                                        )
 
                                         Row(
                                             modifier = Modifier
@@ -572,39 +727,49 @@ fun MenuDetailScreen(
                                                 .onSizeChanged { dishHeightsPx[dish.recipeId.value] = it.height }
                                                 .graphicsLayer {
                                                     translationY = if (isDragging) dishDragOffsetY else 0f
-                                                    shadowElevation = animatedElevation
-                                                    clip = false
+                                                    shape = shapes.card
+                                                    clip = true
                                                 }
                                                 .clip(shapes.card)
-                                                .background(colors.surface)
+                                                .background(if (dish.isCooked) colors.surfaceMuted else colors.surface)
                                                 .border(
                                                     width = if (isDragging) sizes.borderAccent else sizes.borderThin,
                                                     color = if (isDragging) colors.accent else colors.cardBorder,
                                                     shape = shapes.card,
                                                 )
-                                                .then(
+                                                .clickable {
                                                     if (linkedRecipe != null) {
-                                                        Modifier.clickable { onOpenRecipe(linkedRecipe.id) }
+                                                        onOpenRecipe(linkedRecipe.id)
                                                     } else {
-                                                        Modifier
-                                                    },
-                                                )
+                                                        renameInput = dishTitle
+                                                        renamingTarget = course.id to dish
+                                                    }
+                                                }
                                                 .padding(horizontal = spacing.md, vertical = spacing.sm),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                                         ) {
+                                            // Interactive "Cooked" checkbox
                                             Box(
                                                 modifier = Modifier
-                                                    .size(sizes.iconControl)
+                                                    .size(sizes.checkboxSize)
                                                     .clip(CircleShape)
-                                                    .background(avatarBg),
+                                                    .background(if (dish.isCooked) colors.accent else colors.surface)
+                                                    .then(
+                                                        if (dish.isCooked) Modifier
+                                                        else Modifier.border(sizes.borderThin, colors.outlineStrong, CircleShape),
+                                                    )
+                                                    .clickable { toggleDishCooked(course.id, dish.recipeId) },
                                                 contentAlignment = Alignment.Center,
                                             ) {
-                                                Text(
-                                                    text = initial,
-                                                    style = typography.sectionHeading,
-                                                    color = colors.accent,
-                                                )
+                                                if (dish.isCooked) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Check,
+                                                        contentDescription = stringResource(R.string.menu_item_cooked_cd),
+                                                        tint = colors.onAccent,
+                                                        modifier = Modifier.size(sizes.iconSm),
+                                                    )
+                                                }
                                             }
 
                                             Column(
@@ -613,8 +778,12 @@ fun MenuDetailScreen(
                                             ) {
                                                 Text(
                                                     text = dishTitle,
-                                                    style = typography.cardTitle,
-                                                    color = colors.ink,
+                                                    style = if (dish.isCooked) {
+                                                        typography.cardTitle.copy(textDecoration = TextDecoration.LineThrough)
+                                                    } else {
+                                                        typography.cardTitle
+                                                    },
+                                                    color = if (dish.isCooked) colors.inkMuted else colors.ink,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
@@ -625,6 +794,23 @@ fun MenuDetailScreen(
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
+                                            }
+
+                                            if (linkedRecipe == null) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(sizes.stepBadge)
+                                                        .clip(CircleShape)
+                                                        .clickable { removeDishFromCourse(course.id, dish.recipeId) },
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Close,
+                                                        contentDescription = stringResource(R.string.cd_remove_item),
+                                                        tint = colors.inkMuted,
+                                                        modifier = Modifier.size(sizes.iconSm),
+                                                    )
+                                                }
                                             }
 
                                             Icon(
@@ -638,11 +824,13 @@ fun MenuDetailScreen(
                                                             onDragStart = {
                                                                 if (liveDishes.size <= 1) return@detectVerticalDragGestures
                                                                 draggingDishId = dish.recipeId.value
+                                                                activeGlobalDraggingDishId = dish.recipeId.value
                                                                 dishDragOffsetY = 0f
                                                             },
                                                             onDragEnd = {
                                                                 val finalOrder = liveDishes.mapIndexed { i, d -> d.copy(order = i + 1) }
                                                                 draggingDishId = null
+                                                                activeGlobalDraggingDishId = null
                                                                 dishDragOffsetY = 0f
                                                                 val updatedCourses = menu.courses.map { c ->
                                                                     if (c.id == course.id) c.copy(dishes = finalOrder) else c
@@ -656,6 +844,7 @@ fun MenuDetailScreen(
                                                             },
                                                             onDragCancel = {
                                                                 draggingDishId = null
+                                                                activeGlobalDraggingDishId = null
                                                                 dishDragOffsetY = 0f
                                                                 liveDishes = course.dishes.sortedBy { it.order }
                                                             },
@@ -663,37 +852,34 @@ fun MenuDetailScreen(
                                                                 if (liveDishes.size <= 1) return@detectVerticalDragGestures
                                                                 change.consume()
                                                                 dishDragOffsetY += dragAmount
-                                                                val currentIdx = liveDishes.indexOfFirst { it.recipeId.value == dish.recipeId.value }
-                                                                if (currentIdx != -1) {
-                                                                    while (dishDragOffsetY > 0f && currentIdx < liveDishes.lastIndex) {
-                                                                        val idxNow = liveDishes.indexOfFirst { it.recipeId.value == dish.recipeId.value }
-                                                                        if (idxNow == -1 || idxNow >= liveDishes.lastIndex) break
-                                                                        val nextDish = liveDishes[idxNow + 1]
-                                                                        val stepH = (dishHeightsPx[nextDish.recipeId.value] ?: 140).toFloat() + dishSpacingPx
-                                                                        if (dishDragOffsetY > stepH * 0.45f) {
-                                                                            val mutable = liveDishes.toMutableList()
-                                                                            val moved = mutable.removeAt(idxNow)
-                                                                            mutable.add(idxNow + 1, moved)
-                                                                            liveDishes = mutable
-                                                                            dishDragOffsetY -= stepH
-                                                                        } else {
-                                                                            break
-                                                                        }
+                                                                while (dishDragOffsetY > 0f) {
+                                                                    val idxNow = liveDishes.indexOfFirst { it.recipeId.value == dish.recipeId.value }
+                                                                    if (idxNow == -1 || idxNow >= liveDishes.lastIndex) break
+                                                                    val nextDish = liveDishes[idxNow + 1]
+                                                                    val stepH = (dishHeightsPx[nextDish.recipeId.value] ?: 140).toFloat() + dishSpacingPx
+                                                                    if (dishDragOffsetY > stepH * 0.45f) {
+                                                                        val mutable = liveDishes.toMutableList()
+                                                                        val moved = mutable.removeAt(idxNow)
+                                                                        mutable.add(idxNow + 1, moved)
+                                                                        liveDishes = mutable
+                                                                        dishDragOffsetY -= stepH
+                                                                    } else {
+                                                                        break
                                                                     }
-                                                                    while (dishDragOffsetY < 0f && currentIdx > 0) {
-                                                                        val idxNow = liveDishes.indexOfFirst { it.recipeId.value == dish.recipeId.value }
-                                                                        if (idxNow <= 0) break
-                                                                        val prevDish = liveDishes[idxNow - 1]
-                                                                        val stepH = (dishHeightsPx[prevDish.recipeId.value] ?: 140).toFloat() + dishSpacingPx
-                                                                        if (dishDragOffsetY < -stepH * 0.45f) {
-                                                                            val mutable = liveDishes.toMutableList()
-                                                                            val moved = mutable.removeAt(idxNow)
-                                                                            mutable.add(idxNow - 1, moved)
-                                                                            liveDishes = mutable
-                                                                            dishDragOffsetY += stepH
-                                                                        } else {
-                                                                            break
-                                                                        }
+                                                                }
+                                                                while (dishDragOffsetY < 0f) {
+                                                                    val idxNow = liveDishes.indexOfFirst { it.recipeId.value == dish.recipeId.value }
+                                                                    if (idxNow <= 0) break
+                                                                    val prevDish = liveDishes[idxNow - 1]
+                                                                    val stepH = (dishHeightsPx[prevDish.recipeId.value] ?: 140).toFloat() + dishSpacingPx
+                                                                    if (dishDragOffsetY < -stepH * 0.45f) {
+                                                                        val mutable = liveDishes.toMutableList()
+                                                                        val moved = mutable.removeAt(idxNow)
+                                                                        mutable.add(idxNow - 1, moved)
+                                                                        liveDishes = mutable
+                                                                        dishDragOffsetY += stepH
+                                                                    } else {
+                                                                        break
                                                                     }
                                                                 }
                                                             },
@@ -748,52 +934,23 @@ fun MenuDetailScreen(
                         }
                     }
                 }
-
-                // Bottom pinned "Start cooking" CTA with crisp top border
-                HorizontalDivider(thickness = sizes.borderThin, color = colors.blockBorder)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(colors.background)
-                        .navigationBarsPadding()
-                        .padding(horizontal = spacing.screenHorizontal, vertical = spacing.sm),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(sizes.primaryActionHeight)
-                            .clip(shapes.buttonLarge)
-                            .background(if (hasLinkedCookableDishes) colors.accent else colors.surfaceMuted)
-                            .clickable(enabled = hasLinkedCookableDishes) {
-                                onStartCookingMenu(menu)
-                            },
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = null,
-                            tint = if (hasLinkedCookableDishes) colors.onAccent else colors.inkMuted,
-                            modifier = Modifier.size(sizes.iconMd),
-                        )
-                        Spacer(modifier = Modifier.width(spacing.xs))
-                        Text(
-                            text = stringResource(R.string.menu_start_cooking_cta),
-                            style = typography.button,
-                            color = if (hasLinkedCookableDishes) colors.onAccent else colors.inkMuted,
-                        )
-                    }
-                }
             }
 
-            // Dish picker overlay (links existing library recipes or adds clean unlinked menu entry — zero empty recipes!)
+            // Dish picker overlay (with smart tag filtering for Desserts & Drinks)
             val activeCourseId = pickerCourseId
             if (activeCourseId != null) {
                 val activeCourse = menu.courses.firstOrNull { it.id == activeCourseId }
                 if (activeCourse != null) {
+                    val preferredTag = when {
+                        MenuDishLinkPolicy.isDessertsCourse(activeCourse) -> "Десерт"
+                        MenuDishLinkPolicy.isDrinksCourse(activeCourse) -> "Напій"
+                        else -> null
+                    }
                     DishPickerOverlay(
                         availableRecipes = realRecipes,
                         selectedRecipeIds = activeCourse.dishes.map { it.recipeId }.toSet(),
+                        preferredTagFilter = preferredTag,
+                        prioritizeManualEntry = MenuDishLinkPolicy.isDrinksCourse(activeCourse),
                         onToggleRecipe = { recipeId ->
                             val updatedCourses = menu.courses.map { c ->
                                 if (c.id == activeCourseId) {
@@ -833,6 +990,80 @@ fun MenuDetailScreen(
                         onDismiss = { pickerCourseId = null },
                     )
                 }
+            }
+
+            // Tap-to-rename dialog for free-form menu items (drinks/desserts/unlinked dishes)
+            val activeRename = renamingTarget
+            if (activeRename != null) {
+                val (targetCourseId, targetDish) = activeRename
+                AlertDialog(
+                    onDismissRequest = { renamingTarget = null },
+                    containerColor = colors.surface,
+                    title = {
+                        Text(
+                            text = stringResource(R.string.menu_rename_item_title),
+                            style = typography.sectionHeading,
+                            color = colors.ink,
+                        )
+                    },
+                    text = {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(sizes.searchBarHeight)
+                                .clip(shapes.button)
+                                .background(colors.background)
+                                .border(sizes.borderThin, colors.blockBorder, shapes.button)
+                                .padding(horizontal = spacing.md),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            BasicTextField(
+                                value = renameInput,
+                                onValueChange = { renameInput = it },
+                                singleLine = true,
+                                textStyle = typography.body.copy(color = colors.ink),
+                                cursorBrush = SolidColor(colors.accent),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(
+                            enabled = renameInput.isNotBlank(),
+                            onClick = {
+                                val updatedDish = MenuDishLinkPolicy.renameUnlinkedDish(targetDish, renameInput)
+                                val updatedCourses = menu.courses.map { c ->
+                                    if (c.id == targetCourseId) {
+                                        c.copy(
+                                            dishes = c.dishes.map { d ->
+                                                if (d.recipeId == targetDish.recipeId) updatedDish else d
+                                            },
+                                        )
+                                    } else {
+                                        c
+                                    }
+                                }
+                                onUpdateMenu(menu.copy(courses = updatedCourses, updatedAtEpochMs = System.currentTimeMillis()))
+                                renamingTarget = null
+                            },
+                        ) {
+                            Text(
+                                text = stringResource(R.string.action_save),
+                                style = typography.button,
+                                color = colors.accent,
+                            )
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { renamingTarget = null }) {
+                            Text(
+                                text = stringResource(R.string.action_cancel),
+                                style = typography.button,
+                                color = colors.ink,
+                            )
+                        }
+                    },
+                )
             }
 
             if (showDeleteConfirm) {

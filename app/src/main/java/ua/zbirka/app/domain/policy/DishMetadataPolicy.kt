@@ -129,27 +129,154 @@ object DishMetadataPolicy : DomainPolicy {
     }
 
     /**
+     * Normalizes all tags to capitalized first letter with case-insensitive deduplication.
+     */
+    fun normalizeAndCapitalizeTags(tags: List<Tag>): List<Tag> {
+        val seen = LinkedHashSet<String>()
+        val result = mutableListOf<Tag>()
+        for (tag in tags) {
+            val clean = SmartUnitSuggestionPolicy.capitalizeFirst(tag.name)
+            if (clean.length < 2) continue
+            val norm = UkrainianSearchNormalizer.normalize(clean)
+            if (norm.isNotEmpty() && seen.add(norm)) {
+                result += Tag(
+                    id = "tag_$norm",
+                    name = clean,
+                    normalizedName = norm,
+                )
+            }
+        }
+        return result
+    }
+
+    /**
+     * Generates 2–4 practical, capitalized auto-tags combining course category, cooking method,
+     * and dietary/occasion trait while stripping redundant tags that merely repeat title words.
+     * Always assigns "Десерт" / "Dessert" to sweet dishes, pastries, cakes, or desserts.
+     */
+    fun buildLogicalAutoTags(
+        title: String,
+        description: String = "",
+        stepsText: String = "",
+        existingTags: List<Tag> = emptyList(),
+        dishType: String? = null,
+        isUkrainian: Boolean = true,
+    ): List<Tag> {
+        val haystack = normalizeSpellingForSearch("$title $description $stepsText")
+        val titleTokens = UkrainianSearchNormalizer.normalize(title)
+            .split(Regex("[^\\p{L}\\p{Nd}]+"))
+            .filter { it.length >= 4 }
+            .toSet()
+
+        val result = mutableListOf<Tag>()
+        val seen = LinkedHashSet<String>()
+
+        fun addTag(raw: String?, allowTitleOverlap: Boolean = false) {
+            if (result.size >= 4) return
+            val clean = SmartUnitSuggestionPolicy.capitalizeFirst(raw.orEmpty())
+            if (clean.length !in 2..28) return
+            val norm = UkrainianSearchNormalizer.normalize(clean)
+            if (norm.isEmpty() || norm in seen) return
+            if (!allowTitleOverlap && titleTokens.any { it == norm }) return
+            seen += norm
+            result += Tag(id = "tag_$norm", name = clean, normalizedName = norm)
+        }
+
+        // 1. Always assign "Десерт" for any sweet dish, pastry, cake, or dessert
+        val sweetKeywords = listOf(
+            "торт", "тіраміс", "чизкейк", "чізкейк", "тарт", "мус", "пудинг", "панакот", "браун",
+            "десерт", "кекс", "печив", "мафін", "штрудел", "еклер", "зефір", "медовик", "наполеон",
+            "солодк", "шоколадн", "пиріж", "сирник", "круасан", "пончик", "панкейк", "вафл",
+            "cake", "tiramisu", "cheesecake", "tart", "brownie", "dessert", "cookie", "muffin", "pastry", "sweet",
+        )
+        val isSweet = sweetKeywords.any { haystack.contains(normalizeSpellingForSearch(it)) }
+        if (isSweet) {
+            addTag(if (isUkrainian) "Десерт" else "Dessert", allowTitleOverlap = true)
+        }
+
+        // 2. Course / meal category from dishType or title/description
+        val canonicalCourse = mapDishTypeToCanonicalCourse(dishType, isUkrainian)
+            ?: mapDishTypeToCanonicalCourse(resolveDishType(title, description, null, isUkrainian), isUkrainian)
+        if (canonicalCourse != null) {
+            addTag(canonicalCourse, allowTitleOverlap = true)
+        }
+
+        // 3. Cooking method (when applicable)
+        val methodMatchers = listOf(
+            listOf("аерогриль", "аерофритюр", "air fryer", "airfryer") to (if (isUkrainian) "Аерогриль" else "Air fryer"),
+            listOf("духовк", "запіка", "випіка", "oven", "bake", "roast") to (if (isUkrainian) "Духовка" else "Oven"),
+            listOf("сковорід", "пательн", "обсмаж", "skillet", "pan-fry", "saute") to (if (isUkrainian) "На сковорідці" else "Skillet"),
+            listOf("без випікан", "без випічк", "no-bake", "no bake") to (if (isUkrainian) "Без випікання" else "No-bake"),
+        )
+        for ((kws, label) in methodMatchers) {
+            if (kws.any { haystack.contains(normalizeSpellingForSearch(it)) }) {
+                addTag(label, allowTitleOverlap = false)
+                break
+            }
+        }
+
+        // 4. Dietary / occasion trait (when applicable)
+        val traitMatchers = listOf(
+            listOf("пісн", "lenten", "vegan") to (if (isUkrainian) "Пісне" else "Vegan"),
+            listOf("вегетаріан", "vegetarian") to (if (isUkrainian) "Вегетаріанське" else "Vegetarian"),
+            listOf("гостр", "чілі", "чилі", "халапень", "spicy", "chili") to (if (isUkrainian) "Гостре" else "Spicy"),
+            listOf("святков", "різдв", "новий рік", "великд", "holiday", "festive") to (if (isUkrainian) "До святкового столу" else "Holiday"),
+        )
+        for ((kws, label) in traitMatchers) {
+            if (kws.any { haystack.contains(normalizeSpellingForSearch(it)) }) {
+                addTag(label, allowTitleOverlap = false)
+                break
+            }
+        }
+
+        // 5. Fill remaining slots (up to 4) from cleaned AI/user tags without repeating title words
+        for (tag in existingTags) {
+            addTag(tag.name, allowTitleOverlap = false)
+        }
+
+        return result.take(4)
+    }
+
+    private fun mapDishTypeToCanonicalCourse(rawType: String?, isUkrainian: Boolean): String? {
+        val norm = UkrainianSearchNormalizer.normalize(rawType.orEmpty())
+        if (norm.isEmpty()) return null
+        return when {
+            norm.contains("суп") || norm.contains("перш") || norm.contains("soup") -> if (isUkrainian) "Перша страва" else "Soup"
+            norm.contains("десерт") || norm.contains("dessert") -> if (isUkrainian) "Десерт" else "Dessert"
+            norm.contains("випічк") || norm.contains("bak") -> if (isUkrainian) "Випічка" else "Baking"
+            norm.contains("напі") || norm.contains("drink") -> if (isUkrainian) "Напій" else "Drink"
+            norm.contains("салат") || norm.contains("salad") -> if (isUkrainian) "Салат" else "Salad"
+            norm.contains("снідан") || norm.contains("breakfast") -> if (isUkrainian) "Сніданок" else "Breakfast"
+            norm.contains("закуск") || norm.contains("starter") -> if (isUkrainian) "Закуска" else "Starter"
+            norm.contains("гарнір") || norm.contains("side") -> if (isUkrainian) "Гарнір" else "Side dish"
+            norm.contains("соус") || norm.contains("sauce") -> if (isUkrainian) "Соус" else "Sauce"
+            norm.contains("основн") || norm.contains("паст") || norm.contains("main") || norm.contains("pasta") -> if (isUkrainian) "Основне" else "Main"
+            else -> SmartUnitSuggestionPolicy.capitalizeFirst(rawType.orEmpty())
+        }
+    }
+
+    /**
      * Appends `dishType` (and concise `dishCore` if distinct and not already in tags)
-     * without duplicates.
+     * without duplicates, capitalizing every tag consistently.
      */
     fun appendMetadataTags(
         existingTags: List<Tag>,
         dishType: String?,
         dishCore: String? = null,
     ): List<Tag> {
-        val result = existingTags.toMutableList()
-        val seen = existingTags
+        val result = normalizeAndCapitalizeTags(existingTags).toMutableList()
+        val seen = result
             .map { UkrainianSearchNormalizer.normalize(it.name) }
             .toMutableSet()
 
         fun addIfMissing(raw: String?) {
-            val clean = raw?.trim()?.takeIf { it.length in 2..24 } ?: return
+            val clean = SmartUnitSuggestionPolicy.capitalizeFirst(raw.orEmpty()).takeIf { it.length in 2..24 } ?: return
             val norm = UkrainianSearchNormalizer.normalize(clean)
             if (norm.isNotEmpty() && norm !in seen) {
                 seen += norm
                 result += Tag(
                     id = "tag_$norm",
-                    name = clean.replaceFirstChar { it.uppercaseChar() },
+                    name = clean,
                     normalizedName = norm,
                 )
             }

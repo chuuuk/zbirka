@@ -146,45 +146,118 @@ object MenuSchedulePolicy : DomainPolicy {
 
     /**
      * Formats a shopping list as clean plain text ready for clipboard copy or share intents.
+     *
+     * Rules (v1.2.7):
+     * - 2-line header: title + date (`d MMMM yyyy`, e.g. `14 грудня 2026`).
+     * - Clean item lines without bullet symbols, dashes, or checkboxes.
+     * - Exports only unbought items (or all items if none/all are checked).
+     * - Includes quantities (`Назва — 200 г`) only for practical retail purchase units
+     *   (`г`, `кг`, `мл`, `л`, `шт`, `порція`, `порції`, `уп`, `банка`); omits culinary/pantry
+     *   measurements (`ч. л.`, `ст. л.`, `дрібка`, `пучок`, `зубчик`, `скибочка`, `за смаком`, etc.).
      */
     fun formatShoppingListPlainText(
         title: String,
         items: List<ShoppingItem>,
         unitLabels: Map<MeasurementUnit, String> = defaultUnitLabels,
+        date: LocalDate = LocalDate.now(),
+        isUkrainian: Boolean = true,
     ): String {
-        val sb = StringBuilder()
-        sb.appendLine(title.trim())
-        if (items.isEmpty()) return sb.toString().trim()
-        sb.appendLine()
+        val headerTitle = title.trim().ifEmpty { "Список покупок" }
+        val lines = mutableListOf(
+            headerTitle,
+            formatDateHeader(date, isUkrainian),
+        )
+        if (items.isEmpty()) return lines.joinToString("\n")
 
-        for (item in items) {
-            val marker = if (item.isChecked) "[x]" else "[ ]"
-            val qty = formatItemMeasurement(item, unitLabels)
-            if (qty.isNotBlank()) {
-                sb.appendLine("$marker ${item.name} — $qty")
-            } else {
-                sb.appendLine("$marker ${item.name}")
-            }
+        val unbought = items.filterNot { it.isChecked }
+        val exportItems = if (unbought.isNotEmpty()) unbought else items
+
+        lines += ""
+        for (item in exportItems) {
+            val cleanName = SmartUnitSuggestionPolicy.capitalizeFirst(item.name.trim())
+            if (cleanName.isBlank()) continue
+            val qty = formatRetailPurchaseMeasurement(item, unitLabels)
+            lines += if (qty.isNotBlank()) "$cleanName — $qty" else cleanName
         }
-        return sb.toString().trim()
+        return lines.joinToString("\n").trim()
     }
 
-    private fun formatItemMeasurement(
+    private fun formatDateHeader(date: LocalDate, isUkrainian: Boolean): String {
+        val monthName = if (isUkrainian) {
+            ukrainianGenitiveMonths[date.monthValue - 1]
+        } else {
+            englishMonths[date.monthValue - 1]
+        }
+        return "${date.dayOfMonth} $monthName ${date.year}"
+    }
+
+    private fun formatRetailPurchaseMeasurement(
         item: ShoppingItem,
         unitLabels: Map<MeasurementUnit, String>,
     ): String {
-        if (item.unit == MeasurementUnit.TO_TASTE) {
-            return unitLabels[MeasurementUnit.TO_TASTE] ?: "to taste"
+        val (effectiveUnit, effectiveCustom) = UnitTokenNormalizer.resolveEffectiveUnit(
+            unit = item.unit,
+            customUnit = item.customUnit,
+        )
+        if (effectiveUnit == null || effectiveUnit == MeasurementUnit.TO_TASTE) return ""
+        val amountText = item.formattedAmount.trim().ifBlank {
+            item.amount?.let { v ->
+                if (v % 1.0 == 0.0) v.toLong().toString() else v.toBigDecimal().stripTrailingZeros().toPlainString()
+            }.orEmpty()
         }
-        val unitText = when (item.unit) {
-            MeasurementUnit.CUSTOM -> item.customUnit.orEmpty()
-            null -> ""
-            else -> unitLabels[item.unit].orEmpty()
+        if (amountText.isBlank()) return ""
+
+        val isRetailUnit = when (effectiveUnit) {
+            MeasurementUnit.G,
+            MeasurementUnit.KG,
+            MeasurementUnit.ML,
+            MeasurementUnit.L,
+            MeasurementUnit.PCS,
+            -> true
+            MeasurementUnit.TSP,
+            MeasurementUnit.TBSP,
+            MeasurementUnit.CUP,
+            MeasurementUnit.PINCH,
+            MeasurementUnit.TO_TASTE,
+            -> false
+            MeasurementUnit.CUSTOM -> isPracticalRetailCustomUnit(effectiveCustom.orEmpty())
         }
-        return listOf(item.formattedAmount, unitText)
-            .filter { it.isNotBlank() }
-            .joinToString(" ")
+        if (!isRetailUnit) return ""
+
+        val unitText = when (effectiveUnit) {
+            MeasurementUnit.CUSTOM -> effectiveCustom.orEmpty().trim()
+            else -> unitLabels[effectiveUnit].orEmpty().trim()
+        }
+        if (unitText.isBlank()) return ""
+        return "$amountText $unitText"
     }
+
+    private fun isPracticalRetailCustomUnit(rawUnit: String): Boolean {
+        val norm = rawUnit.trim().lowercase().trimEnd('.')
+        if (norm.isBlank()) return false
+        return norm in retailCustomUnits
+    }
+
+    private val retailCustomUnits: Set<String> = setOf(
+        "г", "гр", "кг", "мл", "л", "шт",
+        "порція", "порції", "порцій",
+        "уп", "упаковка", "упаковки",
+        "банка", "банки", "банок",
+        "пачка", "пачки", "пачок",
+        "пляшка", "пляшки",
+        "g", "kg", "ml", "l", "pcs", "pc",
+        "portion", "portions", "pack", "packs", "can", "cans", "jar", "jars", "bottle", "bottles",
+    )
+
+    private val ukrainianGenitiveMonths: List<String> = listOf(
+        "січня", "лютого", "березня", "квітня", "травня", "червня",
+        "липня", "серпня", "вересня", "жовтня", "листопада", "грудня",
+    )
+
+    private val englishMonths: List<String> = listOf(
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December",
+    )
 
     private fun parseIsoDate(raw: String): LocalDate? =
         runCatching { LocalDate.parse(raw.trim()) }.getOrNull()

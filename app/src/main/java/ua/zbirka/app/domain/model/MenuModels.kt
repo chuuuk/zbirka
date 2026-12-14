@@ -5,6 +5,7 @@ data class MenuDish(
     val order: Int,
     val servingsOverride: Int? = null,
     val note: String? = null,
+    val isCooked: Boolean = false,
 )
 
 data class MenuCourse(

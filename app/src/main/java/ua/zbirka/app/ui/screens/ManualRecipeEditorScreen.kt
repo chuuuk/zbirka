@@ -10,8 +10,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,6 +36,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -69,11 +72,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import java.io.File
 import kotlinx.coroutines.launch
 import ua.zbirka.app.R
 import ua.zbirka.app.domain.model.Difficulty
@@ -252,7 +259,7 @@ fun ManualRecipeEditorScreen(
 
     fun buildCurrentDraft(includeDefaultServings: Boolean = true): RecipeDraft {
         val parsedTags = tagsText.split(',')
-            .map { it.trim() }
+            .map { ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy.capitalizeFirst(it) }
             .filter { it.isNotEmpty() }
             .distinctBy { UkrainianSearchNormalizer.normalize(it) }
             .map { name ->
@@ -401,7 +408,7 @@ fun ManualRecipeEditorScreen(
 
                     Text(
                         text = stringResource(R.string.create_recipe_title),
-                        style = typography.screenTitle,
+                        style = typography.sectionHeading,
                         color = colors.ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -435,11 +442,38 @@ fun ManualRecipeEditorScreen(
                         .padding(top = spacing.md, bottom = spacing.xl),
                 ) {
 
-                // Cover photo picker & optional removal action
+                // Cover photo preview, picker & optional removal action
+                val editorContext = LocalContext.current
+                val coverPreviewBitmap = remember(activeCoverImagePath) {
+                    activeCoverImagePath?.let { relPath ->
+                        runCatching {
+                            val file = File(editorContext.filesDir, relPath)
+                            if (file.exists()) BitmapFactory.decodeFile(file.absolutePath) else null
+                        }.getOrNull()
+                    }
+                }
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(spacing.xs),
                 ) {
+                    if (coverPreviewBitmap != null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(sizes.quickPreviewCoverHeight)
+                                .clip(shapes.card)
+                                .border(sizes.borderThin, colors.cardBorder, shapes.card)
+                                .clickable { showCoverCropDialog = true },
+                        ) {
+                            Image(
+                                bitmap = coverPreviewBitmap.asImageBitmap(),
+                                contentDescription = stringResource(R.string.editor_cover_change),
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -625,6 +659,7 @@ fun ManualRecipeEditorScreen(
                                 Box(
                                     modifier = Modifier
                                         .size(sizes.minTouchTarget)
+                                        .clip(CircleShape)
                                         .clickable {
                                             val list = steps.toMutableList()
                                             val moved = list.removeAt(idx)
@@ -640,6 +675,7 @@ fun ManualRecipeEditorScreen(
                                 Box(
                                     modifier = Modifier
                                         .size(sizes.minTouchTarget)
+                                        .clip(CircleShape)
                                         .clickable {
                                             val list = steps.toMutableList()
                                             val moved = list.removeAt(idx)
@@ -654,6 +690,7 @@ fun ManualRecipeEditorScreen(
                             Box(
                                 modifier = Modifier
                                     .size(sizes.minTouchTarget)
+                                    .clip(CircleShape)
                                     .clickable { steps = steps.filterIndexed { i, _ -> i != idx } },
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -1012,6 +1049,7 @@ fun ManualRecipeEditorScreen(
                             Box(
                                 modifier = Modifier
                                     .size(sizes.minTouchTarget)
+                                    .clip(CircleShape)
                                     .clickable { ingredients = ingredients.filterIndexed { i, _ -> i != idx } },
                                 contentAlignment = Alignment.Center,
                             ) {

@@ -1361,6 +1361,19 @@ private fun ZbirkaAppRoot(
                                     HomeSegment.RECIPES
                                 }
                             }
+                            BackHandler(
+                                enabled = activeSegment == HomeSegment.MENUS &&
+                                    !showNonRecipeError &&
+                                    !showAiActionSheet &&
+                                    !showCustomListsSheet &&
+                                    quickPreviewRecipe == null &&
+                                    backStack.entries.size == 1,
+                            ) {
+                                activeSegment = HomeSegment.RECIPES
+                                scope.launch {
+                                    homePagerState.animateScrollToPage(page = 0)
+                                }
+                            }
                             val pagerOffsetFraction = (
                                 homePagerState.currentPage + homePagerState.currentPageOffsetFraction
                                 ).coerceIn(0f, 1f)
@@ -2052,28 +2065,38 @@ private fun ZbirkaAppRoot(
                                     summary
                                 },
                                 onRunApiPingDiagnostic = {
-                                    val key = container.secretStore.readApiKey(settings.aiProvider)
-                                    if (key == null) {
+                                    val configuredProviders = ua.zbirka.app.domain.model.AiProvider.entries.mapNotNull { provider ->
+                                        val savedKey = container.secretStore.readApiKey(provider)
+                                        if (savedKey.isNullOrBlank()) null else provider to savedKey
+                                    }
+                                    if (configuredProviders.isEmpty()) {
                                         localizedContext.getString(R.string.settings_ai_key_missing)
                                     } else {
-                                        container.geminiAiImportClient.pingActiveModel(
-                                            apiKey = key,
-                                            modelName = settings.aiModelName,
-                                            provider = settings.aiProvider,
-                                            customBaseUrl = settings.aiCustomBaseUrl,
-                                            fallbackModels = activeFallbacks,
-                                        ).fold(
-                                            onSuccess = { (model, ms) ->
-                                                val msg = "Ping OK (${settings.aiProvider.displayName}): model=$model (${ms}ms)"
-                                                AppEventLogger.log("DIAG_PING", msg)
-                                                msg
-                                            },
-                                            onFailure = { err ->
-                                                val msg = "Ping FAIL (${settings.aiProvider.displayName}): ${ImportErrorMapper.toUserMessage(localizedContext, err)}"
-                                                AppEventLogger.log("DIAG_PING", "$msg [${err.message}]")
-                                                msg
-                                            },
-                                        )
+                                        val lines = mutableListOf<String>()
+                                        for ((provider, key) in configuredProviders) {
+                                            val profile = settings.profileFor(provider)
+                                            val activeMarker = if (provider == settings.aiProvider) "*" else ""
+                                            val line = container.geminiAiImportClient.pingActiveModel(
+                                                apiKey = key,
+                                                modelName = profile.primaryModel,
+                                                provider = provider,
+                                                customBaseUrl = profile.customBaseUrl,
+                                                fallbackModels = profile.fallbackModels,
+                                            ).fold(
+                                                onSuccess = { (model, ms) ->
+                                                    val msg = "OK$activeMarker ${provider.displayName}: $model (${ms}ms)"
+                                                    AppEventLogger.log("DIAG_PING", msg)
+                                                    msg
+                                                },
+                                                onFailure = { err ->
+                                                    val msg = "FAIL$activeMarker ${provider.displayName}: ${ImportErrorMapper.toUserMessage(localizedContext, err)}"
+                                                    AppEventLogger.log("DIAG_PING", "$msg [${err.message}]")
+                                                    msg
+                                                },
+                                            )
+                                            lines += line
+                                        }
+                                        lines.joinToString("\n")
                                     }
                                 },
                                 onRunIntegrityDiagnostic = {

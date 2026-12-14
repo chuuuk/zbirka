@@ -601,7 +601,11 @@ fun RecipesHomeScreen(
                                 verticalArrangement = Arrangement.spacedBy(spacing.md),
                             ) {
                                 if (state.recipeDrafts.isNotEmpty() && state.filter.query.isBlank() && state.selectedCustomListId == null) {
-                                    items(state.recipeDrafts, key = { "draft_${it.id.value}" }) { draft ->
+                                    items(
+                                        items = state.recipeDrafts,
+                                        key = { "draft_${it.id.value}" },
+                                        span = { GridItemSpan(maxLineSpan) },
+                                    ) { draft ->
                                         Box(modifier = Modifier.animateItem()) {
                                             RecipeDraftCard(
                                                 draft = draft,
