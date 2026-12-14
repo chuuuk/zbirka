@@ -9,6 +9,7 @@ import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -227,6 +230,45 @@ fun ShoppingListScreen(
                         }
                     }
 
+                    // Contextual quick Ukrainian quantity chips when typing a new product name
+                    if (newItemRaw.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(spacing.xs))
+                        val quickQuantities = remember(isUkrainianLocale) {
+                            if (isUkrainianLocale) {
+                                listOf("1 л", "500 мл", "1 кг", "500 г", "200 г", "1 шт", "1 уп")
+                            } else {
+                                listOf("1 l", "500 ml", "1 kg", "500 g", "200 g", "1 pcs", "1 pack")
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                        ) {
+                            quickQuantities.forEach { qtyChip ->
+                                Box(
+                                    modifier = Modifier
+                                        .clip(shapes.chip)
+                                        .background(colors.surface)
+                                        .border(sizes.borderThin, colors.cardBorder, shapes.chip)
+                                        .clickable {
+                                            onAddItem("${newItemRaw.trim()} $qtyChip")
+                                            newItemRaw = ""
+                                        }
+                                        .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                                ) {
+                                    Text(
+                                        text = qtyChip,
+                                        style = typography.caption,
+                                        color = colors.accent,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     // Clear checked / Clear all controls
                     if (items.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(spacing.sm))
@@ -384,83 +426,165 @@ fun ShoppingListScreen(
                 }
             }
 
-            // Bottom Copy & Share actions
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .background(colors.background)
-                    .navigationBarsPadding()
-                    .padding(horizontal = spacing.screenHorizontal, vertical = spacing.sm),
-                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-            ) {
-                Row(
+            // Bottom Copy & Share actions (adapts vertically for large system font scales)
+            val isLargeFont = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f
+            if (isLargeFont) {
+                Column(
                     modifier = Modifier
-                        .weight(1f)
-                        .height(sizes.primaryActionHeight)
-                        .clip(shapes.buttonLarge)
-                        .background(colors.bannerBackground)
-                        .border(sizes.borderThin, colors.cardBorder, shapes.buttonLarge)
-                        .clickable(enabled = items.isNotEmpty()) {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            clipboard?.setPrimaryClip(ClipData.newPlainText(displayTitle, plainText))
-                            copiedFeedback = true
-                        },
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .background(colors.background)
+                        .navigationBarsPadding()
+                        .padding(horizontal = spacing.screenHorizontal, vertical = spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(spacing.xs),
                 ) {
-                    if (!copiedFeedback) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = sizes.primaryActionHeight)
+                            .clip(shapes.buttonLarge)
+                            .background(colors.bannerBackground)
+                            .border(sizes.borderThin, colors.cardBorder, shapes.buttonLarge)
+                            .clickable(enabled = items.isNotEmpty()) {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                clipboard?.setPrimaryClip(ClipData.newPlainText(displayTitle, plainText))
+                                copiedFeedback = true
+                            }
+                            .padding(horizontal = spacing.md, vertical = spacing.xs),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (!copiedFeedback) {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentCopy,
+                                contentDescription = null,
+                                tint = colors.accent,
+                                modifier = Modifier.size(sizes.iconSm),
+                            )
+                            Spacer(modifier = Modifier.width(spacing.xs))
+                        }
+                        Text(
+                            text = stringResource(
+                                if (copiedFeedback) R.string.shopping_copied_short else R.string.action_copy,
+                            ),
+                            style = typography.button,
+                            color = colors.bannerText,
+                            maxLines = 2,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = sizes.primaryActionHeight)
+                            .clip(shapes.buttonLarge)
+                            .background(colors.accent)
+                            .clickable(enabled = items.isNotEmpty()) {
+                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, displayTitle)
+                                    putExtra(Intent.EXTRA_TEXT, plainText)
+                                }
+                                launchIntentSafely(context, Intent.createChooser(shareIntent, displayTitle))
+                            }
+                            .padding(horizontal = spacing.md, vertical = spacing.xs),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Icon(
-                            imageVector = Icons.Rounded.ContentCopy,
+                            imageVector = Icons.Rounded.Share,
                             contentDescription = null,
-                            tint = colors.accent,
+                            tint = colors.onAccent,
                             modifier = Modifier.size(sizes.iconSm),
                         )
                         Spacer(modifier = Modifier.width(spacing.xs))
+                        Text(
+                            text = stringResource(R.string.action_share),
+                            style = typography.button,
+                            color = colors.onAccent,
+                            maxLines = 2,
+                        )
                     }
-                    Text(
-                        text = stringResource(
-                            if (copiedFeedback) R.string.shopping_copied_short else R.string.action_copy,
-                        ),
-                        style = typography.button,
-                        color = colors.bannerText,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
-
+            } else {
                 Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .height(sizes.primaryActionHeight)
-                        .clip(shapes.buttonLarge)
-                        .background(colors.accent)
-                        .clickable(enabled = items.isNotEmpty()) {
-                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_SUBJECT, displayTitle)
-                                putExtra(Intent.EXTRA_TEXT, plainText)
-                            }
-                            launchIntentSafely(context, Intent.createChooser(shareIntent, displayTitle))
-                        },
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .background(colors.background)
+                        .navigationBarsPadding()
+                        .padding(horizontal = spacing.screenHorizontal, vertical = spacing.sm),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Share,
-                        contentDescription = null,
-                        tint = colors.onAccent,
-                        modifier = Modifier.size(sizes.iconSm),
-                    )
-                    Spacer(modifier = Modifier.width(spacing.xs))
-                    Text(
-                        text = stringResource(R.string.action_share),
-                        style = typography.button,
-                        color = colors.onAccent,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = sizes.primaryActionHeight)
+                            .clip(shapes.buttonLarge)
+                            .background(colors.bannerBackground)
+                            .border(sizes.borderThin, colors.cardBorder, shapes.buttonLarge)
+                            .clickable(enabled = items.isNotEmpty()) {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                clipboard?.setPrimaryClip(ClipData.newPlainText(displayTitle, plainText))
+                                copiedFeedback = true
+                            }
+                            .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (!copiedFeedback) {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentCopy,
+                                contentDescription = null,
+                                tint = colors.accent,
+                                modifier = Modifier.size(sizes.iconSm),
+                            )
+                            Spacer(modifier = Modifier.width(spacing.xs))
+                        }
+                        Text(
+                            text = stringResource(
+                                if (copiedFeedback) R.string.shopping_copied_short else R.string.action_copy,
+                            ),
+                            style = typography.button,
+                            color = colors.bannerText,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = sizes.primaryActionHeight)
+                            .clip(shapes.buttonLarge)
+                            .background(colors.accent)
+                            .clickable(enabled = items.isNotEmpty()) {
+                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, displayTitle)
+                                    putExtra(Intent.EXTRA_TEXT, plainText)
+                                }
+                                launchIntentSafely(context, Intent.createChooser(shareIntent, displayTitle))
+                            }
+                            .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Share,
+                            contentDescription = null,
+                            tint = colors.onAccent,
+                            modifier = Modifier.size(sizes.iconSm),
+                        )
+                        Spacer(modifier = Modifier.width(spacing.xs))
+                        Text(
+                            text = stringResource(R.string.action_share),
+                            style = typography.button,
+                            color = colors.onAccent,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                 }
             }
         }

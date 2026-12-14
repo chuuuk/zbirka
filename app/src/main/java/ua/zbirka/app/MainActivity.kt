@@ -1768,6 +1768,7 @@ private fun ZbirkaAppRoot(
                         is ZbirkaRoute.ManualEditor -> {
                             ManualRecipeEditorScreen(
                                 initialDraft = route.draft,
+                                isEditingExistingRecipe = route.existingRecipeId != null,
                                 existingRecipes = visibleLibraryRecipes,
                                 coverImagePath = editorCoverImagePath,
                                 onPickCoverPhoto = { coverPhotoPicker.launch("image/*") },
@@ -2291,6 +2292,17 @@ private fun ZbirkaAppRoot(
                                                     backStack = backStack.push(ZbirkaRoute.RecipeDetail(linkedId))
                                                 }
                                             },
+                                            onSelectTag = { tagName ->
+                                                val nextFilter = filter.copy(
+                                                    favoritesOnly = false,
+                                                    selectedTag = tagName,
+                                                )
+                                                activeSegment = HomeSegment.RECIPES
+                                                selectedCustomListId = null
+                                                filter = nextFilter
+                                                persistFilterState(nextFilter, null)
+                                                backStack = backStack.popToHome()
+                                            },
                                             onResolveIngredientTooltip = resolveIngredientTooltip,
                                         )
                                     }
@@ -2797,8 +2809,10 @@ private fun ZbirkaAppRoot(
                             showCustomListsSheet = false
                             assignListsRecipeId = null
                         },
-                        onCreateList = { name ->
+                        onCreateList = { rawName ->
                             scope.launch {
+                                val name = ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy.capitalizeFirst(rawName)
+                                if (name.isEmpty()) return@launch
                                 val listId = CustomListId(UUID.randomUUID().toString())
                                 val now = System.currentTimeMillis()
                                 val recipeId = assignListsRecipeId

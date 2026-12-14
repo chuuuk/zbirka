@@ -32,6 +32,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Celebration
+import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.RestaurantMenu
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -452,9 +455,18 @@ private fun CompactMenuRowCard(
     val sizes = ZbirkaTheme.sizes
     val shapes = ZbirkaTheme.shapes
 
-    val initial = menu.title.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "M"
     val formattedDate = remember(menu.eventDateIso) { formatReadableMenuDate(menu.eventDateIso) }
     val dateLabel = formattedDate ?: stringResource(R.string.menu_no_date)
+    val menuIcon = remember(menu.title, menu.eventDateIso) {
+        val lower = menu.title.lowercase()
+        when {
+            lower.contains("різдв") || lower.contains("новий рік") || lower.contains("народж") ||
+                lower.contains("свят") || lower.contains("christmas") || lower.contains("birthday") ||
+                lower.contains("великд") || lower.contains("easter") -> Icons.Rounded.Celebration
+            !menu.eventDateIso.isNullOrBlank() -> Icons.Rounded.Event
+            else -> Icons.Rounded.RestaurantMenu
+        }
+    }
 
     Row(
         modifier = Modifier
@@ -474,10 +486,11 @@ private fun CompactMenuRowCard(
                 .background(colors.mascotButtonBackground),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = initial,
-                style = typography.sectionHeading,
-                color = colors.accent,
+            Icon(
+                imageVector = menuIcon,
+                contentDescription = null,
+                tint = colors.accent,
+                modifier = Modifier.size(sizes.iconMd),
             )
         }
 

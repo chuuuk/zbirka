@@ -67,8 +67,8 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -452,7 +452,20 @@ fun RecipesHomeScreen(
                                 val isAllSelected = !state.filter.favoritesOnly &&
                                     state.filter.selectedTag == null &&
                                     state.selectedCustomListId == null
+                                val filterRowState = rememberLazyListState()
+                                LaunchedEffect(state.filter.selectedTag, state.availableTags, state.customLists) {
+                                    val selectedTag = state.filter.selectedTag ?: return@LaunchedEffect
+                                    val tagIdx = state.availableTags.indexOfFirst {
+                                        it.name.equals(selectedTag, ignoreCase = true)
+                                    }
+                                    if (tagIdx >= 0) {
+                                        // 2 static items ("All", "Favorites") + customLists before tags
+                                        val itemIndex = 2 + state.customLists.size + tagIdx
+                                        filterRowState.animateScrollToItem(itemIndex)
+                                    }
+                                }
                                 LazyRow(
+                                    state = filterRowState,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .zIndex(0f),
@@ -626,6 +639,7 @@ fun RecipesHomeScreen(
                                                 recipe = recipe,
                                                 onClick = { onOpenRecipe(recipe) },
                                                 onQuickPreview = { onOpenQuickPreview(recipe) },
+                                                onToggleFavorite = { onToggleFavorite(recipe) },
                                             )
                                         }
                                     }
@@ -1224,12 +1238,21 @@ private fun SortSelectorPill(
     val shapes = ZbirkaTheme.shapes
     var expanded by remember { mutableStateOf(false) }
 
+    val isNonDefaultSort = current != RecipeSortOption.RECENT
+
     Box {
         Row(
             modifier = Modifier
                 .heightIn(min = sizes.minTouchTarget)
                 .clip(shapes.iconControl)
-                .background(colors.surface)
+                .background(if (isNonDefaultSort) colors.accent.copy(alpha = 0.14f) else colors.surface)
+                .then(
+                    if (isNonDefaultSort) {
+                        Modifier.border(sizes.borderThin, colors.accent, shapes.iconControl)
+                    } else {
+                        Modifier
+                    },
+                )
                 .clickable { expanded = true }
                 .padding(horizontal = spacing.sm, vertical = spacing.xs),
             verticalAlignment = Alignment.CenterVertically,
@@ -1237,14 +1260,14 @@ private fun SortSelectorPill(
             Icon(
                 imageVector = Icons.Rounded.SwapVert,
                 contentDescription = null,
-                tint = colors.ink,
+                tint = if (isNonDefaultSort) colors.accent else colors.ink,
                 modifier = Modifier.size(sizes.iconSm),
             )
             Spacer(modifier = Modifier.width(spacing.xs))
             Text(
                 text = sortOptionLabel(current),
                 style = typography.chip,
-                color = colors.ink,
+                color = if (isNonDefaultSort) colors.accent else colors.ink,
             )
         }
 
@@ -1380,6 +1403,7 @@ private fun RecipeGridCard(
     recipe: Recipe,
     onClick: () -> Unit,
     onQuickPreview: () -> Unit,
+    onToggleFavorite: () -> Unit,
 ) {
     val colors = ZbirkaTheme.colors
     val typography = ZbirkaTheme.typography
@@ -1413,15 +1437,19 @@ private fun RecipeGridCard(
                     .align(Alignment.TopEnd)
                     .padding(spacing.xs)
                     .size(sizes.minTouchTarget)
-                    .clip(shapes.iconControl)
-                    .background(colors.surface)
-                    .clickable(onClick = onQuickPreview),
+                    .clip(CircleShape)
+                    .background(colors.surface.copy(alpha = 0.92f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onToggleFavorite,
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Visibility,
-                    contentDescription = stringResource(R.string.quick_preview_action),
-                    tint = colors.ink,
+                    imageVector = if (recipe.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    contentDescription = stringResource(R.string.action_favorite),
+                    tint = if (recipe.isFavorite) colors.favorite else colors.ink,
                     modifier = Modifier.size(sizes.iconSm),
                 )
             }

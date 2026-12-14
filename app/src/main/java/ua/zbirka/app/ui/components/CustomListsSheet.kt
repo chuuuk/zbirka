@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -119,10 +120,10 @@ fun CustomListsSheet(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(sizes.searchBarHeight)
+                        .heightIn(min = sizes.searchBarHeight)
                         .clip(shapes.button)
                         .background(colors.surface)
-                        .padding(horizontal = spacing.md),
+                        .padding(horizontal = spacing.md, vertical = spacing.xs),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     if (newListName.isEmpty()) {
@@ -148,7 +149,10 @@ fun CustomListsSheet(
                         .clip(shapes.button)
                         .background(if (newListName.isNotBlank()) colors.accent else colors.surfaceMuted)
                         .clickable(enabled = newListName.isNotBlank()) {
-                            onCreateList(newListName.trim())
+                            val capitalized = ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy.capitalizeFirst(newListName)
+                            if (capitalized.isNotEmpty()) {
+                                onCreateList(capitalized)
+                            }
                             newListName = ""
                         }
                         .padding(horizontal = spacing.md),

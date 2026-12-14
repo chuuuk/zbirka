@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -193,6 +194,7 @@ object ManualRecipeAiMerger {
 @Composable
 fun ManualRecipeEditorScreen(
     initialDraft: RecipeDraft?,
+    isEditingExistingRecipe: Boolean = false,
     existingRecipes: List<Recipe>,
     coverImagePath: String?,
     onPickCoverPhoto: () -> Unit,
@@ -343,28 +345,49 @@ fun ManualRecipeEditorScreen(
     val currentDraft = buildCurrentDraft()
     val validation = remember(currentDraft) { DraftValidationPolicy.validate(currentDraft) }
 
-    // Automatic local draft autosave whenever meaningful fields change
-    LaunchedEffect(
-        title,
-        description,
+    // Capture initial snapshot so opening an existing recipe and exiting without edits never creates a duplicate draft
+    val initialSnapshot = remember(draftId) {
+        listOf(
+            initialDraft?.title.orEmpty().trim(),
+            initialDraft?.description.orEmpty().trim(),
+            initialDraft?.prepTimeMinutes?.toString().orEmpty(),
+            initialDraft?.cookTimeMinutes?.toString().orEmpty(),
+            (initialDraft?.servings ?: 2).toString(),
+            (initialDraft?.difficulty ?: Difficulty.MEDIUM).name,
+            initialDraft?.tags?.joinToString(", ") { it.name }.orEmpty().trim(),
+            initialDraft?.ingredientGroups?.flatMap { it.ingredients }.orEmpty().toString(),
+            initialDraft?.steps.orEmpty().toString(),
+            initialDraft?.linkedRecipeIds.orEmpty().toString(),
+            (coverImagePath ?: initialDraft?.coverImagePath).orEmpty(),
+            initialDraft?.rawInputText.orEmpty().trim(),
+        )
+    }
+    val currentSnapshot = listOf(
+        title.trim(),
+        description.trim(),
         prepMinutesText,
         cookMinutesText,
-        servings,
-        difficulty,
-        tagsText,
-        ingredients,
-        steps,
-        linkedRecipeIds,
-        activeCoverImagePath,
-        plainRecipeText,
-    ) {
-        if (validation.shouldAutoSave) {
+        servings.toString(),
+        difficulty.name,
+        tagsText.trim(),
+        ingredients.toString(),
+        steps.toString(),
+        linkedRecipeIds.toString(),
+        activeCoverImagePath.orEmpty(),
+        plainRecipeText.trim(),
+    )
+    val hasActualChanges = currentSnapshot != initialSnapshot
+    val shouldPersistDraft = hasActualChanges && validation.shouldAutoSave
+
+    // Automatic local draft autosave only when the user actually modified fields
+    LaunchedEffect(currentSnapshot) {
+        if (shouldPersistDraft) {
             onAutoSaveDraft(currentDraft)
         }
     }
 
     BackHandler {
-        if (validation.shouldAutoSave) {
+        if (shouldPersistDraft) {
             onAutoSaveDraft(buildCurrentDraft())
         }
         onBack()
@@ -393,7 +416,7 @@ fun ManualRecipeEditorScreen(
                             .background(colors.surface)
                             .border(sizes.borderThin, colors.blockBorder, shapes.iconControl)
                             .clickable {
-                                if (validation.shouldAutoSave) onAutoSaveDraft(buildCurrentDraft())
+                                if (shouldPersistDraft) onAutoSaveDraft(buildCurrentDraft())
                                 onBack()
                             },
                         contentAlignment = Alignment.Center,
@@ -407,7 +430,9 @@ fun ManualRecipeEditorScreen(
                     }
 
                     Text(
-                        text = stringResource(R.string.create_recipe_title),
+                        text = stringResource(
+                            if (isEditingExistingRecipe) R.string.edit_recipe_title else R.string.create_recipe_title,
+                        ),
                         style = typography.sectionHeading,
                         color = colors.ink,
                         maxLines = 1,
@@ -477,12 +502,12 @@ fun ManualRecipeEditorScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(sizes.primaryActionHeight)
+                            .heightIn(min = sizes.primaryActionHeight)
                             .clip(shapes.button)
                             .background(colors.surface)
                             .border(sizes.borderThin, colors.outline, shapes.button)
                             .clickable(onClick = onPickCoverPhoto)
-                            .padding(horizontal = spacing.md),
+                            .padding(horizontal = spacing.md, vertical = spacing.xs),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
@@ -1020,6 +1045,41 @@ fun ManualRecipeEditorScreen(
                 )
                 Spacer(modifier = Modifier.height(spacing.xs))
 
+                var editingIngredientIdx by remember(draftId) { mutableStateOf<Int?>(null) }
+                var editIngredientName by remember { mutableStateOf("") }
+                var editIngredientQty by remember { mutableStateOf("") }
+                val isUkEditorLocale = remember(editorContext) {
+                    val lang = editorContext.resources.configuration.locales.get(0)?.language.orEmpty()
+                    lang.isBlank() || lang.equals("uk", ignoreCase = true)
+                }
+
+                fun commitInlineIngredientEdit(index: Int) {
+                    val existing = ingredients.getOrNull(index) ?: return
+                    val cleanName = editIngredientName.trim()
+                    if (cleanName.isNotEmpty()) {
+                        val cleanQty = editIngredientQty.trim()
+                        val updated = if (cleanQty.isBlank()) {
+                            existing.copy(
+                                name = cleanName,
+                                normalizedName = IngredientParser.normalizeIngredientName(cleanName),
+                                amount = null,
+                                amountMax = null,
+                                unit = ua.zbirka.app.domain.model.MeasurementUnit.TO_TASTE,
+                                customUnit = null,
+                            )
+                        } else {
+                            val parsed = IngredientParser.parse("$cleanName $cleanQty", id = existing.id)
+                            parsed.copy(
+                                name = cleanName,
+                                normalizedName = IngredientParser.normalizeIngredientName(cleanName),
+                                suggestedUnits = existing.suggestedUnits,
+                            )
+                        }
+                        ingredients = ingredients.toMutableList().apply { this[index] = updated }
+                    }
+                    editingIngredientIdx = null
+                }
+
                 Column(
                     modifier = Modifier.animateContentSize(
                         animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
@@ -1027,38 +1087,139 @@ fun ManualRecipeEditorScreen(
                     verticalArrangement = Arrangement.spacedBy(spacing.xs),
                 ) {
                     ingredients.forEachIndexed { idx, ing ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(shapes.button)
-                                .background(colors.surface)
-                                .padding(horizontal = spacing.md, vertical = spacing.xs),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = ing.name,
-                                style = typography.body,
-                                color = colors.ink,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                text = formatIngredientQuantity(ing),
-                                style = typography.cardTitle,
-                                color = colors.ink,
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .size(sizes.minTouchTarget)
-                                    .clip(CircleShape)
-                                    .clickable { ingredients = ingredients.filterIndexed { i, _ -> i != idx } },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = null,
-                                    tint = colors.inkMuted,
-                                    modifier = Modifier.size(sizes.iconSm),
+                        val isEditingThis = editingIngredientIdx == idx
+                        if (isEditingThis) {
+                            val unitChips = remember(editIngredientName, ing.suggestedUnits, isUkEditorLocale) {
+                                ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy.suggestUnitsForIngredient(
+                                    ingredientName = editIngredientName.ifBlank { ing.name },
+                                    aiSuggestedUnits = ing.suggestedUnits,
+                                    isUkrainian = isUkEditorLocale,
                                 )
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(shapes.button)
+                                    .background(colors.surface)
+                                    .border(sizes.borderThin, colors.accent, shapes.button)
+                                    .padding(spacing.sm),
+                                verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(modifier = Modifier.weight(1.4f)) {
+                                        SimpleInputBox(
+                                            value = editIngredientName,
+                                            onValueChange = { editIngredientName = it },
+                                            placeholder = stringResource(R.string.review_ingredient_name_hint),
+                                        )
+                                    }
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        SimpleInputBox(
+                                            value = editIngredientQty,
+                                            onValueChange = { editIngredientQty = it },
+                                            placeholder = stringResource(R.string.review_ingredient_qty_hint),
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(sizes.minTouchTarget)
+                                            .clip(CircleShape)
+                                            .background(colors.accent)
+                                            .clickable { commitInlineIngredientEdit(idx) },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = stringResource(R.string.action_save),
+                                            tint = colors.onAccent,
+                                            modifier = Modifier.size(sizes.iconSm),
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                                ) {
+                                    unitChips.forEach { unitLabel ->
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(shapes.chip)
+                                                .background(colors.surfaceMuted)
+                                                .border(sizes.borderThin, colors.blockBorder, shapes.chip)
+                                                .clickable {
+                                                    val numPart = Regex("""^[\d.,/\-\s]+""").find(editIngredientQty.trim())?.value?.trim().orEmpty()
+                                                    editIngredientQty = if (unitLabel == "за смаком" || unitLabel == "to taste") {
+                                                        unitLabel
+                                                    } else if (numPart.isNotEmpty()) {
+                                                        "$numPart $unitLabel"
+                                                    } else {
+                                                        unitLabel
+                                                    }
+                                                }
+                                                .padding(horizontal = spacing.sm, vertical = spacing.xxs),
+                                        ) {
+                                            Text(
+                                                text = unitLabel,
+                                                style = typography.caption,
+                                                color = colors.ink,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            val formattedIngQty = formatIngredientQuantity(ing)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(shapes.button)
+                                    .background(colors.surface)
+                                    .clickable {
+                                        editingIngredientIdx = idx
+                                        editIngredientName = ing.name
+                                        editIngredientQty = formattedIngQty
+                                    }
+                                    .padding(horizontal = spacing.md, vertical = spacing.xs),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = ing.name,
+                                    style = typography.body,
+                                    color = colors.ink,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Spacer(modifier = Modifier.width(spacing.sm))
+                                Text(
+                                    text = formattedIngQty,
+                                    style = typography.cardTitle,
+                                    color = colors.ink,
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(sizes.minTouchTarget)
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            if (editingIngredientIdx == idx) editingIngredientIdx = null
+                                            ingredients = ingredients.filterIndexed { i, _ -> i != idx }
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = null,
+                                        tint = colors.inkMuted,
+                                        modifier = Modifier.size(sizes.iconSm),
+                                    )
+                                }
                             }
                         }
                     }

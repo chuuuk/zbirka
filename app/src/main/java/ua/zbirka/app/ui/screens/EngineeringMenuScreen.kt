@@ -173,6 +173,17 @@ fun EngineeringMenuScreen(
                     }
 
                     Text(
+                        text = stringResource(R.string.changelog_1_2_8_title),
+                        style = typography.cardTitle,
+                        color = colors.accent,
+                    )
+                    Text(
+                        text = stringResource(R.string.changelog_1_2_8_body),
+                        style = typography.caption,
+                        color = colors.ink,
+                    )
+                    Spacer(modifier = Modifier.height(spacing.xs))
+                    Text(
                         text = stringResource(R.string.changelog_1_2_7_title),
                         style = typography.cardTitle,
                         color = colors.accent,
@@ -395,7 +406,13 @@ fun EngineeringMenuScreen(
                         )
                         DiagnosticRow(
                             "Library",
-                            "$recipeCount recipes · $menuCount menus · $customListCount lists · $draftCount drafts",
+                            stringResource(
+                                R.string.engineering_diag_library_summary,
+                                recipeCount,
+                                menuCount,
+                                customListCount,
+                                draftCount,
+                            ),
                         )
                     }
 

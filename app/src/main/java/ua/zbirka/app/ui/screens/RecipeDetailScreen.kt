@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -111,6 +112,7 @@ fun RecipeDetailScreen(
     onEditRecipe: ((Recipe) -> Unit)? = onFillRecipeManually,
     onStartStepTimer: (label: String, seconds: Int) -> Unit,
     onOpenLinkedRecipe: (RecipeId) -> Unit,
+    onSelectTag: (String) -> Unit = {},
     onResolveIngredientTooltip: (suspend (ingredientName: String, recipeTitle: String) -> Result<IngredientExplanation>)? = null,
 ) {
     val context = LocalContext.current
@@ -188,6 +190,24 @@ fun RecipeDetailScreen(
                                     Modifier
                                 },
                             ),
+                    )
+
+                    // Top gradient scrim under status bar so system clock & icons remain legible over bright/busy covers
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.TopCenter)
+                            .background(
+                                androidx.compose.ui.graphics.Brush.verticalGradient(
+                                    colors = listOf(
+                                        colors.background.copy(alpha = 0.78f),
+                                        colors.background.copy(alpha = 0.32f),
+                                        androidx.compose.ui.graphics.Color.Transparent,
+                                    ),
+                                ),
+                            )
+                            .statusBarsPadding()
+                            .height(sizes.iconControl),
                     )
 
                     Row(
@@ -328,6 +348,7 @@ fun RecipeDetailScreen(
                                                 Modifier.border(sizes.borderThin, colors.outline, shapes.chip)
                                             },
                                         )
+                                        .clickable { onSelectTag(tag.name) }
                                         .padding(horizontal = spacing.sm, vertical = spacing.xs),
                                 ) {
                                     Text(
@@ -994,7 +1015,8 @@ fun RecipeDetailScreen(
                 )
             }
 
-            // Sticky opaque bottom bar with crisp top border: neutral Edit (left) + primary accent Cook (right)
+            // Sticky opaque bottom bar with crisp top border: neutral Edit + primary accent Cook (adapts for large font scales)
+            val isLargeFontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -1002,66 +1024,132 @@ fun RecipeDetailScreen(
                     .background(colors.background),
             ) {
                 HorizontalDivider(thickness = sizes.borderThin, color = colors.blockBorder)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = spacing.screenHorizontal, vertical = spacing.sm),
-                    horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-                ) {
-                    Row(
+                if (isLargeFontScale) {
+                    Column(
                         modifier = Modifier
-                            .weight(1f)
-                            .height(sizes.primaryActionHeight)
-                            .clip(shapes.buttonLarge)
-                            .background(colors.surfaceMuted)
-                            .border(sizes.borderThin, colors.outline, shapes.buttonLarge)
-                            .clickable(enabled = onEditRecipe != null) {
-                                onEditRecipe?.invoke(recipe)
-                            },
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = spacing.screenHorizontal, vertical = spacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(spacing.xs),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
-                            contentDescription = null,
-                            tint = colors.ink,
-                            modifier = Modifier.size(sizes.iconSm),
-                        )
-                        Spacer(modifier = Modifier.width(spacing.xs))
-                        Text(
-                            text = stringResource(R.string.action_edit_recipe),
-                            style = typography.button,
-                            color = colors.ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = sizes.primaryActionHeight)
+                                .clip(shapes.buttonLarge)
+                                .background(colors.surfaceMuted)
+                                .border(sizes.borderThin, colors.outline, shapes.buttonLarge)
+                                .clickable(enabled = onEditRecipe != null) {
+                                    onEditRecipe?.invoke(recipe)
+                                }
+                                .padding(horizontal = spacing.md, vertical = spacing.xs),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = null,
+                                tint = colors.ink,
+                                modifier = Modifier.size(sizes.iconSm),
+                            )
+                            Spacer(modifier = Modifier.width(spacing.xs))
+                            Text(
+                                text = stringResource(R.string.action_edit_recipe),
+                                style = typography.button,
+                                color = colors.ink,
+                                maxLines = 2,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = sizes.primaryActionHeight)
+                                .clip(shapes.buttonLarge)
+                                .background(colors.accent)
+                                .clickable { onStartCookMode(scaledRecipe) }
+                                .padding(horizontal = spacing.md, vertical = spacing.xs),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                tint = colors.onAccent,
+                                modifier = Modifier.size(sizes.iconMd),
+                            )
+                            Spacer(modifier = Modifier.width(spacing.xxs))
+                            Text(
+                                text = stringResource(R.string.action_cook),
+                                style = typography.button,
+                                color = colors.onAccent,
+                                maxLines = 2,
+                            )
+                        }
                     }
-
+                } else {
                     Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .height(sizes.primaryActionHeight)
-                            .clip(shapes.buttonLarge)
-                            .background(colors.accent)
-                            .clickable { onStartCookMode(scaledRecipe) },
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = spacing.screenHorizontal, vertical = spacing.sm),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = null,
-                            tint = colors.onAccent,
-                            modifier = Modifier.size(sizes.iconMd),
-                        )
-                        Spacer(modifier = Modifier.width(spacing.xxs))
-                        Text(
-                            text = stringResource(R.string.action_cook),
-                            style = typography.button,
-                            color = colors.onAccent,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = sizes.primaryActionHeight)
+                                .clip(shapes.buttonLarge)
+                                .background(colors.surfaceMuted)
+                                .border(sizes.borderThin, colors.outline, shapes.buttonLarge)
+                                .clickable(enabled = onEditRecipe != null) {
+                                    onEditRecipe?.invoke(recipe)
+                                }
+                                .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = null,
+                                tint = colors.ink,
+                                modifier = Modifier.size(sizes.iconSm),
+                            )
+                            Spacer(modifier = Modifier.width(spacing.xs))
+                            Text(
+                                text = stringResource(R.string.action_edit_recipe),
+                                style = typography.button,
+                                color = colors.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = sizes.primaryActionHeight)
+                                .clip(shapes.buttonLarge)
+                                .background(colors.accent)
+                                .clickable { onStartCookMode(scaledRecipe) }
+                                .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                tint = colors.onAccent,
+                                modifier = Modifier.size(sizes.iconMd),
+                            )
+                            Spacer(modifier = Modifier.width(spacing.xxs))
+                            Text(
+                                text = stringResource(R.string.action_cook),
+                                style = typography.button,
+                                color = colors.onAccent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
@@ -1082,8 +1170,10 @@ private fun RecipeStatCard(
     val sizes = ZbirkaTheme.sizes
     val shapes = ZbirkaTheme.shapes
 
+    val isLargeFont = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f
     Column(
         modifier = modifier
+            .heightIn(min = sizes.minTouchTarget)
             .clip(shapes.card)
             .background(colors.surface)
             .border(sizes.borderThin, colors.cardBorder, shapes.card)
@@ -1100,18 +1190,18 @@ private fun RecipeStatCard(
             text = value,
             style = typography.cardTitle,
             color = colors.ink,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier.zbirkaMarquee(),
+            maxLines = if (isLargeFont) 2 else 1,
+            softWrap = isLargeFont,
+            overflow = TextOverflow.Ellipsis,
         )
         Spacer(modifier = Modifier.height(spacing.xxs))
         Text(
             text = label,
             style = typography.caption,
             color = colors.inkMuted,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier.zbirkaMarquee(),
+            maxLines = if (isLargeFont) 2 else 1,
+            softWrap = isLargeFont,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

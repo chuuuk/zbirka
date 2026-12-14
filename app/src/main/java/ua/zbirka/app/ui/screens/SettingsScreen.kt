@@ -44,7 +44,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -543,46 +545,92 @@ fun SettingsScreen(
                         color = colors.ink,
                     )
                     Spacer(modifier = Modifier.height(spacing.xs))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(shapes.button)
-                            .background(colors.surfaceMuted)
-                            .padding(spacing.xxs),
-                    ) {
-                        listOf(
-                            AppLocale.System to stringResource(R.string.language_system),
-                            AppLocale.Ukrainian to stringResource(R.string.language_ukrainian),
-                            AppLocale.English to stringResource(R.string.language_english),
-                        ).forEach { (locale, label) ->
-                            val selected = settings.language == locale
-                            val langBg by animateColorAsState(
-                                targetValue = if (selected) colors.accent else colors.surfaceMuted,
-                                animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
-                                label = "lang_pill_bg",
-                            )
-                            val langInk by animateColorAsState(
-                                targetValue = if (selected) colors.onAccent else colors.ink,
-                                animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
-                                label = "lang_pill_ink",
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = sizes.minTouchTarget)
-                                    .clip(shapes.iconControl)
-                                    .background(langBg)
-                                    .clickable { onUpdateLanguage(locale) }
-                                    .padding(horizontal = spacing.xs),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = typography.chip,
-                                    color = langInk,
-                                    maxLines = 1,
-                                    softWrap = false,
+                    val isLargeFontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f
+                    val languageOptions = listOf(
+                        Triple(AppLocale.System, stringResource(R.string.language_system), 1.32f),
+                        Triple(AppLocale.Ukrainian, stringResource(R.string.language_ukrainian), 1.05f),
+                        Triple(AppLocale.English, stringResource(R.string.language_english), 0.88f),
+                    )
+                    if (isLargeFontScale) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(shapes.button)
+                                .background(colors.surfaceMuted)
+                                .padding(spacing.xxs),
+                            verticalArrangement = Arrangement.spacedBy(spacing.xxs),
+                        ) {
+                            languageOptions.forEach { (locale, label, _) ->
+                                val selected = settings.language == locale
+                                val langBg by animateColorAsState(
+                                    targetValue = if (selected) colors.accent else colors.surfaceMuted,
+                                    animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
+                                    label = "lang_pill_bg",
                                 )
+                                val langInk by animateColorAsState(
+                                    targetValue = if (selected) colors.onAccent else colors.ink,
+                                    animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
+                                    label = "lang_pill_ink",
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = sizes.minTouchTarget)
+                                        .clip(shapes.iconControl)
+                                        .background(langBg)
+                                        .clickable { onUpdateLanguage(locale) }
+                                        .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = typography.chip,
+                                        color = langInk,
+                                        maxLines = 2,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(shapes.button)
+                                .background(colors.surfaceMuted)
+                                .padding(spacing.xxs),
+                        ) {
+                            languageOptions.forEach { (locale, label, weightValue) ->
+                                val selected = settings.language == locale
+                                val langBg by animateColorAsState(
+                                    targetValue = if (selected) colors.accent else colors.surfaceMuted,
+                                    animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
+                                    label = "lang_pill_bg",
+                                )
+                                val langInk by animateColorAsState(
+                                    targetValue = if (selected) colors.onAccent else colors.ink,
+                                    animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
+                                    label = "lang_pill_ink",
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .weight(weightValue)
+                                        .heightIn(min = sizes.minTouchTarget)
+                                        .clip(shapes.iconControl)
+                                        .background(langBg)
+                                        .clickable { onUpdateLanguage(locale) }
+                                        .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = typography.chip,
+                                        color = langInk,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
@@ -604,7 +652,10 @@ fun SettingsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { aiSpoilerExpanded = !aiSpoilerExpanded },
+                            .clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null,
+                            ) { aiSpoilerExpanded = !aiSpoilerExpanded },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(
@@ -628,20 +679,30 @@ fun SettingsScreen(
                                 style = typography.cardTitle,
                                 color = colors.ink,
                             )
-                            Text(
-                                text = buildString {
-                                    append(settings.aiProvider.displayName)
-                                    append(" · ")
-                                    append(
-                                        stringResource(
-                                            if (hasApiKey) R.string.settings_ai_key_saved else R.string.settings_ai_key_missing,
-                                        ),
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+                            ) {
+                                val rawKeyStatus = stringResource(
+                                    if (hasApiKey) R.string.settings_ai_key_saved else R.string.settings_ai_key_missing,
+                                ).trim().trimEnd('·', '.', '•').trim()
+                                Text(
+                                    text = "${settings.aiProvider.displayName} · $rawKeyStatus",
+                                    style = typography.caption,
+                                    color = colors.inkMuted,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                if (hasApiKey) {
+                                    Icon(
+                                        imageVector = androidx.compose.material.icons.Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        tint = colors.accent,
+                                        modifier = Modifier.size(sizes.iconSm),
                                     )
-                                },
-                                style = typography.caption,
-                                color = colors.inkMuted,
-                                maxLines = 1,
-                            )
+                                }
+                            }
                         }
                         Icon(
                             imageVector = if (aiSpoilerExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
@@ -1230,6 +1291,26 @@ fun SettingsScreen(
                         }
                     }
 
+                    androidx.compose.foundation.Canvas(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(sizes.borderThin),
+                    ) {
+                        drawLine(
+                            color = colors.blockBorder,
+                            start = androidx.compose.ui.geometry.Offset(0f, size.height / 2f),
+                            end = androidx.compose.ui.geometry.Offset(size.width, size.height / 2f),
+                            strokeWidth = size.height,
+                            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(
+                                floatArrayOf(
+                                    sizes.dashedBorderDashLength.toPx(),
+                                    sizes.dashedBorderGapLength.toPx(),
+                                ),
+                                0f,
+                            ),
+                        )
+                    }
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1280,106 +1361,9 @@ fun SettingsScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(spacing.lg))
-
-                // Manual GitHub Releases update check button directly above footer
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .animateContentSize(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing)),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = sizes.primaryActionHeight)
-                            .clip(shapes.button)
-                            .background(colors.surface)
-                            .border(sizes.borderThin, colors.outline, shapes.button)
-                            .clickable(enabled = !isCheckingUpdates) {
-                                isCheckingUpdates = true
-                                updateStatusMessage = null
-                                scope.launch {
-                                    when (val result = onCheckForUpdates()) {
-                                        is UpdateCheckResult.UpdateAvailable -> {
-                                            updateStatusMessage = null
-                                            onUpdateAvailable(result.release)
-                                        }
-                                        is UpdateCheckResult.UpToDate -> {
-                                            updateStatusMessage = context.getString(
-                                                R.string.settings_updates_up_to_date,
-                                                result.currentVersion,
-                                            )
-                                        }
-                                        UpdateCheckResult.Offline -> {
-                                            updateStatusMessage = context.getString(R.string.settings_updates_offline)
-                                        }
-                                        is UpdateCheckResult.Error -> {
-                                            updateStatusMessage = context.getString(R.string.settings_updates_error)
-                                        }
-                                    }
-                                    isCheckingUpdates = false
-                                }
-                            }
-                            .padding(horizontal = spacing.md, vertical = spacing.sm),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (isCheckingUpdates) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(sizes.updateSpinnerSize),
-                                strokeWidth = sizes.borderAccent,
-                                color = colors.accent,
-                            )
-                            Spacer(modifier = Modifier.width(spacing.sm))
-                            Text(
-                                text = stringResource(R.string.settings_updates_checking),
-                                style = typography.button,
-                                color = colors.inkMuted,
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.SystemUpdate,
-                                contentDescription = null,
-                                tint = colors.accent,
-                                modifier = Modifier.size(sizes.iconSm),
-                            )
-                            Spacer(modifier = Modifier.width(spacing.xs))
-                            Text(
-                                text = stringResource(R.string.settings_check_updates),
-                                style = typography.button,
-                                color = colors.ink,
-                            )
-                        }
-                    }
-
-                    AnimatedVisibility(
-                        visible = updateStatusMessage != null,
-                        enter = expandVertically(
-                            tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing),
-                        ) + fadeIn(
-                            tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing),
-                        ),
-                        exit = shrinkVertically(
-                            tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
-                        ) + fadeOut(
-                            tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
-                        ),
-                    ) {
-                        updateStatusMessage?.let { status ->
-                            Text(
-                                text = status,
-                                style = typography.caption,
-                                color = colors.accent,
-                                modifier = Modifier.padding(top = spacing.xs),
-                            )
-                        }
-                    }
-                }
-
                 Spacer(modifier = Modifier.height(spacing.md))
 
-                // Compact centered footer: "Zbirka • Version <versionName>"
+                // Compact centered footer: "Zbirka • Version <versionName>" (auto-update runs silently on startup)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

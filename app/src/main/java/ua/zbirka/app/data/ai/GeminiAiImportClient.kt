@@ -275,6 +275,10 @@ object GeminiResponseParser {
                     amount = item.amount,
                     rawUnit = item.unit,
                 )
+                val normalizedSuggestedUnits = item.suggestedUnits
+                    .map { ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy.normalizeUnitToUkrainian(it) }
+                    .filter { it.isNotEmpty() }
+                    .distinct()
                 Ingredient(
                     id = "ai_ing_$idx",
                     name = item.name.trim(),
@@ -284,11 +288,15 @@ object GeminiResponseParser {
                     customUnit = customUnit,
                     note = item.note?.trim()?.takeIf { it.isNotEmpty() },
                     originalRaw = item.raw,
-                    suggestedUnits = item.suggestedUnits.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
+                    suggestedUnits = normalizedSuggestedUnits,
                 )
             } else if (!item.raw.isNullOrBlank()) {
+                val normalizedSuggestedUnits = item.suggestedUnits
+                    .map { ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy.normalizeUnitToUkrainian(it) }
+                    .filter { it.isNotEmpty() }
+                    .distinct()
                 IngredientParser.parse(item.raw, id = "ai_ing_$idx").copy(
-                    suggestedUnits = item.suggestedUnits.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
+                    suggestedUnits = normalizedSuggestedUnits,
                 )
             } else {
                 return@mapIndexedNotNull null
@@ -489,7 +497,7 @@ class GeminiAiImportClient : AiImportClient {
             title (string), description (string), dishCore (core dish noun without generic adjectives, e.g. "різотто", "буябес"), dishType (single category like "суп", "паста", "салат", "десерт", "випічка", "сніданок", "закуска", "напій", "основне"), servings (int), prepTimeMinutes (int), cookTimeMinutes (int),
             difficulty ("EASY"|"MEDIUM"|"HARD"),
             tags (2–4 concise capitalized practical tags: course category like "Перша страва"/"Основне"/"Гарнір"/"Салат"/"Закуска"/"Сніданок"/"Випічка"/"Десерт"/"Напій"/"Соус", cooking method if applicable like "Аерогриль"/"Духовка"/"На сковорідці"/"Без випікання"/"На швидку руку", and dietary/occasion trait if applicable like "Вегетаріанське"/"Пісне"/"Гостре"/"До святкового столу"; NEVER repeat words from the title; ALWAYS include "Десерт" for any sweet dish, cake, or pastry),
-            ingredients ([{name, group, amount, unit, note, suggestedUnits: string[] (3-4 tailored culinary units for this ingredient in $targetLang), confidence: "HIGH"|"LOW", conflictNote}]),
+            ingredients ([{name, group, amount, unit, note, suggestedUnits: string[] (3-4 tailored culinary units for this ingredient; when $targetLang is Ukrainian, return EXCLUSIVELY Ukrainian units such as "г", "кг", "мл", "л", "шт", "ст. л.", "ч. л.", "дрібка", "пучок", "зубчик", "за смаком" — NEVER English tokens like "pinch", "tsp", "tbsp", "to_taste", "pcs", "g"), confidence: "HIGH"|"LOW", conflictNote}]),
             When a recipe has distinct dish components (e.g. marinade, coating, sauce, dough, filling, base), populate each ingredient's "group" with the concise component header in $targetLang instead of repeating the component prefix inside "name"; leave "group" null for standard single-list recipes.
             steps ([{title, instruction, timerSeconds}]),
             cropBox ([ymin, xmin, ymax, xmax] in 0..1000 if a dish photo crop is identifiable, else null),

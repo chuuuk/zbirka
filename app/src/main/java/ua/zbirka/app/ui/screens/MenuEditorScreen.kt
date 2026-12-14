@@ -1076,26 +1076,46 @@ fun MenuEditorScreen(
                     }
                 }
 
-                // Pinned bottom Save CTA: hidden while IME is open, enabled only when both title & >= 1 dish exist
+                // Pinned bottom Save CTA: hidden while IME is open; guides user with a hint if title is empty
                 val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+                var showEmptyTitleHint by remember { mutableStateOf(false) }
+                LaunchedEffect(title) {
+                    if (title.isNotBlank()) showEmptyTitleHint = false
+                }
                 if (!isImeVisible) {
                     HorizontalDivider(thickness = sizes.borderThin, color = colors.blockBorder)
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(colors.background)
                             .padding(horizontal = spacing.screenHorizontal, vertical = spacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(spacing.xs),
                     ) {
-                        val canSave = title.isNotBlank() && courses.any { it.dishes.isNotEmpty() }
+                        if (showEmptyTitleHint && title.isBlank()) {
+                            Text(
+                                text = stringResource(R.string.menu_title_required_hint),
+                                style = typography.caption,
+                                color = colors.favorite,
+                                modifier = Modifier.align(Alignment.CenterHorizontally),
+                            )
+                        }
+                        val hasDishes = courses.any { it.dishes.isNotEmpty() }
+                        val canSave = title.isNotBlank() && hasDishes
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(sizes.primaryActionHeight)
+                                .heightIn(min = sizes.primaryActionHeight)
                                 .clip(shapes.buttonLarge)
                                 .background(if (canSave) colors.accent else colors.surfaceMuted)
-                                .clickable(enabled = canSave) {
-                                    onSave(buildMenuSnapshot(isDraft = false))
-                                },
+                                .clickable(enabled = hasDishes) {
+                                    if (title.isBlank()) {
+                                        showEmptyTitleHint = true
+                                    } else {
+                                        showEmptyTitleHint = false
+                                        onSave(buildMenuSnapshot(isDraft = false))
+                                    }
+                                }
+                                .padding(horizontal = spacing.md, vertical = spacing.xs),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(

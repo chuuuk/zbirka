@@ -50,8 +50,37 @@ object SmartUnitSuggestionPolicy : DomainPolicy {
     }
 
     /**
+     * Deterministic normalizer translating English or raw AI unit tokens into clean Ukrainian units.
+     * Preserves already-Ukrainian units cleanly.
+     */
+    fun normalizeUnitToUkrainian(rawUnit: String): String {
+        val trimmed = rawUnit.trim()
+        if (trimmed.isEmpty()) return ""
+        val key = trimmed.lowercase().replace(Regex("\\s+"), " ").trimEnd('.')
+        return when (key) {
+            "g", "gr", "gram", "grams", "гр", "грам", "грами", "грамів" -> "г"
+            "kg", "kilogram", "kilograms", "кілограм", "кілограми" -> "кг"
+            "ml", "milliliter", "milliliters", "millilitre", "millilitres", "мілілітр", "мілілітри" -> "мл"
+            "l", "liter", "liters", "litre", "litres", "літр", "літри" -> "л"
+            "tsp", "teaspoon", "teaspoons", "ч.л", "ч л", "ч. л" -> "ч. л."
+            "tbsp", "tablespoon", "tablespoons", "tbs", "ст.л", "ст л", "ст. л" -> "ст. л."
+            "pinch", "pinches", "dash", "щіпка", "дрібка" -> "дрібка"
+            "to_taste", "to taste", "as needed", "as_needed", "optional", "за смаком" -> "за смаком"
+            "pcs", "pc", "piece", "pieces", "unit", "units", "item", "items", "шт", "штука", "штуки" -> "шт"
+            "clove", "cloves", "зубчик", "зубчики", "зуб" -> "зубчик"
+            "bunch", "bunches", "sprig", "sprigs", "пучок", "пучки" -> "пучок"
+            "cup", "cups", "glass", "склянка", "склянки" -> "склянка"
+            "slice", "slices", "скибочка", "скибка" -> "скибочка"
+            "pack", "packs", "package", "pkg", "уп", "упаковка", "пачка" -> "уп"
+            "can", "cans", "jar", "jars", "tin", "банка", "банки" -> "банка"
+            "portion", "portions", "serving", "servings", "порція", "порції" -> "порція"
+            else -> trimmed
+        }
+    }
+
+    /**
      * Hybrid unit suggestion strategy:
-     * 1. Prefer non-empty AI-provided `suggestedUnits` (trimmed, deduplicated).
+     * 1. Prefer non-empty AI-provided `suggestedUnits` (normalized to Ukrainian when [isUkrainian], trimmed, deduplicated).
      * 2. Otherwise classify the ingredient name locally without network calls.
      */
     fun suggestUnitsForIngredient(
@@ -60,7 +89,7 @@ object SmartUnitSuggestionPolicy : DomainPolicy {
         isUkrainian: Boolean = true,
     ): List<String> {
         val cleanedAi = aiSuggestedUnits
-            .map { it.trim() }
+            .map { raw -> if (isUkrainian) normalizeUnitToUkrainian(raw) else raw.trim() }
             .filter { it.isNotEmpty() }
             .distinctBy { UkrainianSearchNormalizer.normalize(it) }
             .take(5)
