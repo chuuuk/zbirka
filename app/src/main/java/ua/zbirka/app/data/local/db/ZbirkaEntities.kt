@@ -225,6 +225,7 @@ data class MenuDishEntity(
     val servingsOverride: Int?,
     val note: String?,
     val isCooked: Boolean = false,
+    val ingredientsJson: String = "",
 )
 
 @Entity(

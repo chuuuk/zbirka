@@ -74,12 +74,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import ua.zbirka.app.R
+import ua.zbirka.app.domain.model.Ingredient
 import ua.zbirka.app.domain.model.Menu
 import ua.zbirka.app.domain.model.MenuDish
 import ua.zbirka.app.domain.model.Recipe
 import ua.zbirka.app.domain.model.RecipeId
 import ua.zbirka.app.domain.model.ShoppingItem
 import ua.zbirka.app.domain.policy.MenuDishLinkPolicy
+import ua.zbirka.app.ui.components.MenuDishDetailSheet
 import ua.zbirka.app.ui.components.StrawberryMascot
 import ua.zbirka.app.ui.components.StrawberryMascotMood
 import ua.zbirka.app.ui.components.ZbirkaScreenSurface
@@ -99,6 +101,8 @@ fun MenuDetailScreen(
     recipesById: Map<RecipeId, Recipe>,
     shoppingItems: List<ShoppingItem>,
     isUkrainian: Boolean = true,
+    hasApiKey: Boolean = false,
+    onGenerateDishIngredients: (suspend (dishName: String, guests: Int) -> Result<List<Ingredient>>)? = null,
     onBack: () -> Unit,
     onUpdateMenu: (Menu) -> Unit,
     onOpenShoppingList: () -> Unit,
@@ -121,8 +125,7 @@ fun MenuDetailScreen(
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var activeGlobalDraggingDishId by remember { mutableStateOf<String?>(null) }
-    var renamingTarget by remember { mutableStateOf<Pair<String, MenuDish>?>(null) }
-    var renameInput by remember { mutableStateOf("") }
+    var activeDishSheetTarget by remember { mutableStateOf<Pair<String, RecipeId>?>(null) }
 
     fun toggleDishCooked(courseId: String, dishRecipeId: RecipeId) {
         val updatedCourses = menu.courses.map { c ->
@@ -592,12 +595,7 @@ fun MenuDetailScreen(
                                                         shapes.chip,
                                                     )
                                                     .clickable {
-                                                        if (isLinked) {
-                                                            onOpenRecipe(dish.recipeId)
-                                                        } else {
-                                                            renameInput = dishTitle
-                                                            renamingTarget = course.id to dish
-                                                        }
+                                                        activeDishSheetTarget = course.id to dish.recipeId
                                                     }
                                                     .padding(horizontal = spacing.sm, vertical = spacing.xs),
                                                 verticalAlignment = Alignment.CenterVertically,
@@ -738,12 +736,7 @@ fun MenuDetailScreen(
                                                     shape = shapes.card,
                                                 )
                                                 .clickable {
-                                                    if (linkedRecipe != null) {
-                                                        onOpenRecipe(linkedRecipe.id)
-                                                    } else {
-                                                        renameInput = dishTitle
-                                                        renamingTarget = course.id to dish
-                                                    }
+                                                    activeDishSheetTarget = course.id to dish.recipeId
                                                 }
                                                 .padding(horizontal = spacing.md, vertical = spacing.sm),
                                             verticalAlignment = Alignment.CenterVertically,
@@ -992,78 +985,71 @@ fun MenuDetailScreen(
                 }
             }
 
-            // Tap-to-rename dialog for free-form menu items (drinks/desserts/unlinked dishes)
-            val activeRename = renamingTarget
-            if (activeRename != null) {
-                val (targetCourseId, targetDish) = activeRename
-                AlertDialog(
-                    onDismissRequest = { renamingTarget = null },
-                    containerColor = colors.surface,
-                    title = {
-                        Text(
-                            text = stringResource(R.string.menu_rename_item_title),
-                            style = typography.sectionHeading,
-                            color = colors.ink,
-                        )
-                    },
-                    text = {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(sizes.searchBarHeight)
-                                .clip(shapes.button)
-                                .background(colors.background)
-                                .border(sizes.borderThin, colors.blockBorder, shapes.button)
-                                .padding(horizontal = spacing.md),
-                            contentAlignment = Alignment.CenterStart,
-                        ) {
-                            BasicTextField(
-                                value = renameInput,
-                                onValueChange = { renameInput = it },
-                                singleLine = true,
-                                textStyle = typography.body.copy(color = colors.ink),
-                                cursorBrush = SolidColor(colors.accent),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                    },
-                    confirmButton = {
-                        TextButton(
-                            enabled = renameInput.isNotBlank(),
-                            onClick = {
-                                val updatedDish = MenuDishLinkPolicy.renameUnlinkedDish(targetDish, renameInput)
-                                val updatedCourses = menu.courses.map { c ->
-                                    if (c.id == targetCourseId) {
-                                        c.copy(
-                                            dishes = c.dishes.map { d ->
-                                                if (d.recipeId == targetDish.recipeId) updatedDish else d
-                                            },
-                                        )
-                                    } else {
-                                        c
-                                    }
+            // Interactive 2/3-height dish detail & ingredient sheet (replaces rename dialog)
+            val sheetTarget = activeDishSheetTarget
+            if (sheetTarget != null) {
+                val (targetCourseId, targetDishRecipeId) = sheetTarget
+                val targetDish = menu.courses
+                    .firstOrNull { it.id == targetCourseId }
+                    ?.dishes
+                    ?.firstOrNull { it.recipeId == targetDishRecipeId }
+                if (targetDish != null) {
+                    val linkedRecipe = if (MenuDishLinkPolicy.isLinkedToExistingRecipe(targetDish, recipesById)) {
+                        recipesById[targetDish.recipeId]
+                    } else {
+                        null
+                    }
+                    val resolvedTitle = MenuDishLinkPolicy.resolveDishTitle(targetDish, recipesById)
+                    MenuDishDetailSheet(
+                        dish = targetDish,
+                        dishTitle = resolvedTitle,
+                        guestCount = menu.guestCount,
+                        linkedRecipe = linkedRecipe,
+                        isUkrainian = isUkrainian,
+                        hasApiKey = hasApiKey,
+                        onDismiss = { activeDishSheetTarget = null },
+                        onRenameDish = { newTitle ->
+                            val updatedDish = MenuDishLinkPolicy.renameUnlinkedDish(targetDish, newTitle)
+                            val updatedCourses = menu.courses.map { c ->
+                                if (c.id == targetCourseId) {
+                                    c.copy(
+                                        dishes = c.dishes.map { d ->
+                                            if (d.recipeId == targetDish.recipeId) updatedDish else d
+                                        },
+                                    )
+                                } else {
+                                    c
                                 }
-                                onUpdateMenu(menu.copy(courses = updatedCourses, updatedAtEpochMs = System.currentTimeMillis()))
-                                renamingTarget = null
-                            },
-                        ) {
-                            Text(
-                                text = stringResource(R.string.action_save),
-                                style = typography.button,
-                                color = colors.accent,
-                            )
-                        }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { renamingTarget = null }) {
-                            Text(
-                                text = stringResource(R.string.action_cancel),
-                                style = typography.button,
-                                color = colors.ink,
-                            )
-                        }
-                    },
-                )
+                            }
+                            onUpdateMenu(menu.copy(courses = updatedCourses, updatedAtEpochMs = System.currentTimeMillis()))
+                        },
+                        onUpdateIngredients = { updatedIngredients ->
+                            val updatedCourses = menu.courses.map { c ->
+                                if (c.id == targetCourseId) {
+                                    c.copy(
+                                        dishes = c.dishes.map { d ->
+                                            if (d.recipeId == targetDish.recipeId) {
+                                                d.copy(
+                                                    ingredients = updatedIngredients,
+                                                    servingsOverride = d.servingsOverride ?: menu.guestCount,
+                                                )
+                                            } else {
+                                                d
+                                            }
+                                        },
+                                    )
+                                } else {
+                                    c
+                                }
+                            }
+                            onUpdateMenu(menu.copy(courses = updatedCourses, updatedAtEpochMs = System.currentTimeMillis()))
+                        },
+                        onOpenLinkedRecipe = linkedRecipe?.let { recipe ->
+                            { onOpenRecipe(recipe.id) }
+                        },
+                        onGenerateDishIngredients = onGenerateDishIngredients,
+                    )
+                }
             }
 
             if (showDeleteConfirm) {

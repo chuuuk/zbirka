@@ -83,12 +83,14 @@ class Phase11ListsChatShoppingTest {
     }
 
     @Test
-    fun `database schema version is 3 and includes migrations 1 to 2 and 2 to 3`() {
-        assertEquals(3, ZbirkaDatabase.SCHEMA_VERSION)
+    fun `database schema version is 4 and includes migrations 1 to 2, 2 to 3, and 3 to 4`() {
+        assertEquals(4, ZbirkaDatabase.SCHEMA_VERSION)
         assertEquals(1, ZbirkaDatabaseMigrations.MIGRATION_1_2.startVersion)
         assertEquals(2, ZbirkaDatabaseMigrations.MIGRATION_1_2.endVersion)
         assertEquals(2, ZbirkaDatabaseMigrations.MIGRATION_2_3.startVersion)
         assertEquals(3, ZbirkaDatabaseMigrations.MIGRATION_2_3.endVersion)
+        assertEquals(3, ZbirkaDatabaseMigrations.MIGRATION_3_4.startVersion)
+        assertEquals(4, ZbirkaDatabaseMigrations.MIGRATION_3_4.endVersion)
     }
 
     @Test

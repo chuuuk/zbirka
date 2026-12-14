@@ -435,7 +435,7 @@ fun ManualRecipeEditorScreen(
                         ),
                         style = typography.sectionHeading,
                         color = colors.ink,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
@@ -1190,7 +1190,7 @@ fun ManualRecipeEditorScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = ing.name,
+                                    text = ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy.capitalizeFirst(ing.name),
                                     style = typography.body,
                                     color = colors.ink,
                                     maxLines = 2,

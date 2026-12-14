@@ -650,6 +650,28 @@
     <string name="edit_recipe_title">Edit recipe</string>
     <string name="menu_title_required_hint">Enter a menu name</string>
     <string name="engineering_diag_library_summary">%1$d recipes · %2$d menus · %3$d lists · %4$d drafts</string>
+    <string name="settings_ai_key_added_short">Added</string>
+    <string name="cook_mode_keep_awake_chip">Keep awake</string>
+    <string name="cook_mode_keep_awake_toast">Screen will stay awake while cooking</string>
+    <string name="menu_dish_open_recipe">Open recipe ↗</string>
+    <string name="menu_dish_ai_autofill_cd">Autofill ingredients with AI</string>
+    <string name="menu_dish_ai_replace">Replace</string>
+    <string name="menu_dish_ai_append">Append</string>
+    <string name="menu_dish_ai_existing_prompt">This dish already has ingredients. How should we add new ones?</string>
+    <string name="menu_dish_ai_generating">Finding ingredients…</string>
+    <string name="menu_dish_ai_no_key">Add an API key in Settings to autofill ingredients automatically.</string>
+    <string name="menu_dish_ingredients_empty">Add ingredients manually or tap the strawberry to autofill classic ingredients for %1$d guests.</string>
+    <string name="menu_dish_subtitle_calc">Scaled for %1$s · %2$s</string>
+    <plurals name="menu_guests_genitive_plural">
+        <item quantity="one">%1$d guest</item>
+        <item quantity="other">%1$d guests</item>
+    </plurals>
+    <plurals name="dish_ingredients_count_plural">
+        <item quantity="one">%1$d ingredient</item>
+        <item quantity="other">%1$d ingredients</item>
+    </plurals>
+    <string name="changelog_1_2_9_title">1.2.9 — Interactive Menu Dish Sheet with AI Autofill &amp; Drag-and-Drop, Cooking Wake-Lock &amp; UI Polish</string>
+    <string name="changelog_1_2_9_body">• Replaced the menu dish rename dialog with a spacious 2/3-height bottom sheet featuring inline title editing, dish-level AI strawberry ingredient autofill scaled to guest count (Replace / Append), smooth handle-only drag-and-drop reordering, inline row editing, and live Shopping List sync.\n• Added a "Keep awake" screen wake-lock toggle chip with custom toast and automatic reset on exit in Cook Mode, auto-folding AI Assistant chat on step change, and clean ingredient word wrapping.\n• Automatically hide empty tags on Home, keep the Shopping Cart button pinned across both Recipes and Menus tabs, and fix top-bar title truncation on Edit Recipe.\n• Capitalized the first letter of all ingredients app-wide, simplified the AI Assistant Settings subtitle to "Provider · Added ✓", and tuned Language segmented control widths.</string>
     <string name="changelog_1_2_8_title">1.2.8 — Ukrainian Unit Chips, Manual Editor Overhaul, Favorite Badge &amp; Font Scale Adaptation</string>
     <string name="changelog_1_2_8_body">• Strict Ukrainian unit chips and deterministic English-to-Ukrainian unit normalizer.\n• Manual Recipe Editor: inline ingredient editing with unit chips, smart draft saving only on actual edits, and Edit Recipe top-bar title.\n• Home &amp; Detail: favorite heart badge on recipe tiles, clickable tags opening filtered search, top status-bar gradient scrim, and active sort highlight.\n• Menus, Shopping &amp; Settings: culinary menu icons, quick quantity chips in shopping list, automatic startup update check, Settings polish, and full system font-scale adaptability.</string>
     <string name="changelog_1_2_7_title">1.2.7 — Menu Checkmarks, Smart Unit Chips, Clean Shopping Export &amp; UX Polish</string>

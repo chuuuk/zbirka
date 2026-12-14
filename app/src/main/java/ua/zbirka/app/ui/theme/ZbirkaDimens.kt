@@ -29,6 +29,7 @@ data class ZbirkaRadii(
     val button: Dp = 20.dp,
     val buttonLarge: Dp = 22.dp,
     val card: Dp = 24.dp,
+    val sheetMedium: Dp = 28.dp,
     val sheet: Dp = 32.dp,
 )
 
@@ -101,6 +102,7 @@ data class ZbirkaShapes(
     val button: Shape = RoundedCornerShape(20.dp),
     val buttonLarge: Shape = RoundedCornerShape(22.dp),
     val card: Shape = RoundedCornerShape(24.dp),
+    val sheetMediumTop: Shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     val sheetTop: Shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
 )
 

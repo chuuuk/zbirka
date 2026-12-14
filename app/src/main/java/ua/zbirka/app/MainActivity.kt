@@ -1123,6 +1123,32 @@ private fun ZbirkaAppRoot(
     val visibleLibraryRecipes = remember(allRecipes) {
         allRecipes.filterNot { it.isEmptyStub }
     }
+    val activeTagKeys = remember(visibleLibraryRecipes) {
+        visibleLibraryRecipes
+            .flatMap { recipe -> recipe.tags }
+            .map { tag -> tag.normalizedName.ifBlank { UkrainianSearchNormalizer.normalize(tag.name) } }
+            .filter { it.isNotBlank() }
+            .toSet()
+    }
+    val visibleTags = remember(allTags, activeTagKeys) {
+        allTags.filter { tag ->
+            val key = tag.normalizedName.ifBlank { UkrainianSearchNormalizer.normalize(tag.name) }
+            key in activeTagKeys
+        }
+    }
+    LaunchedEffect(visibleTags, filter.selectedTag) {
+        val selected = filter.selectedTag
+        if (selected != null) {
+            val selectedKey = UkrainianSearchNormalizer.normalize(selected)
+            val stillExists = visibleTags.any { tag ->
+                val key = tag.normalizedName.ifBlank { UkrainianSearchNormalizer.normalize(tag.name) }
+                key == selectedKey || tag.name.equals(selected, ignoreCase = true)
+            }
+            if (!stillExists) {
+                filter = filter.copy(selectedTag = null)
+            }
+        }
+    }
     val filteredRecipes = remember(visibleLibraryRecipes, filter, customLists, selectedCustomListId) {
         val base = container.filterAndSortRecipesUseCase(visibleLibraryRecipes, filter)
         val listId = selectedCustomListId
@@ -1422,19 +1448,13 @@ private fun ZbirkaAppRoot(
                                                 horizontalArrangement = Arrangement.spacedBy(homeSpacing.xs),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
-                                                val cartVisibility = (1f - pagerOffsetFraction * 2f).coerceIn(0f, 1f)
                                                 Box(
                                                     modifier = Modifier
                                                         .size(homeSizes.iconControl)
-                                                        .graphicsLayer {
-                                                            alpha = cartVisibility
-                                                            scaleX = 0.85f + 0.15f * cartVisibility
-                                                            scaleY = 0.85f + 0.15f * cartVisibility
-                                                        }
                                                         .clip(homeShapes.iconControl)
                                                         .background(homeColors.surface)
                                                         .border(homeSizes.borderThin, homeColors.blockBorder, homeShapes.iconControl)
-                                                        .clickable(enabled = cartVisibility > 0.25f) {
+                                                        .clickable {
                                                             backStack = backStack.push(ZbirkaRoute.ShoppingList())
                                                         },
                                                     contentAlignment = Alignment.Center,
@@ -1562,7 +1582,7 @@ private fun ZbirkaAppRoot(
                                                     totalRecipeCount = visibleLibraryRecipes.size,
                                                     recipes = filteredRecipes,
                                                     recipeDrafts = allDrafts,
-                                                    availableTags = allTags,
+                                                    availableTags = visibleTags,
                                                     customLists = customLists,
                                                     selectedCustomListId = selectedCustomListId,
                                                     filter = filter,
@@ -2473,6 +2493,37 @@ private fun ZbirkaAppRoot(
                                     recipesById = recipesById,
                                     shoppingItems = shoppingItems,
                                     isUkrainian = activeLanguageTag.startsWith("uk"),
+                                    hasApiKey = hasApiKey,
+                                    onGenerateDishIngredients = { dishName, guests ->
+                                        val apiKey = container.secretStore.readApiKey(settings.aiProvider)
+                                        if (apiKey.isNullOrBlank()) {
+                                            Result.failure(
+                                                IllegalStateException(
+                                                    localizedContext.getString(R.string.menu_dish_ai_no_key),
+                                                ),
+                                            )
+                                        } else {
+                                            container.geminiAiImportClient.generateDishIngredients(
+                                                apiKey = apiKey,
+                                                modelName = settings.aiModelName,
+                                                dishName = dishName,
+                                                guestCount = guests,
+                                                targetLanguageTag = activeLanguageTag,
+                                                provider = settings.aiProvider,
+                                                customBaseUrl = settings.aiCustomBaseUrl,
+                                                fallbackModels = activeFallbacks,
+                                            ).fold(
+                                                onSuccess = { Result.success(it) },
+                                                onFailure = { err ->
+                                                    Result.failure(
+                                                        IllegalStateException(
+                                                            ImportErrorMapper.toUserMessage(localizedContext, err),
+                                                        ),
+                                                    )
+                                                },
+                                            )
+                                        }
+                                    },
                                     onBack = {
                                         coverExplicitlyRemoved = false
                                         backStack = backStack.pop()

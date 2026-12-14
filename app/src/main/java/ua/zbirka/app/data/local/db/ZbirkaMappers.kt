@@ -1,5 +1,8 @@
 package ua.zbirka.app.data.local.db
 
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import ua.zbirka.app.domain.model.DailyRecipeSelection
 import ua.zbirka.app.domain.model.Difficulty
 import ua.zbirka.app.domain.model.Ingredient
@@ -80,7 +83,7 @@ object ZbirkaMappers {
                     id = ingId,
                     recipeId = recipeId,
                     groupId = groupId,
-                    name = ing.name,
+                    name = ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy.capitalizeFirst(ing.name),
                     normalizedName = ing.normalizedName.ifBlank {
                         IngredientParser.normalizeIngredientName(ing.name)
                     },
@@ -245,6 +248,63 @@ object ZbirkaMappers {
 
     private const val MENU_DRAFT_MARKER = "\u200B[ZBIRKA_DRAFT]\n"
 
+    @Serializable
+    private data class MenuDishIngredientDto(
+        val id: String = "",
+        val name: String = "",
+        val amount: Double? = null,
+        val amountMax: Double? = null,
+        val unit: String? = null,
+        val customUnit: String? = null,
+        val note: String? = null,
+    )
+
+    private val dishIngredientsJson = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+    }
+
+    private fun encodeDishIngredients(ingredients: List<Ingredient>): String {
+        if (ingredients.isEmpty()) return ""
+        val dtos = ingredients.map { ing ->
+            val sanitized = UnitTokenNormalizer.sanitizeIngredient(ing)
+            MenuDishIngredientDto(
+                id = sanitized.id,
+                name = ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy.capitalizeFirst(sanitized.name),
+                amount = sanitized.amount,
+                amountMax = sanitized.amountMax,
+                unit = sanitized.unit?.name,
+                customUnit = sanitized.customUnit,
+                note = sanitized.note,
+            )
+        }
+        return runCatching { dishIngredientsJson.encodeToString(dtos) }.getOrDefault("")
+    }
+
+    private fun decodeDishIngredients(rawJson: String): List<Ingredient> {
+        val trimmed = rawJson.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val dtos = runCatching {
+            dishIngredientsJson.decodeFromString<List<MenuDishIngredientDto>>(trimmed)
+        }.getOrDefault(emptyList())
+        return dtos.mapIndexedNotNull { idx, dto ->
+            val cleanName = ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy.capitalizeFirst(dto.name)
+            if (cleanName.isBlank()) return@mapIndexedNotNull null
+            UnitTokenNormalizer.sanitizeIngredient(
+                Ingredient(
+                    id = dto.id.ifBlank { "menu_ing_$idx" },
+                    name = cleanName,
+                    normalizedName = IngredientParser.normalizeIngredientName(cleanName),
+                    amount = dto.amount,
+                    amountMax = dto.amountMax,
+                    unit = dto.unit?.let { runCatching { MeasurementUnit.valueOf(it) }.getOrNull() },
+                    customUnit = dto.customUnit,
+                    note = dto.note,
+                ),
+            )
+        }
+    }
+
     fun toStorageBundle(menu: Menu): MenuStorageBundle {
         val menuId = menu.id.value
         val persistedNotes = if (menu.isDraft) {
@@ -282,6 +342,7 @@ object ZbirkaMappers {
                     servingsOverride = dish.servingsOverride,
                     note = dish.note,
                     isCooked = dish.isCooked,
+                    ingredientsJson = encodeDishIngredients(dish.ingredients),
                 )
             }
         }
@@ -316,6 +377,7 @@ object ZbirkaMappers {
                                     servingsOverride = d.servingsOverride,
                                     note = d.note,
                                     isCooked = d.isCooked,
+                                    ingredients = decodeDishIngredients(d.ingredientsJson),
                                 )
                             },
                     )
@@ -329,7 +391,7 @@ object ZbirkaMappers {
         id = item.id,
         scope = item.scope.name,
         scopeId = item.scopeId,
-        name = item.name,
+        name = ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy.capitalizeFirst(item.name),
         normalizedName = item.normalizedName,
         amount = item.amount,
         amountMax = item.amountMax,
@@ -350,7 +412,7 @@ object ZbirkaMappers {
             id = entity.id,
             scope = runCatching { ShoppingScope.valueOf(entity.scope) }.getOrDefault(ShoppingScope.MENU),
             scopeId = entity.scopeId,
-            name = entity.name,
+            name = ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy.capitalizeFirst(entity.name),
             normalizedName = entity.normalizedName,
             amount = if (isToTaste) null else entity.amount,
             amountMax = if (isToTaste) null else entity.amountMax,

@@ -192,10 +192,12 @@ object UnitTokenNormalizer : DomainPolicy {
             customUnit = null
         }
 
+        val capitalizedName = SmartUnitSuggestionPolicy.capitalizeFirst(name)
+
         return ingredient.copy(
-            name = name,
+            name = capitalizedName,
             normalizedName = ingredient.normalizedName.ifBlank {
-                IngredientParser.normalizeIngredientName(name)
+                IngredientParser.normalizeIngredientName(capitalizedName)
             },
             amount = amount,
             amountMax = amountMax,

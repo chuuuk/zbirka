@@ -1,0 +1,1037 @@
+package ua.zbirka.app.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DragIndicator
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.launch
+import ua.zbirka.app.R
+import ua.zbirka.app.domain.model.Ingredient
+import ua.zbirka.app.domain.model.MenuDish
+import ua.zbirka.app.domain.model.Recipe
+import ua.zbirka.app.domain.policy.IngredientParser
+import ua.zbirka.app.domain.policy.MenuDishLinkPolicy
+import ua.zbirka.app.domain.policy.PortionScaler
+import ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy
+import ua.zbirka.app.domain.policy.UnitTokenNormalizer
+import ua.zbirka.app.ui.theme.ZbirkaMotion
+import ua.zbirka.app.ui.theme.ZbirkaTheme
+import java.util.UUID
+
+/**
+ * Interactive 2/3-height bottom sheet for inspecting and editing a dish inside a Menu:
+ * inline title editing, dish-level AI strawberry ingredient autofill scaled to guest count,
+ * Shopping-List-style ingredient card with handle-only 60/120fps drag-and-drop reordering,
+ * inline row editing, quick add with Ukrainian unit chips, and live Shopping List sync.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MenuDishDetailSheet(
+    dish: MenuDish,
+    dishTitle: String,
+    guestCount: Int,
+    linkedRecipe: Recipe?,
+    isUkrainian: Boolean,
+    hasApiKey: Boolean,
+    onDismiss: () -> Unit,
+    onRenameDish: (newTitle: String) -> Unit,
+    onUpdateIngredients: (List<Ingredient>) -> Unit,
+    onOpenLinkedRecipe: ((Recipe) -> Unit)?,
+    onGenerateDishIngredients: (suspend (dishName: String, guests: Int) -> Result<List<Ingredient>>)?,
+) {
+    val colors = ZbirkaTheme.colors
+    val typography = ZbirkaTheme.typography
+    val spacing = ZbirkaTheme.spacing
+    val sizes = ZbirkaTheme.sizes
+    val shapes = ZbirkaTheme.shapes
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val effectiveGuests = (dish.servingsOverride ?: guestCount).coerceAtLeast(1)
+
+    val resolvedInitialIngredients = remember(dish.recipeId, dish.ingredients, linkedRecipe, effectiveGuests) {
+        val base = if (dish.ingredients.isNotEmpty()) {
+            dish.ingredients
+        } else if (linkedRecipe != null) {
+            PortionScaler.scaleRecipe(linkedRecipe, effectiveGuests).allIngredients
+        } else {
+            emptyList()
+        }
+        base.map { ing ->
+            val sanitized = UnitTokenNormalizer.sanitizeIngredient(ing)
+            sanitized.copy(name = SmartUnitSuggestionPolicy.capitalizeFirst(sanitized.name))
+        }
+    }
+
+    var liveIngredients by remember(dish.recipeId) { mutableStateOf(resolvedInitialIngredients) }
+    var draggingIngId by remember(dish.recipeId) { mutableStateOf<String?>(null) }
+    var dragOffsetY by remember(dish.recipeId) { mutableFloatStateOf(0f) }
+    val rowHeightsPx = remember(dish.recipeId) { mutableStateMapOf<String, Int>() }
+
+    LaunchedEffect(resolvedInitialIngredients) {
+        if (draggingIngId == null) {
+            liveIngredients = resolvedInitialIngredients
+        }
+    }
+
+    var isEditingTitle by remember(dish.recipeId) { mutableStateOf(false) }
+    var titleDraft by remember(dish.recipeId, dishTitle) { mutableStateOf(dishTitle) }
+    var expandedEditId by remember(dish.recipeId) { mutableStateOf<String?>(null) }
+    var editNameDraft by remember { mutableStateOf("") }
+    var editQtyDraft by remember { mutableStateOf("") }
+
+    var newIngName by remember { mutableStateOf("") }
+    var newIngQty by remember { mutableStateOf("") }
+
+    var isAiLoading by remember { mutableStateOf(false) }
+    var showAiOverwriteChoice by remember { mutableStateOf(false) }
+    var aiErrorText by remember { mutableStateOf<String?>(null) }
+
+    val quickAddUnits = remember(isUkrainian) {
+        if (isUkrainian) {
+            listOf("г", "кг", "мл", "л", "шт", "уп", "банка")
+        } else {
+            listOf("g", "kg", "ml", "l", "pcs", "pack", "can")
+        }
+    }
+    val editUnits = remember(isUkrainian) {
+        if (isUkrainian) {
+            listOf("г", "кг", "мл", "л", "шт", "уп", "банка", "ст. л.", "ч. л.", "дрібка")
+        } else {
+            listOf("g", "kg", "ml", "l", "pcs", "pack", "can", "tbsp", "tsp", "pinch")
+        }
+    }
+
+    fun applyUnitChip(currentQty: String, unitChip: String): String {
+        val clean = currentQty.trim()
+        val leadingNumber = Regex("^\\d+(?:[.,]\\d+)?(?:\\s*[-–]\\s*\\d+(?:[.,]\\d+)?)?").find(clean)?.value
+        return if (leadingNumber != null) "$leadingNumber $unitChip" else unitChip
+    }
+
+    fun commitIngredients(updated: List<Ingredient>) {
+        val normalized = updated.map { ing ->
+            val sanitized = UnitTokenNormalizer.sanitizeIngredient(ing)
+            sanitized.copy(name = SmartUnitSuggestionPolicy.capitalizeFirst(sanitized.name))
+        }
+        liveIngredients = normalized
+        onUpdateIngredients(normalized)
+    }
+
+    fun commitTitleEdit() {
+        val clean = SmartUnitSuggestionPolicy.capitalizeFirst(titleDraft)
+        if (clean.isNotBlank() && clean != dishTitle) {
+            onRenameDish(clean)
+        } else {
+            titleDraft = dishTitle
+        }
+        isEditingTitle = false
+    }
+
+    fun runAiAutofill(replaceExisting: Boolean) {
+        val generator = onGenerateDishIngredients ?: return
+        if (isAiLoading) return
+        showAiOverwriteChoice = false
+        aiErrorText = null
+        val activeDishName = titleDraft.trim().ifBlank { dishTitle }
+        scope.launch {
+            isAiLoading = true
+            val result = generator(activeDishName, effectiveGuests)
+            isAiLoading = false
+            result.onSuccess { generated ->
+                val merged = if (replaceExisting || liveIngredients.isEmpty()) {
+                    generated
+                } else {
+                    SmartUnitSuggestionPolicy.deduplicateIngredients(liveIngredients + generated)
+                }
+                commitIngredients(merged)
+            }.onFailure { err ->
+                aiErrorText = err.message
+            }
+        }
+    }
+
+    fun addQuickIngredient() {
+        val cleanName = SmartUnitSuggestionPolicy.capitalizeFirst(newIngName)
+        if (cleanName.isBlank()) return
+        val combinedRaw = if (newIngQty.isNotBlank()) "${newIngQty.trim()} $cleanName" else cleanName
+        val parsed = IngredientParser.parse(
+            rawLine = combinedRaw,
+            id = "menu_ing_${UUID.randomUUID().toString().take(8)}",
+        )
+        val sanitized = UnitTokenNormalizer.sanitizeIngredient(
+            if (parsed.name.isBlank()) parsed.copy(name = cleanName) else parsed,
+        )
+        val finalIng = sanitized.copy(name = SmartUnitSuggestionPolicy.capitalizeFirst(sanitized.name))
+        commitIngredients(liveIngredients + finalIng)
+        newIngName = ""
+        newIngQty = ""
+    }
+
+    val pulseTransition = rememberInfiniteTransition(label = "dish_ai_pulse")
+    val pulseScale by pulseTransition.animateFloat(
+        initialValue = 0.92f,
+        targetValue = 1.12f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 550, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "dish_ai_scale",
+    )
+
+    val guestsText = pluralStringResource(R.plurals.menu_guests_genitive_plural, effectiveGuests, effectiveGuests)
+    val ingredientsCountText = pluralStringResource(
+        R.plurals.dish_ingredients_count_plural,
+        liveIngredients.size,
+        liveIngredients.size,
+    )
+
+    ModalBottomSheet(
+        onDismissRequest = {
+            if (isEditingTitle) commitTitleEdit()
+            onDismiss()
+        },
+        sheetState = sheetState,
+        shape = shapes.sheetMediumTop,
+        containerColor = colors.surface,
+        contentColor = colors.ink,
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = spacing.sm, bottom = spacing.xs),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = sizes.sheetHandleWidth, height = sizes.sheetHandleHeight)
+                        .clip(CircleShape)
+                        .background(colors.outlineStrong.copy(alpha = 0.45f)),
+                )
+            }
+        },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.67f)
+                .imePadding()
+                .navigationBarsPadding()
+                .padding(horizontal = spacing.screenHorizontal)
+                .animateContentSize(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing)),
+            verticalArrangement = Arrangement.spacedBy(spacing.sm),
+        ) {
+            // 1. Top Dish Header + Dish-Level AI Strawberry Pill Button
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(spacing.xxs),
+                ) {
+                    if (isEditingTitle && linkedRecipe == null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(shapes.iconControl)
+                                .background(colors.background)
+                                .border(sizes.borderThin, colors.accent, shapes.iconControl)
+                                .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                        ) {
+                            BasicTextField(
+                                value = titleDraft,
+                                onValueChange = { titleDraft = it },
+                                singleLine = true,
+                                textStyle = typography.sectionHeading.copy(color = colors.ink),
+                                cursorBrush = SolidColor(colors.accent),
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.Sentences,
+                                    imeAction = ImeAction.Done,
+                                ),
+                                keyboardActions = KeyboardActions(onDone = { commitTitleEdit() }),
+                                modifier = Modifier.weight(1f),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(sizes.stepBadge)
+                                    .clip(CircleShape)
+                                    .background(colors.accent)
+                                    .clickable { commitTitleEdit() },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = stringResource(R.string.action_save),
+                                    tint = colors.onAccent,
+                                    modifier = Modifier.size(sizes.iconSm),
+                                )
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(shapes.badge)
+                                .then(
+                                    if (linkedRecipe == null) {
+                                        Modifier.clickable {
+                                            titleDraft = dishTitle
+                                            isEditingTitle = true
+                                        }
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                        ) {
+                            Text(
+                                text = SmartUnitSuggestionPolicy.capitalizeFirst(titleDraft.ifBlank { dishTitle }),
+                                style = typography.sectionHeading,
+                                color = colors.ink,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            if (linkedRecipe == null) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = stringResource(R.string.menu_rename_item_title),
+                                    tint = colors.inkMuted,
+                                    modifier = Modifier.size(sizes.iconSm),
+                                )
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = stringResource(
+                            R.string.menu_dish_subtitle_calc,
+                            guestsText,
+                            ingredientsCountText,
+                        ),
+                        style = typography.caption,
+                        color = colors.inkMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                // Dish-level AI Strawberry Autofill Pill Button
+                if (onGenerateDishIngredients != null) {
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = sizes.minTouchTarget)
+                            .clip(shapes.chip)
+                            .background(colors.mascotButtonBackground)
+                            .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
+                            .clickable(enabled = !isAiLoading) {
+                                if (!hasApiKey) {
+                                    aiErrorText = null
+                                    showAiOverwriteChoice = false
+                                    // Surface clear missing-key hint inline
+                                    aiErrorText = "NO_KEY"
+                                } else if (liveIngredients.isNotEmpty()) {
+                                    showAiOverwriteChoice = !showAiOverwriteChoice
+                                } else {
+                                    runAiAutofill(replaceExisting = true)
+                                }
+                            }
+                            .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier.graphicsLayer {
+                                if (isAiLoading) {
+                                    scaleX = pulseScale
+                                    scaleY = pulseScale
+                                }
+                            },
+                        ) {
+                            SparkleStrawberryIcon(
+                                tint = colors.accent,
+                                size = sizes.iconLg,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Optional "Відкрити рецепт ↗" pill when linked to a saved library recipe
+            if (linkedRecipe != null && onOpenLinkedRecipe != null) {
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .clip(shapes.chip)
+                            .background(colors.bannerBackground)
+                            .border(sizes.borderThin, colors.cardBorder, shapes.chip)
+                            .clickable {
+                                onDismiss()
+                                onOpenLinkedRecipe(linkedRecipe)
+                            }
+                            .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.menu_dish_open_recipe),
+                            style = typography.chip,
+                            color = colors.accent,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+            }
+
+            // Compact inline Replace / Append choice if ingredients already exist
+            AnimatedVisibility(
+                visible = showAiOverwriteChoice,
+                enter = expandVertically(tween(ZbirkaMotion.MICRO_TRANSITION_MS)) + fadeIn(),
+                exit = shrinkVertically(tween(ZbirkaMotion.MICRO_TRANSITION_MS)) + fadeOut(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(shapes.iconControl)
+                        .background(colors.bannerBackground)
+                        .border(sizes.borderThin, colors.cardBorder, shapes.iconControl)
+                        .padding(spacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                ) {
+                    Text(
+                        text = stringResource(R.string.menu_dish_ai_existing_prompt),
+                        style = typography.caption,
+                        color = colors.bannerText,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = sizes.stepBadge)
+                                .clip(shapes.chip)
+                                .background(colors.accent)
+                                .clickable { runAiAutofill(replaceExisting = true) }
+                                .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.menu_dish_ai_replace),
+                                style = typography.chip,
+                                color = colors.onAccent,
+                                maxLines = 1,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = sizes.stepBadge)
+                                .clip(shapes.chip)
+                                .background(colors.surface)
+                                .border(sizes.borderThin, colors.blockBorder, shapes.chip)
+                                .clickable { runAiAutofill(replaceExisting = false) }
+                                .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.menu_dish_ai_append),
+                                style = typography.chip,
+                                color = colors.ink,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Loading / Error feedback line
+            AnimatedVisibility(
+                visible = isAiLoading || aiErrorText != null,
+                enter = expandVertically(tween(ZbirkaMotion.MICRO_TRANSITION_MS)) + fadeIn(),
+                exit = shrinkVertically(tween(ZbirkaMotion.MICRO_TRANSITION_MS)) + fadeOut(),
+            ) {
+                val msg = when {
+                    isAiLoading -> stringResource(R.string.menu_dish_ai_generating)
+                    aiErrorText == "NO_KEY" -> stringResource(R.string.menu_dish_ai_no_key)
+                    else -> aiErrorText.orEmpty()
+                }
+                Text(
+                    text = msg,
+                    style = typography.caption,
+                    color = if (isAiLoading) colors.accent else colors.inkMuted,
+                )
+            }
+
+            // 2. Signature Zbirka Horizontal Dashed Divider
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(sizes.borderThin),
+            ) {
+                drawLine(
+                    color = colors.outlineStrong.copy(alpha = 0.45f),
+                    start = Offset(0f, size.height / 2f),
+                    end = Offset(size.width, size.height / 2f),
+                    strokeWidth = sizes.borderThin.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(
+                        floatArrayOf(
+                            sizes.dashedBorderDashLength.toPx(),
+                            sizes.dashedBorderGapLength.toPx(),
+                        ),
+                        0f,
+                    ),
+                )
+            }
+
+            // 3. Scrollable Ingredients Card + Quick Add Row
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(
+                        state = rememberScrollState(),
+                        enabled = draggingIngId == null,
+                    )
+                    .padding(bottom = spacing.md),
+                verticalArrangement = Arrangement.spacedBy(spacing.sm),
+            ) {
+                if (liveIngredients.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shapes.button)
+                            .background(colors.background)
+                            .border(sizes.borderThin, colors.cardBorder, shapes.button)
+                            .padding(spacing.md),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.menu_dish_ingredients_empty, effectiveGuests),
+                            style = typography.body,
+                            color = colors.inkMuted,
+                        )
+                    }
+                } else {
+                    // Single unified Shopping-List-style rounded card (20.dp) with thin horizontal dividers
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shapes.button)
+                            .background(colors.background)
+                            .border(sizes.borderThin, colors.cardBorder, shapes.button)
+                            .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
+                    ) {
+                        liveIngredients.forEachIndexed { idx, ing ->
+                            val rowKey = ing.id.ifBlank { "row_$idx" }
+                            key(rowKey) {
+                                val isDragging = draggingIngId == rowKey
+                                val isEditingRow = expandedEditId == rowKey
+                                val qtyText = formatIngredientQuantity(ing)
+                                val animatedScale by animateFloatAsState(
+                                    targetValue = if (isDragging) 1.02f else 1f,
+                                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                    label = "drag_row_scale",
+                                )
+
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .zIndex(if (isDragging) 1f else 0f)
+                                        .onSizeChanged { rowHeightsPx[rowKey] = it.height }
+                                        .graphicsLayer {
+                                            scaleX = animatedScale
+                                            scaleY = animatedScale
+                                            translationY = if (isDragging) dragOffsetY else 0f
+                                        }
+                                        .background(
+                                            if (isDragging) colors.bannerBackground else colors.background,
+                                        ),
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        // Handle-only drag gesture so sheet swipe & scroll never conflict
+                                        Box(
+                                            modifier = Modifier
+                                                .size(sizes.stepBadge)
+                                                .pointerInput(rowKey) {
+                                                    detectDragGestures(
+                                                        onDragStart = {
+                                                            if (liveIngredients.size <= 1) return@detectDragGestures
+                                                            expandedEditId = null
+                                                            draggingIngId = rowKey
+                                                            dragOffsetY = 0f
+                                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                        },
+                                                        onDragEnd = {
+                                                            draggingIngId = null
+                                                            dragOffsetY = 0f
+                                                            commitIngredients(liveIngredients)
+                                                        },
+                                                        onDragCancel = {
+                                                            draggingIngId = null
+                                                            dragOffsetY = 0f
+                                                        },
+                                                        onDrag = { change, dragAmount ->
+                                                            if (liveIngredients.size <= 1) return@detectDragGestures
+                                                            change.consume()
+                                                            dragOffsetY += dragAmount.y
+                                                            while (dragOffsetY > 0f) {
+                                                                val curIdx = liveIngredients.indexOfFirst {
+                                                                    (it.id.ifBlank { "row_$idx" }) == rowKey
+                                                                }
+                                                                if (curIdx == -1 || curIdx >= liveIngredients.lastIndex) break
+                                                                val nextItem = liveIngredients[curIdx + 1]
+                                                                val nextKey = nextItem.id.ifBlank { "row_${curIdx + 1}" }
+                                                                val stepH = (rowHeightsPx[nextKey] ?: 110).toFloat()
+                                                                if (dragOffsetY > stepH * 0.45f) {
+                                                                    val mutable = liveIngredients.toMutableList()
+                                                                    val moved = mutable.removeAt(curIdx)
+                                                                    mutable.add(curIdx + 1, moved)
+                                                                    liveIngredients = mutable
+                                                                    dragOffsetY -= stepH
+                                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                } else {
+                                                                    break
+                                                                }
+                                                            }
+                                                            while (dragOffsetY < 0f) {
+                                                                val curIdx = liveIngredients.indexOfFirst {
+                                                                    (it.id.ifBlank { "row_$idx" }) == rowKey
+                                                                }
+                                                                if (curIdx <= 0) break
+                                                                val prevItem = liveIngredients[curIdx - 1]
+                                                                val prevKey = prevItem.id.ifBlank { "row_${curIdx - 1}" }
+                                                                val stepH = (rowHeightsPx[prevKey] ?: 110).toFloat()
+                                                                if (dragOffsetY < -stepH * 0.45f) {
+                                                                    val mutable = liveIngredients.toMutableList()
+                                                                    val moved = mutable.removeAt(curIdx)
+                                                                    mutable.add(curIdx - 1, moved)
+                                                                    liveIngredients = mutable
+                                                                    dragOffsetY += stepH
+                                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                } else {
+                                                                    break
+                                                                }
+                                                            }
+                                                        },
+                                                    )
+                                                },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.DragIndicator,
+                                                contentDescription = null,
+                                                tint = if (isDragging) colors.accent else colors.inkMuted,
+                                                modifier = Modifier.size(sizes.iconSm),
+                                            )
+                                        }
+
+                                        Row(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(shapes.badge)
+                                                .clickable {
+                                                    if (isEditingRow) {
+                                                        expandedEditId = null
+                                                    } else {
+                                                        expandedEditId = rowKey
+                                                        editNameDraft = SmartUnitSuggestionPolicy.capitalizeFirst(ing.name)
+                                                        editQtyDraft = qtyText
+                                                    }
+                                                }
+                                                .padding(horizontal = spacing.xs, vertical = spacing.xs),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                                        ) {
+                                            Text(
+                                                text = SmartUnitSuggestionPolicy.capitalizeFirst(ing.name),
+                                                style = typography.body,
+                                                color = colors.ink,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            if (qtyText.isNotBlank()) {
+                                                Text(
+                                                    text = qtyText,
+                                                    style = typography.cardTitle,
+                                                    color = colors.ink,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                )
+                                            }
+                                        }
+
+                                        Box(
+                                            modifier = Modifier
+                                                .size(sizes.stepBadge)
+                                                .clip(CircleShape)
+                                                .clickable {
+                                                    if (expandedEditId == rowKey) expandedEditId = null
+                                                    commitIngredients(liveIngredients.filterIndexed { i, _ -> i != idx })
+                                                },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = stringResource(R.string.cd_remove_item),
+                                                tint = colors.inkMuted,
+                                                modifier = Modifier.size(sizes.iconSm),
+                                            )
+                                        }
+                                    }
+
+                                    // Smooth inline editing right inside the tapped row
+                                    AnimatedVisibility(
+                                        visible = isEditingRow,
+                                        enter = expandVertically(tween(ZbirkaMotion.MICRO_TRANSITION_MS)) + fadeIn(),
+                                        exit = shrinkVertically(tween(ZbirkaMotion.MICRO_TRANSITION_MS)) + fadeOut(),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(colors.surface)
+                                                .padding(horizontal = spacing.md, vertical = spacing.sm),
+                                            verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .heightIn(min = sizes.minTouchTarget)
+                                                        .clip(shapes.iconControl)
+                                                        .background(colors.background)
+                                                        .border(sizes.borderThin, colors.blockBorder, shapes.iconControl)
+                                                        .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                                                    contentAlignment = Alignment.CenterStart,
+                                                ) {
+                                                    if (editNameDraft.isEmpty()) {
+                                                        Text(
+                                                            text = stringResource(R.string.review_ingredient_name_hint),
+                                                            style = typography.body,
+                                                            color = colors.inkMuted,
+                                                        )
+                                                    }
+                                                    BasicTextField(
+                                                        value = editNameDraft,
+                                                        onValueChange = { editNameDraft = it },
+                                                        singleLine = true,
+                                                        textStyle = typography.body.copy(color = colors.ink),
+                                                        cursorBrush = SolidColor(colors.accent),
+                                                        keyboardOptions = KeyboardOptions(
+                                                            capitalization = KeyboardCapitalization.Sentences,
+                                                        ),
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                    )
+                                                }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .width(sizes.reviewQtyFieldWidth)
+                                                        .heightIn(min = sizes.minTouchTarget)
+                                                        .clip(shapes.iconControl)
+                                                        .background(colors.background)
+                                                        .border(sizes.borderThin, colors.blockBorder, shapes.iconControl)
+                                                        .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                                                    contentAlignment = Alignment.CenterStart,
+                                                ) {
+                                                    if (editQtyDraft.isEmpty()) {
+                                                        Text(
+                                                            text = stringResource(R.string.review_ingredient_qty_hint),
+                                                            style = typography.caption,
+                                                            color = colors.inkMuted,
+                                                        )
+                                                    }
+                                                    BasicTextField(
+                                                        value = editQtyDraft,
+                                                        onValueChange = { editQtyDraft = it },
+                                                        singleLine = true,
+                                                        textStyle = typography.body.copy(color = colors.ink),
+                                                        cursorBrush = SolidColor(colors.accent),
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                    )
+                                                }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(sizes.minTouchTarget)
+                                                        .clip(shapes.iconControl)
+                                                        .background(colors.accent)
+                                                        .clickable {
+                                                            val cleanName = SmartUnitSuggestionPolicy.capitalizeFirst(editNameDraft)
+                                                            if (cleanName.isNotBlank()) {
+                                                                val combined = if (editQtyDraft.isNotBlank()) {
+                                                                    "${editQtyDraft.trim()} $cleanName"
+                                                                } else {
+                                                                    cleanName
+                                                                }
+                                                                val parsed = IngredientParser.parse(combined, id = ing.id)
+                                                                val updated = UnitTokenNormalizer.sanitizeIngredient(
+                                                                    parsed.copy(
+                                                                        name = SmartUnitSuggestionPolicy.capitalizeFirst(
+                                                                            parsed.name.ifBlank { cleanName },
+                                                                        ),
+                                                                    ),
+                                                                )
+                                                                val nextList = liveIngredients.toMutableList()
+                                                                if (idx in nextList.indices) {
+                                                                    nextList[idx] = updated
+                                                                    commitIngredients(nextList)
+                                                                }
+                                                            }
+                                                            expandedEditId = null
+                                                        },
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Check,
+                                                        contentDescription = stringResource(R.string.action_save),
+                                                        tint = colors.onAccent,
+                                                        modifier = Modifier.size(sizes.iconMd),
+                                                    )
+                                                }
+                                            }
+
+                                            // Ukrainian unit suggestion chips
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .horizontalScroll(rememberScrollState()),
+                                                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                                            ) {
+                                                editUnits.forEach { unitChip ->
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .clip(shapes.chip)
+                                                            .background(colors.background)
+                                                            .border(sizes.borderThin, colors.cardBorder, shapes.chip)
+                                                            .clickable { editQtyDraft = applyUnitChip(editQtyDraft, unitChip) }
+                                                            .padding(horizontal = spacing.sm, vertical = spacing.xxs),
+                                                    ) {
+                                                        Text(
+                                                            text = unitChip,
+                                                            style = typography.caption,
+                                                            color = colors.accent,
+                                                            maxLines = 1,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    if (idx < liveIngredients.lastIndex) {
+                                        HorizontalDivider(
+                                            thickness = sizes.borderThin,
+                                            color = colors.blockBorder,
+                                            modifier = Modifier.padding(horizontal = spacing.md),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 4. Compact "+ Додати продукт" quick-add input row with Ukrainian unit chips
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = sizes.iconControl)
+                                .clip(shapes.button)
+                                .background(colors.background)
+                                .border(sizes.borderThin, colors.cardBorder, shapes.button)
+                                .padding(horizontal = spacing.md, vertical = spacing.xs),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (newIngName.isEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.review_add_ingredient),
+                                    style = typography.body,
+                                    color = colors.inkMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            BasicTextField(
+                                value = newIngName,
+                                onValueChange = { newIngName = it },
+                                singleLine = true,
+                                textStyle = typography.body.copy(color = colors.ink),
+                                cursorBrush = SolidColor(colors.accent),
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.Sentences,
+                                    imeAction = ImeAction.Done,
+                                ),
+                                keyboardActions = KeyboardActions(onDone = { addQuickIngredient() }),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .width(sizes.reviewQtyFieldWidth)
+                                .heightIn(min = sizes.iconControl)
+                                .clip(shapes.button)
+                                .background(colors.background)
+                                .border(sizes.borderThin, colors.cardBorder, shapes.button)
+                                .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (newIngQty.isEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.review_ingredient_qty_hint),
+                                    style = typography.caption,
+                                    color = colors.inkMuted,
+                                    maxLines = 1,
+                                )
+                            }
+                            BasicTextField(
+                                value = newIngQty,
+                                onValueChange = { newIngQty = it },
+                                singleLine = true,
+                                textStyle = typography.body.copy(color = colors.ink),
+                                cursorBrush = SolidColor(colors.accent),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { addQuickIngredient() }),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .size(sizes.iconControl)
+                                .clip(shapes.button)
+                                .background(if (newIngName.isNotBlank()) colors.accent else colors.surfaceMuted)
+                                .clickable(enabled = newIngName.isNotBlank()) { addQuickIngredient() },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = stringResource(R.string.editor_add_ingredient),
+                                tint = if (newIngName.isNotBlank()) colors.onAccent else colors.inkMuted,
+                                modifier = Modifier.size(sizes.iconMd),
+                            )
+                        }
+                    }
+
+                    // Ukrainian unit chips for quick add
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    ) {
+                        quickAddUnits.forEach { unitChip ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(shapes.chip)
+                                    .background(colors.background)
+                                    .border(sizes.borderThin, colors.cardBorder, shapes.chip)
+                                    .clickable { newIngQty = applyUnitChip(newIngQty, unitChip) }
+                                    .padding(horizontal = spacing.sm, vertical = spacing.xxs),
+                            ) {
+                                Text(
+                                    text = unitChip,
+                                    style = typography.caption,
+                                    color = colors.accent,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

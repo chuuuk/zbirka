@@ -380,7 +380,7 @@ fun ShoppingListScreen(
                                 Spacer(modifier = Modifier.width(spacing.sm))
 
                                 Text(
-                                    text = item.name,
+                                    text = ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy.capitalizeFirst(item.name),
                                     style = if (item.isChecked) {
                                         typography.body.copy(textDecoration = TextDecoration.LineThrough)
                                     } else {

@@ -660,6 +660,32 @@
     <string name="edit_recipe_title">Редагувати рецепт</string>
     <string name="menu_title_required_hint">Введіть назву меню</string>
     <string name="engineering_diag_library_summary">%1$d рецептів · %2$d меню · %3$d списків · %4$d чернеток</string>
+    <string name="settings_ai_key_added_short">Додано</string>
+    <string name="cook_mode_keep_awake_chip">Не гасити</string>
+    <string name="cook_mode_keep_awake_toast">Екран не гаснутиме під час готування</string>
+    <string name="menu_dish_open_recipe">Відкрити рецепт ↗</string>
+    <string name="menu_dish_ai_autofill_cd">Підібрати інгредієнти з ШІ</string>
+    <string name="menu_dish_ai_replace">Замінити</string>
+    <string name="menu_dish_ai_append">Доповнити</string>
+    <string name="menu_dish_ai_existing_prompt">У страві вже є продукти. Як додати нові?</string>
+    <string name="menu_dish_ai_generating">Підбираю продукти…</string>
+    <string name="menu_dish_ai_no_key">Додай API-ключ у Налаштуваннях, щоб підбирати продукти автоматично.</string>
+    <string name="menu_dish_ingredients_empty">Додай продукти вручну або натисни полуничку, щоб підібрати класичний склад для %1$d гостей.</string>
+    <string name="menu_dish_subtitle_calc">Розрахунок на %1$s · %2$s</string>
+    <plurals name="menu_guests_genitive_plural">
+        <item quantity="one">%1$d гостя</item>
+        <item quantity="few">%1$d гостей</item>
+        <item quantity="many">%1$d гостей</item>
+        <item quantity="other">%1$d гостей</item>
+    </plurals>
+    <plurals name="dish_ingredients_count_plural">
+        <item quantity="one">%1$d інгредієнт</item>
+        <item quantity="few">%1$d інгредієнти</item>
+        <item quantity="many">%1$d інгредієнтів</item>
+        <item quantity="other">%1$d інгредієнтів</item>
+    </plurals>
+    <string name="changelog_1_2_9_title">1.2.9 — Інтерактивна картка страви в меню з ШІ-підбором і drag-and-drop, «Не гасити» в готуванні та полірування</string>
+    <string name="changelog_1_2_9_body">• Замінено діалог перейменування страви в меню на просторий Bottom Sheet (2/3 екрана) з редагуванням назви, кнопкою ШІ-полунички для підбору інгредієнтів на кількість гостей («Замінити» / «Доповнити»), плавним drag-and-drop за ручку ⋮⋮, редагуванням рядків на місці та автоматичною синхронізацією зі Списком покупок.\n• У режимі готування додано чип «Не гасити» (wake-lock) із фірмовим сповіщенням і скиданням при виході, автозгортання картки «Помічник» при зміні кроку та охайний перенос слів у продуктах кроку.\n• На головному екрані автоматично ховаються порожні теги, кошик покупок закріплено на обох вкладках («Рецепти» та «Меню»), виправлено обрізання заголовка «Редагувати рецепт».\n• Стандартизовано велику першу літеру інгредієнтів по всьому застосунку, спрощено підпис «Google Gemini · Додано ✓» та розширено сегменти перемикача мови в Налаштуваннях.</string>
     <string name="changelog_1_2_8_title">1.2.8 — Українські чипи одиниць, оновлений редактор, серце улюбленого та адаптація шрифтів</string>
     <string name="changelog_1_2_8_body">• Українські підказки одиниць і нормалізатор одиниць виміру.\n• Ручний редактор: редагування інгредієнтів на місці з чипами одиниць, розумне збереження чернетки лише при змінах та заголовок «Редагувати рецепт».\n• Головна та деталі: кнопка-серце улюбленого на плитках, клікабельні теги з переходом у фільтр, верхній градієнт під статус-бар та підсвітка активного сортування.\n• Меню, покупки й налаштування: тематичні іконки меню, швидкі чипи кількості у списку покупок, автоперевірка оновлень при запуску, оновлений вигляд налаштувань та адаптація до масштабу шрифтів.</string>
     <string name="changelog_1_2_7_title">1.2.7 — Відмітки «Приготовано», розумні чипи одиниць, чистий експорт покупок і UX-полірування</string>

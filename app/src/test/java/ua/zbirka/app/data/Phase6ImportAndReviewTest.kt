@@ -56,7 +56,7 @@ class Phase6ImportAndReviewTest {
 
         val ingredients = draft.ingredientGroups.flatMap { it.ingredients }
         assertEquals(2, ingredients.size)
-        assertEquals("цукровий пісок", ingredients[0].name)
+        assertEquals("Цукровий пісок", ingredients[0].name)
         assertEquals(2.5, ingredients[0].amount!!, 0.001)
         assertEquals(MeasurementUnit.TBSP, ingredients[0].unit)
         assertEquals(400.0, ingredients[1].amount!!, 0.001)

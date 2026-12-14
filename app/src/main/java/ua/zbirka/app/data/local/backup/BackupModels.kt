@@ -122,6 +122,7 @@ data class BackupMenuDish(
     val order: Int,
     val servingsOverride: Int? = null,
     val note: String? = null,
+    val ingredients: List<BackupIngredient> = emptyList(),
 )
 
 @Serializable

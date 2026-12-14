@@ -279,10 +279,11 @@ object GeminiResponseParser {
                     .map { ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy.normalizeUnitToUkrainian(it) }
                     .filter { it.isNotEmpty() }
                     .distinct()
+                val cleanName = SmartUnitSuggestionPolicy.capitalizeFirst(item.name)
                 Ingredient(
                     id = "ai_ing_$idx",
-                    name = item.name.trim(),
-                    normalizedName = IngredientParser.normalizeIngredientName(item.name),
+                    name = cleanName,
+                    normalizedName = IngredientParser.normalizeIngredientName(cleanName),
                     amount = normAmount,
                     unit = mappedUnit,
                     customUnit = customUnit,
@@ -885,6 +886,100 @@ class GeminiAiImportClient : AiImportClient {
             require(parsedTags.isNotEmpty()) { "No tags returned." }
             AppEventLogger.log("AI", "Suggested ${parsedTags.size} tags for '${draft.title.ifBlank { "draft" }}'")
             parsedTags
+        }
+    }
+
+    @Serializable
+    private data class DishIngredientsResponseDto(
+        val ingredients: List<GeminiIngredientDto> = emptyList(),
+    )
+
+    /**
+     * Generates a classic ingredient list for a menu dish scaled to [guestCount] guests
+     * using the active multi-provider LLM chain with automatic retry/fallback.
+     */
+    suspend fun generateDishIngredients(
+        apiKey: String,
+        modelName: String,
+        dishName: String,
+        guestCount: Int,
+        targetLanguageTag: String,
+        provider: AiProvider = AiProvider.GEMINI,
+        customBaseUrl: String = "",
+        fallbackModels: List<String> = AiModelConfig.getFallbackModels(),
+    ): Result<List<Ingredient>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanDish = dishName.trim()
+            require(cleanDish.isNotBlank()) { "Dish name is empty." }
+            val safeGuests = guestCount.coerceIn(1, 50)
+            val safeModel = AiModelConfig.sanitizeModelName(modelName, provider)
+            val isUkrainian = targetLanguageTag.startsWith("uk", ignoreCase = true)
+            val languageName = if (isUkrainian) "Ukrainian" else "English"
+            val allowedUnits = if (isUkrainian) {
+                """"г", "кг", "мл", "л", "шт", "уп", "банка", "ст. л.", "ч. л.", "дрібка""""
+            } else {
+                """"g", "kg", "ml", "l", "pcs", "pack", "can", "tbsp", "tsp", "pinch""""
+            }
+
+            val prompt = """
+                Generate a classic, practical shopping ingredient list for the dish "$cleanDish" scaled accurately for $safeGuests guests/servings.
+                Write every ingredient name in $languageName with the FIRST LETTER CAPITALIZED (e.g., "Картопля", "Огірки солоні", "Майонез").
+                Use ONLY these units: $allowedUnits.
+                Return ONLY a valid JSON object matching this exact schema (no markdown, no extra text):
+                {"ingredients": [{"name": "Картопля", "amount": 500, "unit": "г"}]}
+                Include 4 to 14 realistic ingredients needed to prepare the dish for $safeGuests guests. Omit tap water.
+            """.trimIndent()
+
+            val raw = invokeProviderTextOrMultimodal(
+                provider = provider,
+                customBaseUrl = customBaseUrl,
+                apiKey = apiKey,
+                primaryModel = safeModel,
+                fallbackModels = fallbackModels,
+                systemInstruction = null,
+                userPrompt = prompt,
+                imageFiles = emptyList(),
+                expectJson = true,
+                readTimeoutMs = 45_000,
+                logCategory = "AI",
+            )
+            val cleaned = raw.trim()
+                .removePrefix("```json")
+                .removePrefix("```")
+                .removeSuffix("```")
+                .trim()
+            val dto = json.decodeFromString<DishIngredientsResponseDto>(cleaned)
+            val parsed = dto.ingredients.mapIndexedNotNull { idx, item ->
+                val rawIng = if (item.name.isNotBlank()) {
+                    val unitStr = item.unit?.trim()?.let { rawU ->
+                        if (isUkrainian) SmartUnitSuggestionPolicy.normalizeUnitToUkrainian(rawU) else rawU
+                    }
+                    val (normAmount, mappedUnit, customUnit) = MetricUnitNormalizer.normalizeMeasurement(
+                        amount = item.amount,
+                        rawUnit = unitStr,
+                    )
+                    val capName = SmartUnitSuggestionPolicy.capitalizeFirst(item.name)
+                    Ingredient(
+                        id = "dish_ai_${UUID.randomUUID().toString().take(8)}_$idx",
+                        name = capName,
+                        normalizedName = IngredientParser.normalizeIngredientName(capName),
+                        amount = normAmount,
+                        unit = mappedUnit,
+                        customUnit = customUnit,
+                        note = item.note?.trim()?.takeIf { it.isNotEmpty() },
+                    )
+                } else if (!item.raw.isNullOrBlank()) {
+                    IngredientParser.parse(item.raw, id = "dish_ai_${UUID.randomUUID().toString().take(8)}_$idx")
+                } else {
+                    null
+                }
+                rawIng?.let { UnitTokenNormalizer.sanitizeIngredient(it) }
+                    ?.takeIf { it.name.isNotBlank() }
+            }
+            val deduplicated = SmartUnitSuggestionPolicy.deduplicateIngredients(parsed)
+            require(deduplicated.isNotEmpty()) { "No ingredients returned." }
+            AppEventLogger.log("AI", "Generated ${deduplicated.size} ingredients for menu dish '$cleanDish' ($safeGuests guests)")
+            deduplicated
         }
     }
 

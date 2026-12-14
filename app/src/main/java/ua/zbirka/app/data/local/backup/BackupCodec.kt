@@ -151,6 +151,19 @@ object BackupCodec {
                         order = d.order,
                         servingsOverride = d.servingsOverride,
                         note = d.note,
+                        ingredients = d.ingredients.map { ing ->
+                            Ingredient(
+                                id = ing.id,
+                                name = ing.name,
+                                normalizedName = ing.normalizedName,
+                                amount = ing.amount,
+                                amountMax = ing.amountMax,
+                                unit = ing.unit?.let { runCatching { MeasurementUnit.valueOf(it) }.getOrNull() },
+                                customUnit = ing.customUnit,
+                                note = ing.note,
+                                originalRaw = ing.originalRaw,
+                            )
+                        },
                     )
                 },
             )
@@ -250,6 +263,19 @@ object BackupCodec {
                         order = d.order,
                         servingsOverride = d.servingsOverride,
                         note = d.note,
+                        ingredients = d.ingredients.map { ing ->
+                            BackupIngredient(
+                                id = ing.id,
+                                name = ing.name,
+                                normalizedName = ing.normalizedName,
+                                amount = ing.amount,
+                                amountMax = ing.amountMax,
+                                unit = ing.unit?.name,
+                                customUnit = ing.customUnit,
+                                note = ing.note,
+                                originalRaw = ing.originalRaw,
+                            )
+                        },
                     )
                 },
             )

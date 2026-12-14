@@ -596,7 +596,7 @@ fun RecipeDetailScreen(
                                     Spacer(modifier = Modifier.width(spacing.sm))
 
                                     DashedIngredientNameText(
-                                        text = ingredient.name,
+                                        text = ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy.capitalizeFirst(ingredient.name),
                                         isChecked = isChecked,
                                         isHighlighted = onResolveIngredientTooltip != null &&
                                             ingredient.name.trim().lowercase() in highlightedLower,

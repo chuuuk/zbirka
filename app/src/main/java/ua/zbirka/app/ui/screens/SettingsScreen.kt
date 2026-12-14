@@ -547,9 +547,9 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(spacing.xs))
                     val isLargeFontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f
                     val languageOptions = listOf(
-                        Triple(AppLocale.System, stringResource(R.string.language_system), 1.32f),
-                        Triple(AppLocale.Ukrainian, stringResource(R.string.language_ukrainian), 1.05f),
-                        Triple(AppLocale.English, stringResource(R.string.language_english), 0.88f),
+                        Triple(AppLocale.System, stringResource(R.string.language_system), 1.28f),
+                        Triple(AppLocale.Ukrainian, stringResource(R.string.language_ukrainian), 1.16f),
+                        Triple(AppLocale.English, stringResource(R.string.language_english), 0.86f),
                     )
                     if (isLargeFontScale) {
                         Column(
@@ -619,7 +619,7 @@ fun SettingsScreen(
                                         .clip(shapes.iconControl)
                                         .background(langBg)
                                         .clickable { onUpdateLanguage(locale) }
-                                        .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                                        .padding(horizontal = spacing.xxs, vertical = spacing.xs),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(
@@ -684,8 +684,8 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
                             ) {
                                 val rawKeyStatus = stringResource(
-                                    if (hasApiKey) R.string.settings_ai_key_saved else R.string.settings_ai_key_missing,
-                                ).trim().trimEnd('·', '.', '•').trim()
+                                    if (hasApiKey) R.string.settings_ai_key_added_short else R.string.settings_ai_key_missing,
+                                ).trim()
                                 Text(
                                     text = "${settings.aiProvider.displayName} · $rawKeyStatus",
                                     style = typography.caption,

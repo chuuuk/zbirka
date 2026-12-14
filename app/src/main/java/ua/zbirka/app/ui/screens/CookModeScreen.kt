@@ -51,6 +51,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -83,8 +84,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ua.zbirka.app.R
 import ua.zbirka.app.data.ai.CookingChatTurn
@@ -96,12 +100,14 @@ import ua.zbirka.app.domain.model.Step
 import ua.zbirka.app.domain.policy.ActiveCookingTimerPolicy
 import ua.zbirka.app.domain.policy.CookStepChipPolicy
 import ua.zbirka.app.domain.policy.PortionScaler
+import ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy
 import ua.zbirka.app.domain.policy.StepIngredientMatcher
 import ua.zbirka.app.domain.policy.UncommonIngredientPolicy
 import ua.zbirka.app.ui.components.HighlightedStepInstructionText
 import ua.zbirka.app.ui.components.IngredientTooltipDialog
 import ua.zbirka.app.ui.components.StrawberryMascot
 import ua.zbirka.app.ui.components.StrawberryMascotMood
+import ua.zbirka.app.ui.components.ZbirkaNotificationBanner
 import ua.zbirka.app.ui.components.ZbirkaScreenSurface
 import ua.zbirka.app.ui.components.formatCountdown
 import ua.zbirka.app.ui.components.formatIngredientQuantity
@@ -128,11 +134,25 @@ fun CookModeScreen(
     isUkrainian: Boolean = true,
 ) {
     val context = LocalContext.current
-    DisposableEffect(context) {
+    var keepScreenAwake by remember { mutableStateOf(false) }
+    var showKeepAwakeToast by remember { mutableStateOf(false) }
+
+    DisposableEffect(context, keepScreenAwake) {
         val window = (context as? Activity)?.window
-        window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (keepScreenAwake) {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
         onDispose {
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    LaunchedEffect(showKeepAwakeToast) {
+        if (showKeepAwakeToast) {
+            delay(2_600L)
+            showKeepAwakeToast = false
         }
     }
 
@@ -190,9 +210,10 @@ fun CookModeScreen(
         }
     }
 
-    // Reset contextual chip page whenever the user advances or goes back across steps
+    // Reset contextual chip page and auto-fold AI Assistant chat whenever the user changes steps
     LaunchedEffect(pagerState.currentPage) {
         aiPromptPage = 0
+        showAiAssistantPanel = false
     }
 
     val cookThinkingWords = listOf(
@@ -375,13 +396,11 @@ fun CookModeScreen(
 
                 Spacer(modifier = Modifier.height(spacing.xs))
 
-                // Compact live portion scaler and + Timer control (step ingredients live inside each step card)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                // Compact live portion scaler, + Timer, and Keep Awake toggle (wraps cleanly at large fontScale)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(spacing.xs),
                 ) {
                     Row(
                         modifier = Modifier
@@ -457,6 +476,44 @@ fun CookModeScreen(
                             text = stringResource(R.string.cook_mode_add_timer_chip),
                             style = typography.caption,
                             color = colors.ink,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = sizes.stepBadge)
+                            .clip(shapes.chip)
+                            .background(if (keepScreenAwake) colors.accent else colors.surface)
+                            .border(
+                                sizes.borderThin,
+                                if (keepScreenAwake) colors.accent else colors.blockBorder,
+                                shapes.chip,
+                            )
+                            .clickable {
+                                val next = !keepScreenAwake
+                                keepScreenAwake = next
+                                if (next) {
+                                    showKeepAwakeToast = true
+                                } else {
+                                    showKeepAwakeToast = false
+                                }
+                            }
+                            .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lightbulb,
+                            contentDescription = null,
+                            tint = if (keepScreenAwake) colors.onAccent else colors.accent,
+                            modifier = Modifier.size(sizes.iconSm),
+                        )
+                        Text(
+                            text = stringResource(R.string.cook_mode_keep_awake_chip),
+                            style = typography.caption,
+                            color = if (keepScreenAwake) colors.onAccent else colors.ink,
                             maxLines = 1,
                             softWrap = false,
                         )
@@ -631,37 +688,47 @@ fun CookModeScreen(
                                                 horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                                             ) {
                                                 Text(
-                                                    text = ing.name,
-                                                    style = typography.bodyMedium,
+                                                    text = SmartUnitSuggestionPolicy.capitalizeFirst(ing.name),
+                                                    style = typography.bodyMedium.copy(
+                                                        lineBreak = LineBreak.Paragraph,
+                                                        hyphens = Hyphens.None,
+                                                    ),
                                                     color = colors.ink,
                                                     maxLines = 2,
                                                     overflow = TextOverflow.Ellipsis,
                                                     modifier = Modifier.weight(1f),
                                                 )
-                                                if (qtyText.isNotBlank()) {
-                                                    Text(
-                                                        text = qtyText,
-                                                        style = typography.chip,
-                                                        color = colors.inkMuted,
-                                                        maxLines = 1,
-                                                        softWrap = false,
-                                                    )
-                                                }
-                                                if (onResolveIngredientTooltip != null) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .clip(shapes.chip)
-                                                            .background(colors.mascotButtonBackground)
-                                                            .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
-                                                            .padding(horizontal = spacing.xs, vertical = spacing.xxs),
+                                                if (qtyText.isNotBlank() || onResolveIngredientTooltip != null) {
+                                                    Column(
+                                                        horizontalAlignment = Alignment.End,
+                                                        verticalArrangement = Arrangement.spacedBy(spacing.xxs),
                                                     ) {
-                                                        Text(
-                                                            text = stringResource(R.string.cook_mode_substitute_action),
-                                                            style = typography.overline,
-                                                            color = colors.accent,
-                                                            maxLines = 1,
-                                                            softWrap = false,
-                                                        )
+                                                        if (qtyText.isNotBlank()) {
+                                                            Text(
+                                                                text = qtyText,
+                                                                style = typography.chip,
+                                                                color = colors.inkMuted,
+                                                                maxLines = 1,
+                                                                softWrap = false,
+                                                            )
+                                                        }
+                                                        if (onResolveIngredientTooltip != null) {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .clip(shapes.chip)
+                                                                    .background(colors.mascotButtonBackground)
+                                                                    .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
+                                                                    .padding(horizontal = spacing.xs, vertical = spacing.xxs),
+                                                            ) {
+                                                                Text(
+                                                                    text = stringResource(R.string.cook_mode_substitute_action),
+                                                                    style = typography.overline,
+                                                                    color = colors.accent,
+                                                                    maxLines = 1,
+                                                                    softWrap = false,
+                                                                )
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }
@@ -1045,6 +1112,20 @@ fun CookModeScreen(
                         }
                     }
                 }
+            }
+
+            // Custom Zbirka bottom toast when "Не гасити" wake-lock is enabled
+            AnimatedVisibility(
+                visible = showKeepAwakeToast,
+                enter = fadeIn(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)),
+                exit = fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = spacing.screenHorizontal, vertical = spacing.bottomBarClearance),
+            ) {
+                ZbirkaNotificationBanner(
+                    message = stringResource(R.string.cook_mode_keep_awake_toast),
+                )
             }
 
             AnimatedVisibility(
