@@ -408,6 +408,7 @@ private fun ZbirkaAppRoot(
     var savedConfirmationTitle by remember { mutableStateOf<String?>(null) }
     var pendingDuplicateDraft by remember { mutableStateOf<Pair<RecipeDraft, DuplicateRecipeMatch>?>(null) }
     var pendingMediaCaptionImport by remember { mutableStateOf<Pair<Boolean, List<Uri>>?>(null) }
+    var activeMediaImportKey by remember { mutableStateOf<String?>(null) }
     var aiErrorMessage by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(savedConfirmationTitle) {
@@ -900,6 +901,11 @@ private fun ZbirkaAppRoot(
     }
 
     fun processVideoUri(uri: Uri, captionHint: String? = null) {
+        val importKey = "video:${uri}|${captionHint.orEmpty().trim()}"
+        if (isProcessingAi && activeMediaImportKey == importKey) {
+            AppEventLogger.log("LINK", "Ignored duplicate video import trigger for same URI")
+            return
+        }
         lastFailedInput = { processVideoUri(uri, captionHint) }
         AppEventLogger.log("LINK", "Start Video import from local URI (hasCaption=${!captionHint.isNullOrBlank()})")
         if (!container.networkChecker.isOnline()) {
@@ -908,6 +914,7 @@ private fun ZbirkaAppRoot(
             return
         }
         scope.launch {
+            activeMediaImportKey = importKey
             activeAiImportKind = AiImportKind.VIDEO
             isProcessingAi = true
             aiErrorMessage = null
@@ -947,6 +954,8 @@ private fun ZbirkaAppRoot(
                     } else {
                         reviewDraft
                     }
+                    // Auto-save imported recipe draft immediately so Back navigation never loses it
+                    container.draftRepository.saveDraft(enrichedReview.draft)
                     AppEventLogger.log(
                         "LINK",
                         "Video import parsed '${enrichedReview.draft.title}' (${enrichedReview.extractedIngredientCount} ingredients, ${enrichedReview.extractedStepCount} steps)",
@@ -970,6 +979,7 @@ private fun ZbirkaAppRoot(
                 AppEventLogger.logException("LINK", "Unexpected error during video import", t)
                 handleImportFailure(t)
             } finally {
+                activeMediaImportKey = null
                 tempFile?.delete()
             }
         }
@@ -2054,6 +2064,11 @@ private fun ZbirkaAppRoot(
                                 } else {
                                     null
                                 },
+                                onSaveDraftOnBack = { editedDraft ->
+                                    if (route.existingRecipeId == null && editedDraft.title.isNotBlank()) {
+                                        scope.launch { container.draftRepository.saveDraft(editedDraft) }
+                                    }
+                                },
                                 onCancel = {
                                     editorCoverImagePath = null
                                     coverExplicitlyRemoved = false
@@ -2894,9 +2909,94 @@ private fun ZbirkaAppRoot(
                                                         scopeId = "global",
                                                         items = merged,
                                                     )
-                                                    AppEventLogger.log(
-                                                        "SHOPPING",
-                                                        "Added ${incoming.size} items from dish '$dishTitle' to global shopping list",
+                                        AppEventLogger.log(
+                                            "SHOPPING",
+                                            "Added ${incoming.size} items from dish '$dishTitle' to global shopping list",
+                                        )
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onSaveDishToRecipes = { dishTitle, dishIngredients, dishServings ->
+                                        val newDraft = RecipeDraft(
+                                            id = DraftId(UUID.randomUUID().toString()),
+                                            title = dishTitle,
+                                            servings = dishServings.coerceAtLeast(1),
+                                            ingredientGroups = listOf(
+                                                ua.zbirka.app.domain.model.IngredientGroup(
+                                                    title = null,
+                                                    ingredients = dishIngredients,
+                                                ),
+                                            ),
+                                            steps = listOf(
+                                                ua.zbirka.app.domain.model.Step(
+                                                    order = 1,
+                                                    instruction = if (activeLanguageTag.startsWith("uk")) {
+                                                        "Підготуйте всі інгредієнти та приготуйте «$dishTitle» за класичною технологією."
+                                                    } else {
+                                                        "Prepare all ingredients and cook “$dishTitle” following classic technique."
+                                                    },
+                                                ),
+                                            ),
+                                            sourceType = SourceType.MANUAL,
+                                            updatedAtEpochMs = System.currentTimeMillis(),
+                                        )
+                                        commitDraftAndOpenRecipe(newDraft, existingRecipeId = null)
+                                    },
+                                    onAiParseDishesForSection = { rawText, guests ->
+                                        runAcrossConfiguredProviders { prov, key, model, fallbacks, baseUrl ->
+                                            container.geminiAiImportClient.generateMenuPlan(
+                                                apiKey = key,
+                                                modelName = model,
+                                                rawListText = "$rawText ($guests guests)",
+                                                libraryRecipeTitles = visibleLibraryRecipes.map { it.title },
+                                                targetLanguageTag = activeLanguageTag,
+                                                provider = prov,
+                                                customBaseUrl = baseUrl,
+                                                fallbackModels = fallbacks,
+                                            )
+                                        }.map { plan ->
+                                            val isUk = activeLanguageTag.startsWith("uk")
+                                            plan.courses.flatMap { c -> c.resolvedDishes() }.mapIndexedNotNull { idx, dishDto ->
+                                                val cleanTitle = dishDto.title.trim()
+                                                if (cleanTitle.isEmpty()) return@mapIndexedNotNull null
+                                                val parsedIngs = dishDto.ingredients.mapIndexedNotNull { iIdx, ingDto ->
+                                                    val cName = ingDto.name.trim()
+                                                    if (cName.isEmpty()) return@mapIndexedNotNull null
+                                                    val unitStr = ingDto.unit?.trim()?.let { rawU ->
+                                                        if (isUk) ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy.normalizeUnitToUkrainian(rawU) else rawU
+                                                    }
+                                                    val (nAmt, mUnit, cUnit) = ua.zbirka.app.data.ai.MetricUnitNormalizer.normalizeMeasurement(
+                                                        amount = ingDto.amount,
+                                                        rawUnit = unitStr,
+                                                    )
+                                                    ua.zbirka.app.domain.model.Ingredient(
+                                                        id = "sec_ai_${UUID.randomUUID().toString().take(8)}_$iIdx",
+                                                        name = ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy.capitalizeFirst(cName),
+                                                        amount = nAmt,
+                                                        unit = mUnit,
+                                                        customUnit = cUnit,
+                                                        note = ingDto.note?.trim()?.takeIf { it.isNotEmpty() },
+                                                    )
+                                                }
+                                                val matched = ua.zbirka.app.domain.policy.MenuDishLinkPolicy.findBestMatchingRecipe(cleanTitle, visibleLibraryRecipes)
+                                                if (matched != null) {
+                                                    ua.zbirka.app.domain.model.MenuDish(
+                                                        recipeId = matched.id,
+                                                        order = idx + 1,
+                                                        servingsOverride = if (dishDto.isPortioned == true) guests else null,
+                                                        ingredients = parsedIngs,
+                                                        isPortionedOverride = dishDto.isPortioned,
+                                                    )
+                                                } else {
+                                                    ua.zbirka.app.domain.policy.MenuDishLinkPolicy.createUnlinkedDish(
+                                                        title = cleanTitle,
+                                                        order = idx + 1,
+                                                        servingsOverride = if (dishDto.isPortioned == true) guests else null,
+                                                        quantityLabel = dishDto.portionHint,
+                                                    ).copy(
+                                                        ingredients = parsedIngs,
+                                                        isPortionedOverride = dishDto.isPortioned,
                                                     )
                                                 }
                                             }

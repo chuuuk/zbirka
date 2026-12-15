@@ -121,6 +121,8 @@ data class GeminiMenuDishDto(
     val title: String = "",
     val portionHint: String? = null,
     val portionMultiplier: Double? = null,
+    val isPortioned: Boolean? = null,
+    val ingredients: List<GeminiIngredientDto> = emptyList(),
 )
 
 @Serializable
@@ -492,6 +494,7 @@ class GeminiAiImportClient : AiImportClient {
             For cooking oil, butter, or an oil+butter mix used for frying, pan-searing, or greasing WITHOUT an explicit quantity in the source recipe, NEVER assign "to_taste"; set amount = null and unit = "для смаження" (in Ukrainian) or "for frying" (in English). For deep-frying or oil submersion (e.g., 175–180 °C), infer a realistic metric volume in "ml" (e.g., 400–800 ml). Whenever an explicit oil/butter quantity (e.g. "2 ст. л." or "30 г") is stated in the source text, ALWAYS preserve that exact measurement.
             NEVER round fractional quantities below 1 down to 0 (NEVER output amount = 0 or "0 pcs" / "0 шт" for lemon, onion, garlic, etc.). Preserve halves and fractions like 0.5 ("0.5 шт") or express small portions in realistic culinary units (e.g. "30 г", "2 скибочки").
             USER CAPTION PRIORITY FOR VIDEO/PHOTO IMPORTS: When a user-provided text caption or description accompanies a video or photo, treat exact weights, ingredient lists, and steps from that text caption as TOP PRIORITY, using the video frames and audio to supplement cooking techniques, missing context, and select the best cover frame.
+            STRICT ZERO-INGREDIENT-HALLUCINATION RULE: Whenever the user supplies explicit ingredients or a recipe text/caption, extract STRICTLY AND EXCLUSIVELY the ingredients explicitly mentioned by the user (expanding generic terms like "спеції" / "spices" only into basic salt/pepper/paprika if stated). NEVER invent or add unmentioned ingredients (such as lemon juice, soy sauce, wine, herbs, garlic, or extra condiments) that do not appear in the user's input.
             STRICT ANTI-HALLUCINATION RULE:
             First classify whether the input genuinely contains a food recipe/cooking content ("RECIPE"), a multi-dish occasion/restaurant menu ("MENU"), or is NOT a recipe/cooking content ("NOT_A_RECIPE").
             If the input (photo, video, link, voice transcript, or text) is NOT a recipe, NOT cooking content, and NOT a food menu (e.g., random objects, selfies, landscapes, memes, unreadable blur, gibberish, or unrelated text), DO NOT invent, guess, or hallucinate fake ingredients, steps, or dishes. Return contentKind = "NOT_A_RECIPE", title = "", ingredients = [], steps = [].
@@ -523,15 +526,17 @@ class GeminiAiImportClient : AiImportClient {
             The user is creating an occasion menu. Their input may be:
             1) A short occasion/title (e.g. "Новий рік", "Різдво", "Святвечір", "Birthday", "Sunday brunch") — in this case, curate a cohesive, realistic multi-course menu for that occasion.
             2) A list of dishes, notes, or a photo of a menu — organize those dishes into courses.
-            CONTEXT-AWARE DISH NORMALIZATION:
+            CONTEXT-AWARE DISH NORMALIZATION & FULL INGREDIENT PARSING:
             - Understand natural phrasing, abbreviations, typos, and volume/portion qualifiers in context rather than treating shorthand or qualifiers as brand-new dish names.
+            - If the user writes a raw dish description containing ingredients (e.g. "Салат пекінка кукурудза кубаса копченая сухарікі філе"), generate a clean, concise dish title (e.g. "Салат з пекінською капустою та копченою ковбасою") AND populate "ingredients" with STRICTLY AND EXCLUSIVELY those mentioned ingredients scaled to the guest count — NEVER invent or add unmentioned ingredients (no extra lemon juice, soy sauce, wine, or herbs).
+            - Classify each dish with "isPortioned": true for individual/portioned dishes (steaks, meat French-style, burgers, cutlets, sandwiches, tartlets, julienne) and false for shared table dishes (salads, sides, potatoes, platters, whole roasts, pies, cakes).
             - Separate volume/portion qualifiers from dish titles into portionHint and portionMultiplier (e.g. "Олів'є трошки" -> title "Олів'є", portionHint "трошки", portionMultiplier 0.5; "багато" -> portionMultiplier 1.5; "подвійна порція" -> portionMultiplier 2.0). Never create a dish literally named "Олів'є трошки" or invent an unrelated dish.
             - Cleanly expand shorthand and fix common typos (e.g. "Курка запеч" -> "Курка запечена", "Цезарь" -> "Цезар", "Олівє" -> "Олів'є").
             Organize dishes across courses such as: $defaultCourses.
             When a dish matches one of the user's existing library recipes, prefer the exact library title from this list:
             ${libraryRecipeTitles.take(100).joinToString("; ").ifBlank { "(empty library)" }}
             Return ONLY valid JSON:
-            {"title": string, "eventDateIso": string|null, "guestCount": int, "notes": string, "courses": [{"title": string, "dishTitles": string[], "dishes": [{"title": string, "portionHint": string|null, "portionMultiplier": number|null}]}]}
+            {"title": string, "eventDateIso": string|null, "guestCount": int, "notes": string, "courses": [{"title": string, "dishTitles": string[], "dishes": [{"title": string, "portionHint": string|null, "portionMultiplier": number|null, "isPortioned": boolean, "ingredients": [{"name": string, "amount": number|null, "unit": string|null}]}]}]}
             Every course must include at least one dish. Never return empty courses.
             User input:
             $rawListOrOccasion
@@ -923,14 +928,31 @@ class GeminiAiImportClient : AiImportClient {
                 """"g", "kg", "ml", "l", "pcs", "pack", "can", "tbsp", "tsp", "pinch""""
             }
 
-            val prompt = """
-                Generate a classic, practical shopping ingredient list for the dish "$cleanDish" scaled accurately for $safeGuests guests/servings.
-                Write every ingredient name in $languageName with the FIRST LETTER CAPITALIZED (e.g., "Картопля", "Огірки солоні", "Майонез").
-                Use ONLY these units: $allowedUnits.
+            val hasCustomUserIngredients = cleanDish.contains("User ingredients description:", ignoreCase = true)
+            val prompt = if (hasCustomUserIngredients) {
+                """
+                Parse the user's custom ingredient description below for $safeGuests guests/servings into structured ingredients.
+                STRICT ZERO-HALLUCINATION RULE: Extract STRICTLY AND EXCLUSIVELY the ingredients explicitly mentioned in the user's description (expand generic terms like "спеції" / "spices" only into basic salt/pepper/paprika if stated).
+                FORBIDDEN: NEVER invent or add unmentioned ingredients (such as lemon juice, soy sauce, wine, herbs, garlic, or extra condiments) that are not in the user's text.
+                Write every ingredient name in $languageName with the FIRST LETTER CAPITALIZED.
+                Use ONLY these units: $allowedUnits (or "для смаження" / "для змащування" / "за смаком" when applicable).
+                NEVER round fractional amounts below 1 down to 0 (never output 0 pcs / 0 шт).
                 Return ONLY a valid JSON object matching this exact schema (no markdown, no extra text):
                 {"ingredients": [{"name": "Картопля", "amount": 500, "unit": "г"}]}
-                Include 4 to 14 realistic ingredients needed to prepare the dish for $safeGuests guests. Omit tap water.
-            """.trimIndent()
+                Input:
+                $cleanDish
+                """.trimIndent()
+            } else {
+                """
+                Generate a classic, practical canonical shopping ingredient list for the bare dish name "$cleanDish" scaled accurately for $safeGuests guests/servings without exotic additions.
+                Write every ingredient name in $languageName with the FIRST LETTER CAPITALIZED (e.g., "Картопля", "Огірки солоні", "Майонез").
+                Use ONLY these units: $allowedUnits (or "для смаження" / "за смаком" when appropriate).
+                NEVER round fractional amounts below 1 down to 0 (never output 0 pcs / 0 шт).
+                Return ONLY a valid JSON object matching this exact schema (no markdown, no extra text):
+                {"ingredients": [{"name": "Картопля", "amount": 500, "unit": "г"}]}
+                Include 4 to 12 realistic classic ingredients needed to prepare the dish for $safeGuests guests. Omit tap water.
+                """.trimIndent()
+            }
 
             val raw = invokeProviderTextOrMultimodal(
                 provider = provider,

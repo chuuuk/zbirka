@@ -122,6 +122,8 @@ fun MenuDetailScreen(
     onOpenShoppingList: () -> Unit,
     onAddMenuToGlobalShoppingList: (Menu) -> Int = { 0 },
     onAddDishIngredientsToGlobalShoppingList: (dishTitle: String, ingredients: List<Ingredient>) -> Unit = { _, _ -> },
+    onSaveDishToRecipes: ((dishTitle: String, ingredients: List<Ingredient>, servings: Int) -> Unit)? = null,
+    onAiParseDishesForSection: (suspend (rawText: String, guestCount: Int) -> Result<List<MenuDish>>)? = null,
     onOpenRecipe: (RecipeId) -> Unit,
     onStartCookingMenu: (Menu) -> Unit,
     onEditMenu: (Menu) -> Unit,
@@ -455,19 +457,55 @@ fun MenuDetailScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                         ) {
+                            fun rescaleMenuForGuests(nextGuests: Int): Menu {
+                                val oldGuests = menu.guestCount.coerceAtLeast(1)
+                                val safeNext = nextGuests.coerceAtLeast(1)
+                                val factor = safeNext.toDouble() / oldGuests.toDouble()
+                                val updatedCourses = menu.courses.map { course ->
+                                    course.copy(
+                                        dishes = course.dishes.map { dish ->
+                                            val isPortioned = MenuDishLinkPolicy.isPortionedDish(dish, recipesById)
+                                            val hasManualOverride = isPortioned && dish.servingsOverride != null && dish.servingsOverride != oldGuests
+                                            if (hasManualOverride) {
+                                                dish
+                                            } else {
+                                                val rescaledIngredients = dish.ingredients.map { ing ->
+                                                    if (ing.amount == null || ing.unit == ua.zbirka.app.domain.model.MeasurementUnit.TO_TASTE || ing.unit == ua.zbirka.app.domain.model.MeasurementUnit.PINCH) {
+                                                        ing
+                                                    } else {
+                                                        val rawAmt = ing.amount * factor
+                                                        val rounded = when (ing.unit) {
+                                                            ua.zbirka.app.domain.model.MeasurementUnit.G ->
+                                                                if (rawAmt >= 20.0) (kotlin.math.round(rawAmt / 5.0) * 5.0).coerceAtLeast(5.0) else kotlin.math.round(rawAmt).coerceAtLeast(1.0)
+                                                            ua.zbirka.app.domain.model.MeasurementUnit.ML ->
+                                                                if (rawAmt >= 30.0) (kotlin.math.round(rawAmt / 10.0) * 10.0).coerceAtLeast(10.0) else kotlin.math.round(rawAmt).coerceAtLeast(1.0)
+                                                            else -> ua.zbirka.app.domain.policy.PortionScaler.roundForUnit(rawAmt, ing.unit)
+                                                        }
+                                                        ing.copy(amount = rounded)
+                                                    }
+                                                }
+                                                dish.copy(
+                                                    servingsOverride = if (isPortioned) safeNext else null,
+                                                    ingredients = rescaledIngredients,
+                                                )
+                                            }
+                                        },
+                                    )
+                                }
+                                return menu.copy(
+                                    guestCount = safeNext,
+                                    courses = updatedCourses,
+                                    updatedAtEpochMs = System.currentTimeMillis(),
+                                )
+                            }
+
                             Box(
                                 modifier = Modifier
                                     .size(sizes.stepBadge)
                                     .clip(CircleShape)
                                     .background(colors.surfaceMuted)
                                     .clickable(enabled = menu.guestCount > 1) {
-                                        val nextGuests = (menu.guestCount - 1).coerceAtLeast(1)
-                                        onUpdateMenu(
-                                            menu.copy(
-                                                guestCount = nextGuests,
-                                                updatedAtEpochMs = System.currentTimeMillis(),
-                                            ),
-                                        )
+                                        onUpdateMenu(rescaleMenuForGuests((menu.guestCount - 1).coerceAtLeast(1)))
                                     },
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -489,13 +527,7 @@ fun MenuDetailScreen(
                                     .clip(CircleShape)
                                     .background(colors.accent)
                                     .clickable {
-                                        val nextGuests = menu.guestCount + 1
-                                        onUpdateMenu(
-                                            menu.copy(
-                                                guestCount = nextGuests,
-                                                updatedAtEpochMs = System.currentTimeMillis(),
-                                            ),
-                                        )
+                                        onUpdateMenu(rescaleMenuForGuests(menu.guestCount + 1))
                                     },
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -918,6 +950,20 @@ fun MenuDetailScreen(
                                                 verticalArrangement = Arrangement.spacedBy(spacing.xxs),
                                             ) {
                                                 val isPortioned = MenuDishLinkPolicy.isPortionedDish(dish, recipesById)
+                                                val effectiveIngCount = if (dish.ingredients.isNotEmpty()) {
+                                                    dish.ingredients.size
+                                                } else {
+                                                    linkedRecipe?.allIngredients?.size ?: 0
+                                                }
+                                                val productsLabel = if (effectiveIngCount > 0) {
+                                                    pluralStringResource(
+                                                        R.plurals.menu_dish_products_count_plural,
+                                                        effectiveIngCount,
+                                                        effectiveIngCount,
+                                                    )
+                                                } else {
+                                                    stringResource(R.string.menu_dish_add_ingredients_hint)
+                                                }
                                                 Text(
                                                     text = dishTitle,
                                                     style = if (dish.isCooked) {
@@ -931,24 +977,30 @@ fun MenuDetailScreen(
                                                 )
                                                 val subtitleText = buildString {
                                                     if (isPortioned) {
-                                                        append("×$portionsCount")
+                                                        append("×$portionsCount · ")
                                                     }
+                                                    append(productsLabel)
                                                     val cleanDur = durationPart.removePrefix(" · ")
                                                     if (cleanDur.isNotBlank()) {
-                                                        if (isNotEmpty()) append(" · ")
+                                                        append(" · ")
                                                         append(cleanDur)
                                                     }
                                                 }
-                                                if (subtitleText.isNotBlank()) {
-                                                    Text(
-                                                        text = subtitleText,
-                                                        style = typography.caption,
-                                                        color = colors.inkMuted,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                    )
-                                                }
+                                                Text(
+                                                    text = subtitleText,
+                                                    style = typography.caption,
+                                                    color = if (effectiveIngCount > 0) colors.inkMuted else colors.accent,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
                                             }
+
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                                contentDescription = null,
+                                                tint = colors.inkMuted,
+                                                modifier = Modifier.size(sizes.iconSm),
+                                            )
 
                                             Box(
                                                 modifier = Modifier
@@ -1088,16 +1140,30 @@ fun MenuDetailScreen(
                         onAddCustomDish = { customTitle ->
                             val matched = MenuDishLinkPolicy.findBestMatchingRecipe(customTitle, realRecipes)
                             val newDish = if (matched != null) {
-                                MenuDish(recipeId = matched.id, order = activeCourse.dishes.size + 1, servingsOverride = menu.guestCount)
+                                MenuDish(recipeId = matched.id, order = activeCourse.dishes.size + 1, servingsOverride = null)
                             } else {
                                 MenuDishLinkPolicy.createUnlinkedDish(
                                     title = customTitle,
                                     order = activeCourse.dishes.size + 1,
-                                    servingsOverride = menu.guestCount,
+                                    servingsOverride = null,
                                 )
                             }
                             val updatedCourses = menu.courses.map { c ->
                                 if (c.id == activeCourseId) c.copy(dishes = c.dishes + newDish) else c
+                            }
+                            onUpdateMenu(menu.copy(courses = updatedCourses, updatedAtEpochMs = System.currentTimeMillis()))
+                        },
+                        onAiParseDishesForSection = onAiParseDishesForSection?.let { parser ->
+                            { rawText -> parser(rawText, menu.guestCount) }
+                        },
+                        onAddParsedDishes = { parsedDishes ->
+                            val updatedCourses = menu.courses.map { c ->
+                                if (c.id == activeCourseId) {
+                                    val combined = (c.dishes + parsedDishes).mapIndexed { idx, d -> d.copy(order = idx + 1) }
+                                    c.copy(dishes = combined)
+                                } else {
+                                    c
+                                }
                             }
                             onUpdateMenu(menu.copy(courses = updatedCourses, updatedAtEpochMs = System.currentTimeMillis()))
                         },
@@ -1193,6 +1259,7 @@ fun MenuDetailScreen(
                             onAddDishIngredientsToGlobalShoppingList(finalTitle, finalIngredients)
                             shoppingToastMessage = null
                         },
+                        onSaveDishToRecipes = onSaveDishToRecipes,
                         onGenerateDishIngredients = onGenerateDishIngredients,
                     )
                 }

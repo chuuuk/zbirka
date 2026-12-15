@@ -91,6 +91,11 @@ object StepIngredientMatcher : DomainPolicy {
         return reusableStapleStems.any { norm.contains(it) }
     }
 
+    private val genericCompoundHeadStems = setOf(
+        "соус", "sauce", "олі", "oil", "масл", "butter", "сир", "cheese",
+        "перец", "перц", "pepper", "оцет", "оцт", "vinegar", "паст", "paste",
+    )
+
     private fun matchExplicitlyReferenced(
         step: Step,
         scaledIngredients: List<Ingredient>,
@@ -111,8 +116,17 @@ object StepIngredientMatcher : DomainPolicy {
             val nameTokens = normalizedName
                 .split(Regex("[^\\p{L}\\p{Nd}]+"))
                 .filter { it.length >= 3 && it !in stopTokens }
+            if (nameTokens.isEmpty()) return@filter false
 
-            nameTokens.any { token ->
+            // For compound ingredients (e.g. "Соєвий соус", "Соус чилі"), never match on a generic head noun alone
+            val distinctiveTokens = if (nameTokens.size >= 2) {
+                nameTokens.filter { tok -> genericCompoundHeadStems.none { tok.startsWith(it) } }
+                    .ifEmpty { nameTokens }
+            } else {
+                nameTokens
+            }
+
+            distinctiveTokens.any { token ->
                 val stem = when {
                     token.length >= 7 -> token.dropLast(2)
                     token.length >= 4 -> token.dropLast(1)

@@ -751,6 +751,19 @@
         <item quantity="one">%1$d recipe</item>
         <item quantity="other">%1$d recipes</item>
     </plurals>
+    <string name="menu_dish_classic_recipe_pill">Suggest classic ingredients</string>
+    <string name="menu_dish_add_to_shopping_clear">+ Dish to shopping</string>
+    <string name="menu_dish_save_to_recipes">+ To recipes</string>
+    <string name="menu_dish_saved_to_recipes">✓ In recipes</string>
+    <string name="menu_dish_add_ingredients_hint">Add ingredients</string>
+    <plurals name="menu_dish_products_count_plural">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
+    <string name="ingredient_deleted_snackbar">Removed: %1$s</string>
+    <string name="menu_picker_ai_multi_hint">Type one or multiple dishes (voice or ingredients supported)…</string>
+    <string name="changelog_1_3_4_title">1.3.4 — Zero Ingredient Hallucinations, Live Portion Recalc, “+ To Recipes” &amp; Canonical Shopping Reducer</string>
+    <string name="changelog_1_3_4_body">• Strict zero-hallucination AI rule: when users supply custom ingredient descriptions or video captions, AI extracts strictly the mentioned ingredients without inventing extras.\n• Full cross-provider fallback (Gemini → OpenRouter → Groq), video import &amp; cover-search deduplication guards, and immediate clearing of stale error banners on retry.\n• Smooth non-jumping loading phrase transitions with reserved dot width, +10dp fullscreen sparkle orbit, auto-saved imported recipe drafts cleaned up on final save, and safe ingredient deletion with 4s Undo snackbar.\n• Strict longest-match-first ingredient highlighting in cooking steps (preventing generic nouns like "sauce" from matching "Soy sauce").\n• Unified shared vs. portioned dish logic across CreateMenu and MenuDetail, full dish+ingredient AI parsing, multi-dish voice/AI entry in AddDishToSectionSheet, real-time ingredient recalculation on portion changes, "+ To recipes" transfer button, and clickable "N items ›" indicators on dish cards.\n• Full-list canonical ShoppingListMerger reducer merging all existing and incoming items cleanly (fixing typos/synonyms and capping spice staples).</string>
     <string name="changelog_1_3_3_title">1.3.3 — Resilient AI Fallback, Video Captions, Smart Shopping List &amp; Live Menu Tips</string>
     <string name="changelog_1_3_3_body">• Removed non-existent gemini-3.0-flash and added fast cross-provider fallback (Gemini → OpenRouter → Groq) on 503/timeouts.\n• Added intermediate caption sheet for photo/video imports and "+ Add video caption" on Review Gate to regenerate without re-uploading.\n• Upgraded AI strawberry loading animation (weightless float + orbiting sparkles, no scale pulse) and calm progressive-dot loading copy.\n• Improved IME lifting across all ModalBottomSheets so input fields and bottom unit chips stay cleanly above the keyboard.\n• In Menus: flicker-free 2-line title editing, shared vs. portioned dish badges, interactive free-text AI ingredient field, context-aware unit chips, zero-quantity guard, "+ Add to shopping" with "✓ Added (N)", duplicate confirmation dialog, and dynamic 75s rotating tips.\n• In Shopping List: synonym canonicalization, spoon/piece-to-weight merging, store-ready spice/oil entries, Ukrainian jar pluralization, and animated "Delete checked (N)" with confirmation.\n• Added recipe duplicate protection on save/edit, dashed divider, and proper pluralization in Settings "Library &amp; backups".</string>
     <string name="changelog_1_3_2_title">1.3.2 — Unsaved Changes Guard, Library &amp; Backup Hub, Live Cover Search, Smooth Themes &amp; Polish</string>

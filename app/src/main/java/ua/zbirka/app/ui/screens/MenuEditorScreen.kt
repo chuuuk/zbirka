@@ -39,6 +39,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
@@ -338,15 +339,43 @@ fun MenuEditorScreen(
                 }
                 val targetCourseTitle = resolveStandardCourseTitle(dto.title, cleanName)
                 val list = bucketedDishes.getOrPut(targetCourseTitle) { mutableListOf() }
+                val parsedDishIngredients = dishDto.ingredients.mapIndexedNotNull { ingIdx, ingDto ->
+                    val cleanIngName = ingDto.name.trim()
+                    if (cleanIngName.isEmpty()) return@mapIndexedNotNull null
+                    val unitStr = ingDto.unit?.trim()?.let { rawU ->
+                        if (isUkrainian) ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy.normalizeUnitToUkrainian(rawU) else rawU
+                    }
+                    val (normAmount, mappedUnit, customUnit) = ua.zbirka.app.data.ai.MetricUnitNormalizer.normalizeMeasurement(
+                        amount = ingDto.amount,
+                        rawUnit = unitStr,
+                    )
+                    Ingredient(
+                        id = "menu_ai_${UUID.randomUUID().toString().take(8)}_$ingIdx",
+                        name = ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy.capitalizeFirst(cleanIngName),
+                        amount = normAmount,
+                        unit = mappedUnit,
+                        customUnit = customUnit,
+                        note = ingDto.note?.trim()?.takeIf { it.isNotEmpty() },
+                    )
+                }
                 val matched = MenuDishLinkPolicy.findBestMatchingRecipe(cleanName, realRecipes)
                 val dish = if (matched != null) {
-                    MenuDish(recipeId = matched.id, order = list.size + 1, servingsOverride = guestCount)
+                    MenuDish(
+                        recipeId = matched.id,
+                        order = list.size + 1,
+                        servingsOverride = if (dishDto.isPortioned == true) guestCount else null,
+                        ingredients = parsedDishIngredients,
+                        isPortionedOverride = dishDto.isPortioned,
+                    )
                 } else {
                     MenuDishLinkPolicy.createUnlinkedDish(
                         title = cleanName,
                         order = list.size + 1,
-                        servingsOverride = guestCount,
+                        servingsOverride = if (dishDto.isPortioned == true) guestCount else null,
                         quantityLabel = dishDto.portionHint,
+                    ).copy(
+                        ingredients = parsedDishIngredients,
+                        isPortionedOverride = dishDto.isPortioned,
                     )
                 }
                 list += dish
@@ -947,20 +976,47 @@ fun MenuEditorScreen(
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                                                 ) {
-                                                    Text(
-                                                        text = dishLabel,
-                                                        style = typography.chip,
-                                                        color = colors.ink,
-                                                        maxLines = 2,
-                                                        overflow = TextOverflow.Ellipsis,
+                                                    val isPortioned = MenuDishLinkPolicy.isPortionedDish(dish, recipesById)
+                                                    val linkedIngCount = recipesById[dish.recipeId]?.allIngredients?.size ?: 0
+                                                    val effectiveIngCount = if (dish.ingredients.isNotEmpty()) dish.ingredients.size else linkedIngCount
+                                                    val productsSubtitle = if (effectiveIngCount > 0) {
+                                                        androidx.compose.ui.res.pluralStringResource(
+                                                            R.plurals.menu_dish_products_count_plural,
+                                                            effectiveIngCount,
+                                                            effectiveIngCount,
+                                                        )
+                                                    } else {
+                                                        stringResource(R.string.menu_dish_add_ingredients_hint)
+                                                    }
+                                                    val cardMetaLine = if (isPortioned) {
+                                                        "$qtyLabel · $productsSubtitle"
+                                                    } else {
+                                                        productsSubtitle
+                                                    }
+                                                    Column(
                                                         modifier = Modifier.weight(1f),
-                                                    )
-                                                    Text(
-                                                        text = qtyLabel,
-                                                        style = typography.chip,
-                                                        color = colors.accent,
-                                                        maxLines = 1,
-                                                        softWrap = false,
+                                                        verticalArrangement = Arrangement.spacedBy(spacing.xxs),
+                                                    ) {
+                                                        Text(
+                                                            text = dishLabel,
+                                                            style = typography.chip,
+                                                            color = colors.ink,
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                        Text(
+                                                            text = cardMetaLine,
+                                                            style = typography.caption,
+                                                            color = if (effectiveIngCount > 0) colors.inkMuted else colors.accent,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                                        contentDescription = null,
+                                                        tint = colors.inkMuted,
+                                                        modifier = Modifier.size(sizes.iconSm),
                                                     )
                                                     Box(
                                                         modifier = Modifier
@@ -1527,6 +1583,8 @@ fun DishPickerOverlay(
     prioritizeManualEntry: Boolean = false,
     onToggleRecipe: (RecipeId) -> Unit,
     onAddCustomDish: ((String) -> Unit)? = null,
+    onAiParseDishesForSection: (suspend (rawText: String) -> Result<List<MenuDish>>)? = null,
+    onAddParsedDishes: ((List<MenuDish>) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val colors = ZbirkaTheme.colors
@@ -1534,8 +1592,11 @@ fun DishPickerOverlay(
     val spacing = ZbirkaTheme.spacing
     val sizes = ZbirkaTheme.sizes
     val shapes = ZbirkaTheme.shapes
+    val pickerScope = rememberCoroutineScope()
     var customDishInput by remember { mutableStateOf("") }
     var lastAddedCustomDish by remember { mutableStateOf<String?>(null) }
+    var isAiParsingSection by remember { mutableStateOf(false) }
+    var aiSectionError by remember { mutableStateOf<String?>(null) }
     var showAllRecipesOverride by remember(preferredTagFilter) { mutableStateOf(false) }
 
     val filteredRecipes = remember(availableRecipes, preferredTagFilter, showAllRecipesOverride) {
@@ -1613,22 +1674,84 @@ fun DishPickerOverlay(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = Alignment.Bottom,
                 ) {
-                    Box(modifier = Modifier.weight(1f)) {
-                        EditorTextField(
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = sizes.searchBarHeight)
+                            .clip(shapes.button)
+                            .background(colors.surface)
+                            .border(sizes.borderThin, colors.blockBorder, shapes.button)
+                            .padding(horizontal = spacing.md, vertical = spacing.sm),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (customDishInput.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.menu_picker_ai_multi_hint),
+                                style = typography.body,
+                                color = colors.inkMuted,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        BasicTextField(
                             value = customDishInput,
-                            onValueChange = { customDishInput = it },
-                            placeholder = stringResource(R.string.menu_add_custom_dish_hint_short),
-                            singleLine = true,
+                            onValueChange = {
+                                customDishInput = it
+                                if (aiSectionError != null) aiSectionError = null
+                            },
+                            singleLine = false,
+                            maxLines = 4,
+                            textStyle = typography.body.copy(color = colors.ink),
+                            cursorBrush = SolidColor(colors.accent),
+                            modifier = Modifier.fillMaxWidth(),
                         )
+                    }
+                    if (onAiParseDishesForSection != null && onAddParsedDishes != null && customDishInput.trim().length >= 3) {
+                        Box(
+                            modifier = Modifier
+                                .size(sizes.searchBarHeight)
+                                .clip(shapes.button)
+                                .background(colors.accent)
+                                .clickable(enabled = !isAiParsingSection) {
+                                    val raw = customDishInput.trim()
+                                    if (raw.length >= 3) {
+                                        pickerScope.launch {
+                                            isAiParsingSection = true
+                                            aiSectionError = null
+                                            onAiParseDishesForSection(raw)
+                                                .onSuccess { parsedList ->
+                                                    if (parsedList.isNotEmpty()) {
+                                                        onAddParsedDishes(parsedList)
+                                                        lastAddedCustomDish = parsedList.joinToString(", ") {
+                                                            MenuDishLinkPolicy.resolveDishTitle(it, emptyMap())
+                                                        }
+                                                        customDishInput = ""
+                                                    }
+                                                }
+                                                .onFailure { err ->
+                                                    aiSectionError = err.message
+                                                }
+                                            isAiParsingSection = false
+                                        }
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            ua.zbirka.app.ui.components.SparkleStrawberryIcon(
+                                tint = colors.onAccent,
+                                size = sizes.iconMd,
+                                isLoading = isAiParsingSection,
+                            )
+                        }
                     }
                     Box(
                         modifier = Modifier
                             .size(sizes.searchBarHeight)
                             .clip(shapes.button)
                             .background(if (customDishInput.isNotBlank()) colors.accent else colors.surfaceMuted)
-                            .clickable(enabled = customDishInput.isNotBlank()) {
+                            .clickable(enabled = customDishInput.isNotBlank() && !isAiParsingSection) {
                                 val clean = customDishInput.trim()
                                 if (clean.isNotEmpty()) {
                                     onAddCustomDish(clean)
@@ -1645,6 +1768,14 @@ fun DishPickerOverlay(
                             modifier = Modifier.size(sizes.iconMd),
                         )
                     }
+                }
+                if (!aiSectionError.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(spacing.xs))
+                    Text(
+                        text = aiSectionError.orEmpty(),
+                        style = typography.caption,
+                        color = colors.inkMuted,
+                    )
                 }
                 if (!lastAddedCustomDish.isNullOrBlank()) {
                     Spacer(modifier = Modifier.height(spacing.xs))

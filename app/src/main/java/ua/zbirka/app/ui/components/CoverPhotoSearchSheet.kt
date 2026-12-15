@@ -101,10 +101,14 @@ fun CoverPhotoSearchSheet(
     var searchError by remember { mutableStateOf<String?>(null) }
     var downloadingId by remember { mutableStateOf<String?>(null) }
     var hasSearchedOnce by remember { mutableStateOf(false) }
+    var lastSearchedNormalized by remember { mutableStateOf("") }
 
-    fun triggerSearch(targetQuery: String, hideKeyboard: Boolean = false) {
+    fun triggerSearch(targetQuery: String, hideKeyboard: Boolean = false, force: Boolean = false) {
         val clean = targetQuery.trim()
         if (clean.length < 2) return
+        val normalized = ua.zbirka.app.domain.policy.UkrainianSearchNormalizer.normalize(clean)
+        if (!force && normalized == lastSearchedNormalized && (isSearching || hasSearchedOnce)) return
+        lastSearchedNormalized = normalized
         if (hideKeyboard) keyboardController?.hide()
         scope.launch {
             isSearching = true
@@ -120,12 +124,12 @@ fun CoverPhotoSearchSheet(
         }
     }
 
-    // Live debounced auto-search (450ms) whenever the user types >= 2 characters
+    // Live debounced auto-search (450ms) deduplicated by normalized query
     LaunchedEffect(query) {
         val clean = query.trim()
         if (clean.length >= 2) {
             delay(450L)
-            triggerSearch(clean, hideKeyboard = false)
+            triggerSearch(clean, hideKeyboard = false, force = false)
         }
     }
 

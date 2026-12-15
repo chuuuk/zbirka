@@ -72,6 +72,7 @@ fun StrawberryMascot(
     size: Dp = ZbirkaTheme.sizes.mascotMd,
     useThemeAccent: Boolean = false,
     showHalo: Boolean = true,
+    extraSparkleOrbitDp: Dp = ZbirkaTheme.spacing.none,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -336,9 +337,10 @@ fun StrawberryMascot(
 
     val baseArtZoom = if (showHalo) 1.22f else 1.28f
 
+    val containerSize = size + (extraSparkleOrbitDp * 2)
     Box(
         modifier = modifier
-            .size(size)
+            .size(containerSize)
             .let { base ->
                 if (showHalo) {
                     base
@@ -347,7 +349,7 @@ fun StrawberryMascot(
                         .border(sizes.borderThin, haloBorder, CircleShape)
                         .clipToBounds()
                 } else {
-                    base.clipToBounds()
+                    base
                 }
             },
         contentAlignment = Alignment.Center,
@@ -364,7 +366,7 @@ fun StrawberryMascot(
             contentScale = ContentScale.Fit,
             colorFilter = if (useOriginalForeground) null else ColorFilter.tint(tintColor),
             modifier = Modifier
-                .fillMaxSize()
+                .size(size)
                 .graphicsLayer {
                     translationX = shakePx
                     translationY = bobPx
@@ -375,10 +377,11 @@ fun StrawberryMascot(
         )
         // Layer 2 for THINKING: two surrounding 4-point sparkles orbiting 360° smoothly
         if (mood == StrawberryMascotMood.THINKING) {
+            val extraOrbitPx = with(LocalDensity.current) { extraSparkleOrbitDp.toPx() }
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val cx = this.size.width / 2f
                 val cy = this.size.height / 2f
-                val orbitRadius = this.size.minDimension * 0.40f
+                val orbitRadius = (this.size.minDimension * 0.40f) + extraOrbitPx
                 val rad1 = (orbitAngleDeg - 45f) * PI / 180.0
                 val rad2 = (orbitAngleDeg + 135f) * PI / 180.0
 

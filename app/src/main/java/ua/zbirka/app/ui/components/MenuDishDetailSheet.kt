@@ -121,6 +121,7 @@ fun MenuDishDetailSheet(
     onUpdateDishMeta: ((isPortionedOverride: Boolean?, servingsOverride: Int?) -> Unit)? = null,
     onOpenLinkedRecipe: ((Recipe) -> Unit)?,
     onAddDishToGlobalShoppingList: ((dishTitle: String, ingredients: List<Ingredient>) -> Unit)? = null,
+    onSaveDishToRecipes: ((dishTitle: String, ingredients: List<Ingredient>, servings: Int) -> Unit)? = null,
     onGenerateDishIngredients: (suspend (dishName: String, guests: Int) -> Result<List<Ingredient>>)?,
 ) {
     val colors = ZbirkaTheme.colors
@@ -161,6 +162,49 @@ fun MenuDishDetailSheet(
     }
 
     var liveIngredients by remember(dish.recipeId) { mutableStateOf(resolvedInitialIngredients) }
+    var basePortions by remember(dish.recipeId) { mutableStateOf(effectiveGuests.coerceAtLeast(1)) }
+    var baseIngredients by remember(dish.recipeId) { mutableStateOf(resolvedInitialIngredients) }
+    var savedToRecipesFeedback by remember(dish.recipeId) { mutableStateOf(false) }
+
+    LaunchedEffect(savedToRecipesFeedback) {
+        if (savedToRecipesFeedback) {
+            delay(2_000L)
+            savedToRecipesFeedback = false
+        }
+    }
+
+    fun smartRoundScaledAmount(raw: Double, unit: ua.zbirka.app.domain.model.MeasurementUnit?): Double {
+        if (raw <= 0.0) return raw
+        return when (unit) {
+            ua.zbirka.app.domain.model.MeasurementUnit.G -> {
+                if (raw >= 20.0) (kotlin.math.round(raw / 5.0) * 5.0).coerceAtLeast(5.0)
+                else kotlin.math.round(raw).coerceAtLeast(1.0)
+            }
+            ua.zbirka.app.domain.model.MeasurementUnit.ML -> {
+                if (raw >= 30.0) (kotlin.math.round(raw / 10.0) * 10.0).coerceAtLeast(10.0)
+                else kotlin.math.round(raw).coerceAtLeast(1.0)
+            }
+            else -> PortionScaler.roundForUnit(raw, unit)
+        }
+    }
+
+    fun rescaleLiveIngredientsForPortions(targetPortions: Int) {
+        val safeTarget = targetPortions.coerceAtLeast(1)
+        val safeBase = basePortions.coerceAtLeast(1)
+        if (baseIngredients.isEmpty()) return
+        val factor = safeTarget.toDouble() / safeBase.toDouble()
+        val rescaled = baseIngredients.map { ing ->
+            if (ing.amount == null || ing.unit == ua.zbirka.app.domain.model.MeasurementUnit.TO_TASTE || ing.unit == ua.zbirka.app.domain.model.MeasurementUnit.PINCH) {
+                ing
+            } else {
+                val scaledAmt = smartRoundScaledAmount(ing.amount * factor, ing.unit)
+                val scaledMax = ing.amountMax?.let { smartRoundScaledAmount(it * factor, ing.unit) }
+                ing.copy(amount = scaledAmt, amountMax = scaledMax)
+            }
+        }
+        liveIngredients = rescaled
+        onUpdateIngredients(rescaled)
+    }
     var draggingIngId by remember(dish.recipeId) { mutableStateOf<String?>(null) }
     var dragOffsetY by remember(dish.recipeId) { mutableFloatStateOf(0f) }
     val rowHeightsPx = remember(dish.recipeId) { mutableStateMapOf<String, Int>() }
@@ -424,33 +468,61 @@ fun MenuDishDetailSheet(
                     )
                 }
 
-                // Dish-level AI Strawberry Autofill Pill Button (two-layer floating + orbiting sparkles when loading)
+                // Dish-level AI Autofill trigger: subtle text pill when empty (so only 1 strawberry animates in free-text box),
+                // or compact strawberry icon pill when ingredients already exist.
                 if (onGenerateDishIngredients != null) {
-                    Box(
-                        modifier = Modifier
-                            .heightIn(min = sizes.minTouchTarget)
-                            .clip(shapes.chip)
-                            .background(colors.mascotButtonBackground)
-                            .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
-                            .clickable(enabled = !isAiLoading) {
-                                if (!hasApiKey) {
+                    if (liveIngredients.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = sizes.stepBadge)
+                                .clip(shapes.chip)
+                                .background(colors.mascotButtonBackground)
+                                .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
+                                .clickable(enabled = !isAiLoading) {
                                     aiErrorText = null
-                                    showAiOverwriteChoice = false
-                                    aiErrorText = "NO_KEY"
-                                } else if (liveIngredients.isNotEmpty()) {
-                                    showAiOverwriteChoice = !showAiOverwriteChoice
-                                } else {
-                                    runAiAutofill(replaceExisting = true)
+                                    if (!hasApiKey) {
+                                        showAiOverwriteChoice = false
+                                        aiErrorText = "NO_KEY"
+                                    } else {
+                                        runAiAutofill(replaceExisting = true)
+                                    }
                                 }
-                            }
-                            .padding(horizontal = spacing.sm, vertical = spacing.xs),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        SparkleStrawberryIcon(
-                            tint = colors.accent,
-                            size = sizes.iconLg,
-                            isLoading = isAiLoading,
-                        )
+                                .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.menu_dish_classic_recipe_pill),
+                                style = typography.caption,
+                                color = colors.accent,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = sizes.minTouchTarget)
+                                .clip(shapes.chip)
+                                .background(colors.mascotButtonBackground)
+                                .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
+                                .clickable(enabled = !isAiLoading) {
+                                    aiErrorText = null
+                                    if (!hasApiKey) {
+                                        showAiOverwriteChoice = false
+                                        aiErrorText = "NO_KEY"
+                                    } else {
+                                        showAiOverwriteChoice = !showAiOverwriteChoice
+                                    }
+                                }
+                                .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            SparkleStrawberryIcon(
+                                tint = colors.accent,
+                                size = sizes.iconLg,
+                                isLoading = isAiLoading,
+                            )
+                        }
                     }
                 }
             }
@@ -525,6 +597,7 @@ fun MenuDishDetailSheet(
                                 .clip(CircleShape)
                                 .clickable(enabled = portionCountDraft > 1) {
                                     portionCountDraft = (portionCountDraft - 1).coerceAtLeast(1)
+                                    rescaleLiveIngredientsForPortions(portionCountDraft)
                                     onUpdateDishMeta?.invoke(true, portionCountDraft)
                                 },
                             contentAlignment = Alignment.Center,
@@ -547,6 +620,7 @@ fun MenuDishDetailSheet(
                                 .clip(CircleShape)
                                 .clickable {
                                     portionCountDraft = (portionCountDraft + 1).coerceAtMost(99)
+                                    rescaleLiveIngredientsForPortions(portionCountDraft)
                                     onUpdateDishMeta?.invoke(true, portionCountDraft)
                                 },
                             contentAlignment = Alignment.Center,
@@ -562,10 +636,11 @@ fun MenuDishDetailSheet(
                 }
             }
 
-            // Action pills row: optional "Відкрити рецепт ↗" + dish-level "+ У покупки"
+            // Action pills row: optional "Відкрити рецепт ↗" + "+ Страву в покупки" + "+ В рецепти"
             val canOpenLinked = linkedRecipe != null && onOpenLinkedRecipe != null
             val canSendToShopping = onAddDishToGlobalShoppingList != null && liveIngredients.isNotEmpty()
-            if (canOpenLinked || canSendToShopping) {
+            val canSaveToRecipes = linkedRecipe == null && onSaveDishToRecipes != null && liveIngredients.isNotEmpty() && titleDraft.ifBlank { dishTitle }.isNotBlank()
+            if (canOpenLinked || canSendToShopping || canSaveToRecipes) {
                 val activeDishLabel = SmartUnitSuggestionPolicy.capitalizeFirst(titleDraft.ifBlank { dishTitle })
                 val dishAddedMsg = stringResource(R.string.menu_dish_added_to_shopping_toast, activeDishLabel)
                 Row(
@@ -618,9 +693,38 @@ fun MenuDishDetailSheet(
                                 modifier = Modifier.size(sizes.iconSm),
                             )
                             Text(
-                                text = stringResource(R.string.menu_dish_add_to_shopping),
+                                text = stringResource(R.string.menu_dish_add_to_shopping_clear),
                                 style = typography.chip,
                                 color = colors.ink,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+
+                    if (canSaveToRecipes && onSaveDishToRecipes != null) {
+                        Box(
+                            modifier = Modifier
+                                .clip(shapes.chip)
+                                .background(if (savedToRecipesFeedback) colors.accent else colors.mascotButtonBackground)
+                                .border(
+                                    sizes.borderThin,
+                                    if (savedToRecipesFeedback) colors.accent else colors.mascotBadgeBorder,
+                                    shapes.chip,
+                                )
+                                .clickable(enabled = !savedToRecipesFeedback) {
+                                    onSaveDishToRecipes(activeDishLabel, liveIngredients, effectiveGuests)
+                                    savedToRecipesFeedback = true
+                                }
+                                .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    if (savedToRecipesFeedback) R.string.menu_dish_saved_to_recipes
+                                    else R.string.menu_dish_save_to_recipes,
+                                ),
+                                style = typography.chip,
+                                color = if (savedToRecipesFeedback) colors.onAccent else colors.accent,
                                 maxLines = 1,
                                 softWrap = false,
                             )
@@ -740,7 +844,7 @@ fun MenuDishDetailSheet(
                         state = rememberScrollState(),
                         enabled = draggingIngId == null,
                     )
-                    .padding(bottom = spacing.md),
+                    .padding(bottom = spacing.bottomBarClearance),
                 verticalArrangement = Arrangement.spacedBy(spacing.sm),
             ) {
                 if (liveIngredients.isEmpty()) {

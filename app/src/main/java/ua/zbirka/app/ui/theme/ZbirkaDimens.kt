@@ -95,6 +95,8 @@ data class ZbirkaSizes(
     val strawberryFloatAmplitude: Dp = 1.5.dp,
     val imeBringIntoViewExtraBottom: Dp = 72.dp,
     val freeTextIngredientsMinHeight: Dp = 112.dp,
+    val loadingPhraseMinHeight: Dp = 56.dp,
+    val fullscreenSparkleOrbitBonus: Dp = 10.dp,
 )
 
 @Immutable

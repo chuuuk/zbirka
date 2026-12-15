@@ -64,6 +64,41 @@ class Patch127FeaturesTest {
         assertEquals("банка", ShoppingListMerger.pluralizeUkrainianJar(1.0, "банка"))
         assertEquals("банки", ShoppingListMerger.pluralizeUkrainianJar(2.0, "банка"))
         assertEquals("банок", ShoppingListMerger.pluralizeUkrainianJar(5.0, "банка"))
+
+        // Longest-match-first ingredient highlighting: never link generic "соусу" to "Соєвий соус"
+        val noFalseSauceMatch = UncommonIngredientPolicy.findInlineMatches(
+            stepText = "Приготування соусу: зніміть соус з вогню та остудіть.",
+            highlightedNames = listOf("Соєвий соус"),
+        )
+        assertTrue("Generic 'соус' must not match 'Соєвий соус'", noFalseSauceMatch.isEmpty())
+
+        val exactSoySauceMatch = UncommonIngredientPolicy.findInlineMatches(
+            stepText = "Додайте 2 ст. л. соєвого соусу і перемішайте.",
+            highlightedNames = listOf("Соєвий соус"),
+        )
+        assertEquals(1, exactSoySauceMatch.size)
+        assertEquals("Соєвий соус", exactSoySauceMatch.first().ingredientName)
+
+        // Full-list canonical ShoppingListMerger.mergeAll: typo/synonym merge + staple capping
+        val existing = listOf(
+            ShoppingItem(id = "1", scope = ShoppingScope.RECIPE, scopeId = "global", name = "Цибуля рілчаста", normalizedName = "цибуля рілчаста", amount = 2.0, unit = MeasurementUnit.PCS),
+            ShoppingItem(id = "2", scope = ShoppingScope.RECIPE, scopeId = "global", name = "Перець чорний мелений", normalizedName = "перець чорний мелений", amount = 1.0, unit = MeasurementUnit.CUSTOM, customUnit = "уп"),
+            ShoppingItem(id = "3", scope = ShoppingScope.RECIPE, scopeId = "global", name = "Сіль", normalizedName = "сіль", amount = 2.0, unit = MeasurementUnit.TSP),
+        )
+        val incoming = listOf(
+            ShoppingItem(id = "4", scope = ShoppingScope.RECIPE, scopeId = "global", name = "Цибуля ріпчаста", normalizedName = "цибуля ріпчаста", amount = 1.0, unit = MeasurementUnit.PCS),
+            ShoppingItem(id = "5", scope = ShoppingScope.RECIPE, scopeId = "global", name = "Перець чорний мелений", normalizedName = "перець чорний мелений", amount = 1.0, unit = MeasurementUnit.PINCH),
+            ShoppingItem(id = "6", scope = ShoppingScope.RECIPE, scopeId = "global", name = "Сіль", normalizedName = "сіль", amount = null, unit = MeasurementUnit.TO_TASTE),
+        )
+        val reduced = ShoppingListMerger.mergeAll(existing, incoming, ShoppingScope.RECIPE, "global")
+        assertEquals(3, reduced.size)
+        val onion = reduced.first { it.name == "Цибуля ріпчаста" }
+        assertEquals(3.0, onion.amount!!, 0.001)
+        val pepper = reduced.first { it.name == "Перець чорний мелений" }
+        assertEquals(1.0, pepper.amount!!, 0.001)
+        assertEquals("уп", pepper.customUnit)
+        val salt = reduced.first { it.name == "Сіль" }
+        assertEquals("за потребою", salt.customUnit)
     }
 
     @Test

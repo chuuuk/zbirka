@@ -125,6 +125,7 @@ fun ReviewGateScreen(
     onSearchWebPhotos: (suspend (query: String) -> Result<List<WebImageCandidate>>)? = null,
     onDownloadWebCover: (suspend (imageUrl: String) -> Result<String>)? = null,
     onRegenerateWithCaption: ((captionText: String) -> Unit)? = null,
+    onSaveDraftOnBack: ((RecipeDraft) -> Unit)? = null,
     onCancel: () -> Unit,
     onConfirmSave: (RecipeDraft) -> Unit,
 ) {
@@ -176,6 +177,14 @@ fun ReviewGateScreen(
     var newStepInstruction by remember { mutableStateOf("") }
     var showCaptionDialog by remember { mutableStateOf(false) }
     var videoCaptionDraft by remember(reviewDraft.draft.id) { mutableStateOf("") }
+    var deletedIngredientUndo by remember { mutableStateOf<Pair<Int, Ingredient>?>(null) }
+
+    androidx.compose.runtime.LaunchedEffect(deletedIngredientUndo) {
+        if (deletedIngredientUndo != null) {
+            kotlinx.coroutines.delay(4_000L)
+            deletedIngredientUndo = null
+        }
+    }
     val isUkLocale = remember(context) {
         context.resources.configuration.locales[0]?.language?.startsWith("uk", ignoreCase = true) ?: true
     }
@@ -216,6 +225,12 @@ fun ReviewGateScreen(
             steps = steps.mapIndexed { idx, s -> s.copy(order = idx + 1) },
             updatedAtEpochMs = System.currentTimeMillis(),
         )
+    }
+    androidx.activity.compose.BackHandler(
+        enabled = !showCropDialog && !showPhotoSearchSheet && !showDeleteCoverConfirm && !showCaptionDialog,
+    ) {
+        onSaveDraftOnBack?.invoke(editedDraft)
+        onCancel()
     }
     val canSave = remember(editedDraft) { DraftValidationPolicy.validate(editedDraft).isValidToSave }
     val activeConflicts = gateState.activeConflicts
@@ -793,7 +808,8 @@ fun ReviewGateScreen(
                                                 }
                                             }
                                         },
-                                        singleLine = true,
+                                        singleLine = false,
+                                        maxLines = 2,
                                         textStyle = typography.cardTitle.copy(
                                             color = colors.ink,
                                             textAlign = TextAlign.End,
@@ -842,31 +858,10 @@ fun ReviewGateScreen(
                                             modifier = Modifier.size(sizes.iconSm),
                                         )
                                     }
-                                    Spacer(modifier = Modifier.width(spacing.xxs))
-                                    Box(
-                                        modifier = Modifier
-                                            .size(sizes.stepBadge)
-                                            .clip(CircleShape)
-                                            .clickable {
-                                                ingredientQtyDrafts.remove(ing.id)
-                                                ingredients = ingredients.filterIndexed { i, _ -> i != idx }
-                                                focusManager.clearFocus()
-                                                keyboardController?.hide()
-                                                focusedIngredientId = null
-                                            },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = stringResource(R.string.cd_remove_item),
-                                            tint = colors.inkMuted,
-                                            modifier = Modifier.size(sizes.iconSm),
-                                        )
-                                    }
                                 }
                             }
 
-                            // Hybrid smart unit chips beneath the actively focused ingredient row
+                            // Safe delete icon on opposite side + hybrid smart unit chips beneath the actively focused ingredient row
                             if (isRowFocused) {
                                 val unitChips = remember(ing.name, ing.suggestedUnits, isUkLocale) {
                                     SmartUnitSuggestionPolicy.suggestUnitsForIngredient(
@@ -877,44 +872,71 @@ fun ReviewGateScreen(
                                 }
                                 Spacer(modifier = Modifier.height(spacing.xs))
                                 Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                                 ) {
-                                    unitChips.forEach { chipUnit ->
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(shapes.chip)
-                                                .background(colors.mascotButtonBackground)
-                                                .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
-                                                .clickable {
-                                                    val nextQty = applyUnitChip(qtyText, chipUnit)
-                                                    ingredientQtyDrafts[ing.id] = nextQty
-                                                    val parsed = UnitTokenNormalizer.sanitizeIngredient(
-                                                        IngredientParser.parse("${ing.name} $nextQty", id = ing.id),
-                                                    )
-                                                    ingredients = ingredients.mapIndexed { i, item ->
-                                                        if (i == idx) {
-                                                            item.copy(
-                                                                amount = parsed.amount,
-                                                                amountMax = parsed.amountMax,
-                                                                unit = parsed.unit,
-                                                                customUnit = parsed.customUnit,
-                                                            )
-                                                        } else {
-                                                            item
+                                    Box(
+                                        modifier = Modifier
+                                            .size(sizes.stepBadge)
+                                            .clip(CircleShape)
+                                            .background(colors.surfaceMuted)
+                                            .border(sizes.borderThin, colors.blockBorder, CircleShape)
+                                            .clickable {
+                                                deletedIngredientUndo = idx to ing
+                                                ingredientQtyDrafts.remove(ing.id)
+                                                ingredients = ingredients.filterIndexed { i, _ -> i != idx }
+                                                focusManager.clearFocus()
+                                                keyboardController?.hide()
+                                                focusedIngredientId = null
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.DeleteOutline,
+                                            contentDescription = stringResource(R.string.action_delete),
+                                            tint = colors.inkMuted,
+                                            modifier = Modifier.size(sizes.iconSm),
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                                    ) {
+                                        unitChips.forEach { chipUnit ->
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(shapes.chip)
+                                                    .background(colors.mascotButtonBackground)
+                                                    .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
+                                                    .clickable {
+                                                        val nextQty = applyUnitChip(qtyText, chipUnit)
+                                                        ingredientQtyDrafts[ing.id] = nextQty
+                                                        val parsedQty = IngredientParser.parseQuantityOnly(nextQty)
+                                                        ingredients = ingredients.mapIndexed { i, item ->
+                                                            if (i == idx) {
+                                                                item.copy(
+                                                                    amount = parsedQty.amount,
+                                                                    amountMax = parsedQty.amountMax,
+                                                                    unit = parsedQty.unit,
+                                                                    customUnit = parsedQty.customUnit,
+                                                                )
+                                                            } else {
+                                                                item
+                                                            }
                                                         }
                                                     }
-                                                }
-                                                .padding(horizontal = spacing.sm, vertical = spacing.xxs),
-                                        ) {
-                                            Text(
-                                                text = chipUnit,
-                                                style = typography.caption,
-                                                color = colors.accent,
-                                                maxLines = 1,
-                                            )
+                                                    .padding(horizontal = spacing.sm, vertical = spacing.xxs),
+                                            ) {
+                                                Text(
+                                                    text = chipUnit,
+                                                    style = typography.caption,
+                                                    color = colors.accent,
+                                                    maxLines = 1,
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1306,6 +1328,33 @@ fun ReviewGateScreen(
                     },
                     onDismiss = { showPhotoSearchSheet = false },
                 )
+            }
+
+            // 4-second Undo snackbar when an ingredient is removed
+            val undoEntry = deletedIngredientUndo
+            AnimatedVisibility(
+                visible = undoEntry != null,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = spacing.screenHorizontal, vertical = spacing.bottomBarClearance),
+            ) {
+                if (undoEntry != null) {
+                    ua.zbirka.app.ui.components.ZbirkaNotificationBanner(
+                        message = stringResource(R.string.ingredient_deleted_snackbar, undoEntry.second.name),
+                        actionLabel = stringResource(R.string.action_undo),
+                        onActionClick = {
+                            val (restoreIdx, restoredIng) = undoEntry
+                            val mutable = ingredients.toMutableList()
+                            mutable.add(restoreIdx.coerceIn(0, mutable.size), restoredIng)
+                            ingredients = mutable
+                            deletedIngredientUndo = null
+                        },
+                        fillWidth = true,
+                    )
+                }
             }
 
             if (showCaptionDialog && onRegenerateWithCaption != null) {

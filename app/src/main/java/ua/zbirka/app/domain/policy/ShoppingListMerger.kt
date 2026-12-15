@@ -24,7 +24,9 @@ object ShoppingListMerger : DomainPolicy {
 
     private val canonicalSynonymDisplayMap: List<Pair<Set<String>, String>> = listOf(
         setOf("яйця", "яйце", "курячі яйця", "яйця курячі", "куряче яйце", "яйце куряче") to "Яйця",
-        setOf("цибуля", "цибуля ріпчаста", "ріпчаста цибуля", "цибулина") to "Цибуля ріпчаста",
+        setOf("цибуля", "цибуля ріпчаста", "цибуля рілчаста", "ріпчаста цибуля", "цибулина") to "Цибуля ріпчаста",
+        setOf("сир", "сир твердий", "твердий сир") to "Сир твердий",
+        setOf("майонез", "майонез домашній", "майонез класичний") to "Майонез",
         setOf("вершкове масло", "масло вершкове", "масло") to "Вершкове масло",
         setOf("перець", "чорний перець", "перець чорний", "перець чорний мелений", "чорний мелений перець", "мелений чорний перець") to "Перець чорний мелений",
         setOf("кукурудза", "кукурудза консервована", "консервована кукурудза", "солодка кукурудза") to "Кукурудза консервована",
@@ -256,8 +258,147 @@ object ShoppingListMerger : DomainPolicy {
         return result
     }
 
+    /**
+     * Full-list canonical reducer: merges ALL existing shopping list items and incoming items
+     * together through the unified canonical synonym, cross-unit, and staple-capping pipeline
+     * so duplicate rows never accumulate in the database.
+     */
+    fun mergeAll(
+        existingItems: List<ShoppingItem>,
+        incomingItems: List<ShoppingItem>,
+        scope: ShoppingScope,
+        scopeId: String,
+    ): List<ShoppingItem> {
+        val checkedExistingKeys = existingItems
+            .filter { it.isChecked }
+            .map { canonicalizeIngredientName(it.name).first }
+            .filter { it.isNotBlank() }
+            .toSet()
+        val incomingKeys = incomingItems
+            .map { canonicalizeIngredientName(it.name).first }
+            .filter { it.isNotBlank() }
+            .toSet()
+
+        val buckets = linkedMapOf<MergeKey, Accumulator>()
+        val allItems = existingItems + incomingItems
+        for (item in allItems) {
+            if (item.name.isBlank()) continue
+            val (canonNorm, canonDisplay) = canonicalizeIngredientName(item.name)
+            if (isHouseholdStapleToSkip(canonNorm)) continue
+            val asIngredient = UnitTokenNormalizer.sanitizeIngredient(
+                Ingredient(
+                    id = item.id,
+                    name = canonDisplay,
+                    normalizedName = canonNorm,
+                    amount = item.amount,
+                    amountMax = item.amountMax,
+                    unit = item.unit,
+                    customUnit = item.customUnit,
+                    note = item.note,
+                ),
+            )
+            val sourceId = item.sourceRecipeIds.firstOrNull() ?: RecipeId("shopping_manual")
+            accumulateIngredient(buckets, asIngredient, sourceId)
+        }
+
+        val singleRowStapleNorms = setOf(
+            UkrainianSearchNormalizer.normalize("сіль"),
+            UkrainianSearchNormalizer.normalize("salt"),
+            UkrainianSearchNormalizer.normalize("перець чорний мелений"),
+            UkrainianSearchNormalizer.normalize("black pepper"),
+        )
+        val consolidated = consolidateCrossUnitBuckets(buckets)
+            .map { normalizeStapleMicroMeasures(it) }
+            .fold(mutableListOf<Accumulator>()) { accList, item ->
+                val isSingleRowStaple = item.normalizedName in singleRowStapleNorms
+                val existingIdx = if (isSingleRowStaple) {
+                    accList.indexOfFirst { it.normalizedName == item.normalizedName }
+                } else {
+                    accList.indexOfFirst {
+                        it.normalizedName == item.normalizedName &&
+                            it.family == item.family &&
+                            it.customUnitLabel == item.customUnitLabel
+                    }
+                }
+                if (existingIdx >= 0) {
+                    val prev = accList[existingIdx]
+                    prev.sourceRecipeIds += item.sourceRecipeIds
+                    prev.notes += item.notes
+                    if (!isSingleRowStaple && prev.baseAmount != null && item.baseAmount != null) {
+                        prev.baseAmount = prev.baseAmount!! + item.baseAmount!!
+                    }
+                } else {
+                    accList += item
+                }
+                accList
+            }
+        return consolidated.mapIndexed { index, storeReady ->
+            val (displayAmount, displayMax, displayUnit) = resolveDisplayMeasurement(
+                family = storeReady.family,
+                baseAmount = storeReady.baseAmount,
+                baseAmountMax = storeReady.baseAmountMax,
+            )
+            val finalCustomUnit = pluralizeUkrainianJar(displayAmount, storeReady.customUnitLabel)
+            val keepChecked = storeReady.normalizedName in checkedExistingKeys &&
+                storeReady.normalizedName !in incomingKeys
+            ShoppingItem(
+                id = "${scope.name.lowercase()}_${scopeId}_${index}_${storeReady.normalizedName.hashCode().toUInt()}",
+                scope = scope,
+                scopeId = scopeId,
+                name = storeReady.displayName,
+                normalizedName = storeReady.normalizedName,
+                amount = displayAmount,
+                amountMax = displayMax,
+                unit = displayUnit,
+                customUnit = finalCustomUnit,
+                formattedAmount = PortionScaler.formatAmount(displayAmount, displayMax, displayUnit),
+                note = storeReady.notes.takeIf { it.isNotEmpty() }?.joinToString("; "),
+                sourceRecipeIds = storeReady.sourceRecipeIds.toSet(),
+                isChecked = keepChecked,
+            )
+        }
+    }
+
     private fun normalizeStapleMicroMeasures(acc: Accumulator): Accumulator {
         val norm = acc.normalizedName
+        val isSalt = norm == UkrainianSearchNormalizer.normalize("сіль") || norm == "salt"
+        val isGroundPepper = norm == UkrainianSearchNormalizer.normalize("перець чорний мелений") ||
+            norm.contains(UkrainianSearchNormalizer.normalize("перец чорн")) ||
+            norm == "black pepper"
+
+        // Salt: always consolidate pinches, spoons, to_taste, or "за потребою" into a single store-ready row
+        if (isSalt && (
+                acc.family == UnitFamily.Pinch ||
+                    acc.family == UnitFamily.ToTaste ||
+                    acc.family == UnitFamily.VolumeTeaspoons ||
+                    acc.family == UnitFamily.Unspecified ||
+                    acc.family is UnitFamily.Custom
+                )
+        ) {
+            return acc.copy(
+                family = UnitFamily.Custom("за потребою"),
+                baseAmount = null,
+                baseAmountMax = null,
+                customUnitLabel = "за потребою",
+            )
+        }
+
+        // Ground black pepper: cap repeated pinches / packs from multiple recipes to a single 1 pack ("1 уп")
+        if (isGroundPepper && (
+                acc.family == UnitFamily.Pinch ||
+                    acc.family == UnitFamily.ToTaste ||
+                    acc.family == UnitFamily.VolumeTeaspoons ||
+                    (acc.family is UnitFamily.Custom && acc.customUnitLabel?.lowercase() in setOf("уп", "pack"))
+                )
+        ) {
+            return acc.copy(
+                family = UnitFamily.Custom("уп"),
+                baseAmount = 1.0,
+                baseAmountMax = null,
+                customUnitLabel = "уп",
+            )
+        }
+
         val isMicro = acc.family == UnitFamily.Pinch ||
             acc.family == UnitFamily.ToTaste ||
             (acc.family == UnitFamily.VolumeTeaspoons && (acc.baseAmount ?: 0.0) <= 3.0)
@@ -265,18 +406,6 @@ object ShoppingListMerger : DomainPolicy {
         if (!isMicro) return acc
 
         return when {
-            norm == "сіль" || norm == "salt" -> acc.copy(
-                family = UnitFamily.Custom("за потребою"),
-                baseAmount = null,
-                baseAmountMax = null,
-                customUnitLabel = "за потребою",
-            )
-            norm.contains("перец") || norm.contains("pepper") -> acc.copy(
-                family = UnitFamily.Custom("уп"),
-                baseAmount = 1.0,
-                baseAmountMax = null,
-                customUnitLabel = "уп",
-            )
             SmartUnitSuggestionPolicy.isFryingOilOrFat(acc.displayName) -> acc.copy(
                 family = UnitFamily.Custom("для смаження"),
                 baseAmount = null,
@@ -415,50 +544,21 @@ object ShoppingListMerger : DomainPolicy {
     }
 
     /**
-     * Merges incoming shopping items (e.g. from a scaled recipe) into an existing shopping list,
-     * summing compatible quantities, preserving unrelated existing items, and assigning collision-free IDs.
+     * Merges incoming shopping items into an existing shopping list through the full
+     * canonical reducer [mergeAll] so synonyms, typos, cross-unit quantities, and staple caps
+     * are always unified with zero duplicates.
      */
     fun mergeIntoExisting(
         existing: List<ShoppingItem>,
         incoming: List<ShoppingItem>,
         scope: ShoppingScope,
         scopeId: String,
-    ): List<ShoppingItem> {
-        val byKey = linkedMapOf<String, ShoppingItem>()
-        existing.forEach { item ->
-            val key = "${item.normalizedName}|${item.unit?.name.orEmpty()}|${item.customUnit.orEmpty()}"
-            byKey[key] = item
-        }
-        incoming.forEach { next ->
-            val key = "${next.normalizedName}|${next.unit?.name.orEmpty()}|${next.customUnit.orEmpty()}"
-            val prev = byKey[key]
-            if (prev != null) {
-                val summedAmount = if (prev.amount != null && next.amount != null) {
-                    PortionScaler.roundForUnit(prev.amount + next.amount, prev.unit)
-                } else {
-                    prev.amount ?: next.amount
-                }
-                val summedMax = if (prev.amountMax != null && next.amountMax != null) {
-                    PortionScaler.roundForUnit(prev.amountMax + next.amountMax, prev.unit)
-                } else {
-                    prev.amountMax ?: next.amountMax
-                }
-                byKey[key] = prev.copy(
-                    amount = summedAmount,
-                    amountMax = summedMax,
-                    formattedAmount = PortionScaler.formatAmount(summedAmount, summedMax, prev.unit),
-                    sourceRecipeIds = prev.sourceRecipeIds + next.sourceRecipeIds,
-                    isChecked = false,
-                )
-            } else {
-                byKey[key] = next
-            }
-        }
-        return byKey.values.mapIndexed { idx, item ->
-            val safeId = "${scope.name.lowercase()}_${scopeId}_${idx}_${item.normalizedName.hashCode().toUInt()}"
-            item.copy(id = safeId, scope = scope, scopeId = scopeId)
-        }
-    }
+    ): List<ShoppingItem> = mergeAll(
+        existingItems = existing,
+        incomingItems = incoming,
+        scope = scope,
+        scopeId = scopeId,
+    )
 
     private fun isCleanTbspMultiple(tsp: Double): Boolean {
         val tbsp = tsp / TSP_PER_TBSP

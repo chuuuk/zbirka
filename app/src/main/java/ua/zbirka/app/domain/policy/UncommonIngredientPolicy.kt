@@ -93,6 +93,13 @@ object UncommonIngredientPolicy {
         return result
     }
 
+    private val genericHeadNounStems = setOf(
+        "соус", "sauce", "олі", "oil", "масл", "butter", "сир", "cheese",
+        "перец", "перц", "pepper", "оцет", "оцт", "vinegar", "паст", "paste",
+        "молок", "milk", "борошн", "flour", "крем", "cream", "порош", "powder",
+        "сік", "сок", "juice", "зелен", "herb", "спеці", "spice",
+    )
+
     fun findInlineMatches(
         stepText: String,
         highlightedNames: List<String>,
@@ -101,28 +108,46 @@ object UncommonIngredientPolicy {
         val lowerStep = stepText.lowercase()
         val rawMatches = mutableListOf<InlineMatch>()
 
-        for (ingredientName in highlightedNames) {
-            val tokens = extractMatchTokens(ingredientName)
-            for (token in tokens) {
-                var searchFrom = 0
-                while (searchFrom < lowerStep.length) {
-                    val idx = lowerStep.indexOf(token, startIndex = searchFrom)
-                    if (idx < 0) break
-                    val startOk = idx == 0 || !lowerStep[idx - 1].isLetterOrDigit()
-                    if (startOk) {
-                        var endIdx = idx + token.length
-                        while (endIdx < lowerStep.length && lowerStep[endIdx].isLetter()) {
-                            endIdx++
-                        }
-                        rawMatches += InlineMatch(
-                            start = idx,
-                            end = endIdx,
-                            ingredientName = ingredientName,
-                        )
-                        searchFrom = endIdx
-                    } else {
-                        searchFrom = idx + 1
-                    }
+        // Strict longest-match-first: sort ingredients by word count descending, then character length descending
+        val orderedNames = highlightedNames.sortedWith(
+            compareByDescending<String> { it.trim().split(Regex("\\s+")).size }
+                .thenByDescending { it.length },
+        )
+
+        for (ingredientName in orderedNames) {
+            val words = ingredientName.trim().lowercase()
+                .split(Regex("[\\s,()/-]+"))
+                .map { it.trim() }
+                .filter { it.length >= 3 }
+            if (words.isEmpty()) continue
+
+            if (words.size >= 2) {
+                // Multi-word compound ingredient: match full inflected phrase first (e.g. "соєвого соусу")
+                val phrasePattern = words.joinToString("[\\s-]+") { w ->
+                    val stem = stemForInflection(w)
+                    Regex.escape(stem) + "[\\p{L}'’-]*"
+                }
+                val regex = Regex("(?<!\\p{L})$phrasePattern(?!\\p{L})")
+                regex.findAll(lowerStep).forEach { m ->
+                    rawMatches += InlineMatch(
+                        start = m.range.first,
+                        end = m.range.last + 1,
+                        ingredientName = ingredientName,
+                    )
+                }
+            } else {
+                // Single-word ingredient: never match generic head nouns
+                val word = words.first()
+                if (word.length < 4 || isGenericOrCommonStaple(word)) continue
+                val stem = stemForInflection(word)
+                if (stem.length < 4) continue
+                val regex = Regex("(?<!\\p{L})${Regex.escape(stem)}[\\p{L}'’-]*(?!\\p{L})")
+                regex.findAll(lowerStep).forEach { m ->
+                    rawMatches += InlineMatch(
+                        start = m.range.first,
+                        end = m.range.last + 1,
+                        ingredientName = ingredientName,
+                    )
                 }
             }
         }
@@ -140,20 +165,13 @@ object UncommonIngredientPolicy {
         return merged
     }
 
-    private fun extractMatchTokens(ingredientName: String): List<String> {
-        val clean = ingredientName.trim().lowercase()
-        val tokens = mutableListOf<String>()
-        if (clean.length >= 4) tokens += clean
-        // Add stem prefix for inflected Ukrainian/English words (e.g. "куркума" -> "куркум", "шафран" -> "шафран")
-        clean.split(Regex("[\\s,()/-]+"))
-            .map { it.trim() }
-            .filter { it.length >= 4 && !commonStapleStems.any { s -> it.startsWith(s) } }
-            .forEach { word ->
-                val stem = if (word.length >= 6) word.dropLast(1) else word
-                if (stem.length >= 4 && stem !in tokens) {
-                    tokens += stem
-                }
-            }
-        return tokens.sortedByDescending { it.length }
+    private fun isGenericOrCommonStaple(word: String): Boolean =
+        genericHeadNounStems.any { word.startsWith(it) } ||
+            commonStapleStems.any { word.startsWith(it) }
+
+    private fun stemForInflection(word: String): String = when {
+        word.length >= 6 -> word.dropLast(2)
+        word.length >= 5 -> word.dropLast(1)
+        else -> word
     }
 }
