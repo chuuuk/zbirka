@@ -52,6 +52,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -1250,6 +1251,26 @@ fun ManualRecipeEditorScreen(
                                         modifier = Modifier
                                             .size(sizes.minTouchTarget)
                                             .clip(CircleShape)
+                                            .background(colors.surfaceMuted)
+                                            .border(sizes.borderThin, colors.blockBorder, CircleShape)
+                                            .clickable {
+                                                editingIngredientIdx = null
+                                                editIngredientName = ""
+                                                editIngredientQty = ""
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.Undo,
+                                            contentDescription = stringResource(R.string.ingredient_revert_cd),
+                                            tint = colors.inkMuted,
+                                            modifier = Modifier.size(sizes.iconSm),
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(sizes.minTouchTarget)
+                                            .clip(CircleShape)
                                             .background(colors.accent)
                                             .clickable { commitInlineIngredientEdit(idx) },
                                         contentAlignment = Alignment.Center,
@@ -1275,14 +1296,12 @@ fun ManualRecipeEditorScreen(
                                                 .background(colors.surfaceMuted)
                                                 .border(sizes.borderThin, colors.blockBorder, shapes.chip)
                                                 .clickable {
-                                                    val numPart = Regex("""^[\d.,/\-\s]+""").find(editIngredientQty.trim())?.value?.trim().orEmpty()
-                                                    editIngredientQty = if (unitLabel == "за смаком" || unitLabel == "to taste") {
-                                                        unitLabel
-                                                    } else if (numPart.isNotEmpty()) {
-                                                        "$numPart $unitLabel"
-                                                    } else {
-                                                        unitLabel
-                                                    }
+                                                    val converted = ua.zbirka.app.domain.policy.CulinaryUnitConverter.convertOnUnitChipTap(
+                                                        currentQtyText = editIngredientQty,
+                                                        targetUnitChip = unitLabel,
+                                                        ingredientName = editIngredientName.ifBlank { ing.name },
+                                                    )
+                                                    editIngredientQty = converted.formattedText
                                                 }
                                                 .padding(horizontal = spacing.sm, vertical = spacing.xxs),
                                         ) {

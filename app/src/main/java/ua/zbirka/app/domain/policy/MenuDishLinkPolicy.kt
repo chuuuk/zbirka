@@ -219,6 +219,59 @@ object MenuDishLinkPolicy : DomainPolicy {
         return false
     }
 
+    private val ukGenitiveMonths = listOf(
+        "січня", "лютого", "березня", "квітня", "травня", "червня",
+        "липня", "серпня", "вересня", "жовтня", "листопада", "грудня",
+    )
+
+    private val enMonths = listOf(
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December",
+    )
+
+    /**
+     * Formats an ISO date string (`YYYY-MM-DD`) into natural human-readable words:
+     * `"2026-12-24"` -> `"24 грудня"` (UK) / `"December 24"` (EN).
+     */
+    fun formatEventDateHuman(eventDateIso: String, isUkrainian: Boolean): String {
+        val parts = eventDateIso.trim().split("-")
+        if (parts.size != 3) return eventDateIso
+        val month = parts[1].toIntOrNull()?.takeIf { it in 1..12 } ?: return eventDateIso
+        val day = parts[2].toIntOrNull()?.takeIf { it in 1..31 } ?: return eventDateIso
+        return if (isUkrainian) {
+            "$day ${ukGenitiveMonths[month - 1]}"
+        } else {
+            "${enMonths[month - 1]} $day"
+        }
+    }
+
+    fun hasMeatOrFish(menu: Menu, recipesById: Map<RecipeId, Recipe>): Boolean {
+        val normAll = menu.allDishes.joinToString(" ") { dish ->
+            val title = resolveDishTitle(dish, recipesById)
+            val ings = (dish.ingredients + (dish.recipeId?.let { recipesById[it]?.allIngredients }.orEmpty()))
+                .joinToString(" ") { it.name }
+            UkrainianSearchNormalizer.normalize("$title $ings")
+        }
+        return normAll.contains("м'яс") || normAll.contains("мяс") || normAll.contains("свинин") ||
+            normAll.contains("яловичин") || normAll.contains("телятин") ||
+            normAll.contains("курк") || normAll.contains("куряч") || normAll.contains("качк") ||
+            normAll.contains("індичк") || normAll.contains("риб") || normAll.contains("лосос") ||
+            normAll.contains("стейк") || normAll.contains("шашлик") || normAll.contains("котлет") ||
+            normAll.contains("pork") || normAll.contains("chicken") || normAll.contains("beef") ||
+            normAll.contains("fish") || normAll.contains("salmon") || normAll.contains("steak")
+    }
+
+    fun hasMakeAheadSaladsOrCakes(menu: Menu, recipesById: Map<RecipeId, Recipe>): Boolean {
+        val normAll = menu.allDishes.joinToString(" ") { dish ->
+            UkrainianSearchNormalizer.normalize(resolveDishTitle(dish, recipesById))
+        }
+        return normAll.contains("олів") || normAll.contains("шуб") || normAll.contains("вінегрет") ||
+            normAll.contains("холод") || normAll.contains("тіраміс") || normAll.contains("торт") ||
+            normAll.contains("медовик") || normAll.contains("наполеон") || normAll.contains("чізкейк") ||
+            normAll.contains("olivier") || normAll.contains("tiramisu") || normAll.contains("cheesecake") ||
+            normAll.contains("cake")
+    }
+
     fun buildContextualMenuTip(
         menu: Menu,
         recipesById: Map<RecipeId, Recipe>,
@@ -285,10 +338,11 @@ object MenuDishLinkPolicy : DomainPolicy {
             normAll.contains("шашлик") || normAll.contains("котлет") || normAll.contains("запеч") ||
             normAll.contains("pork") || normAll.contains("chicken") || normAll.contains("beef") || normAll.contains("steak")
         if (hasMeat && !menu.eventDateIso.isNullOrBlank()) {
+            val humanDate = formatEventDateHuman(menu.eventDateIso, isUkrainian)
             tips += if (isUkrainian) {
-                "Переклади м’ясо з морозилки в холодильник за добу до свята (${menu.eventDateIso}) — так воно розморозиться рівномірно."
+                "Переклади м’ясо з морозилки в холодильник за добу до свята ($humanDate) — так воно розморозиться рівномірно."
             } else {
-                "Move meat from the freezer to the fridge a day before the event (${menu.eventDateIso}) for even thawing."
+                "Move meat from the freezer to the fridge a day before the event ($humanDate) for even thawing."
             }
         } else if (hasMeat) {
             tips += if (isUkrainian) {

@@ -1,5 +1,10 @@
 package ua.zbirka.app.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,6 +41,8 @@ import androidx.compose.material.icons.rounded.AddShoppingCart
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -76,8 +83,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.core.content.ContextCompat
+import ua.zbirka.app.data.media.MenuReminderScheduler
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.delay
 import androidx.compose.ui.res.pluralStringResource
@@ -281,53 +291,79 @@ fun MenuDetailScreen(
 
                     val menuAddedToast = stringResource(R.string.menu_added_to_shopping_toast)
                     val menuEmptyToast = stringResource(R.string.menu_dish_nothing_to_add_toast)
+                    val totalIngredientsCount = remember(menu, recipesById) {
+                        menu.allDishes.sumOf { dish ->
+                            if (dish.ingredients.isNotEmpty()) {
+                                dish.ingredients.size
+                            } else {
+                                dish.recipeId?.let { recipesById[it]?.allIngredients?.size } ?: 0
+                            }
+                        }
+                    }
+                    val emptyDishNames = remember(menu, recipesById) {
+                        menu.allDishes.mapNotNull { dish ->
+                            val hasIngs = dish.ingredients.isNotEmpty() ||
+                                (dish.recipeId?.let { recipesById[it]?.allIngredients?.isNotEmpty() } == true)
+                            if (hasIngs) null else MenuDishLinkPolicy.resolveDishTitle(dish, recipesById).takeIf { it.isNotBlank() }
+                        }
+                    }
+                    val partialToastTemplate = stringResource(
+                        R.string.menu_shopping_partial_toast,
+                        emptyDishNames.take(3).joinToString(", "),
+                    )
 
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .heightIn(min = sizes.iconControl)
-                                .clip(shapes.chip)
-                                .background(if (addedCountPill != null) colors.accent else colors.mascotButtonBackground)
-                                .border(
-                                    sizes.borderThin,
-                                    if (addedCountPill != null) colors.accent else colors.mascotBadgeBorder,
-                                    shapes.chip,
-                                )
-                                .clickable {
-                                    val count = onAddMenuToGlobalShoppingList(menu)
-                                    if (count > 0) {
-                                        addedCountPill = count
-                                        shoppingToastMessage = menuAddedToast
-                                        shoppingToastCanOpen = true
-                                    } else {
-                                        shoppingToastMessage = menuEmptyToast
-                                        shoppingToastCanOpen = false
+                        if (totalIngredientsCount > 0) {
+                            Row(
+                                modifier = Modifier
+                                    .heightIn(min = sizes.iconControl)
+                                    .clip(shapes.chip)
+                                    .background(if (addedCountPill != null) colors.accent else colors.mascotButtonBackground)
+                                    .border(
+                                        sizes.borderThin,
+                                        if (addedCountPill != null) colors.accent else colors.mascotBadgeBorder,
+                                        shapes.chip,
+                                    )
+                                    .clickable {
+                                        val count = onAddMenuToGlobalShoppingList(menu)
+                                        if (count > 0) {
+                                            addedCountPill = count
+                                            shoppingToastMessage = if (emptyDishNames.isNotEmpty()) {
+                                                partialToastTemplate
+                                            } else {
+                                                menuAddedToast
+                                            }
+                                            shoppingToastCanOpen = true
+                                        } else {
+                                            shoppingToastMessage = menuEmptyToast
+                                            shoppingToastCanOpen = false
+                                        }
                                     }
+                                    .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+                            ) {
+                                if (addedCountPill == null) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AddShoppingCart,
+                                        contentDescription = null,
+                                        tint = colors.accent,
+                                        modifier = Modifier.size(sizes.iconSm),
+                                    )
                                 }
-                                .padding(horizontal = spacing.sm, vertical = spacing.xs),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
-                        ) {
-                            if (addedCountPill == null) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AddShoppingCart,
-                                    contentDescription = null,
-                                    tint = colors.accent,
-                                    modifier = Modifier.size(sizes.iconSm),
+                                Text(
+                                    text = addedCountPill?.let {
+                                        stringResource(R.string.menu_added_count_pill, it)
+                                    } ?: stringResource(R.string.menu_add_to_shopping_plus),
+                                    style = typography.chip,
+                                    color = if (addedCountPill != null) colors.onAccent else colors.accent,
+                                    maxLines = 1,
+                                    softWrap = false,
                                 )
                             }
-                            Text(
-                                text = addedCountPill?.let {
-                                    stringResource(R.string.menu_added_count_pill, it)
-                                } ?: stringResource(R.string.menu_add_to_shopping_plus),
-                                style = typography.chip,
-                                color = if (addedCountPill != null) colors.onAccent else colors.accent,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
                         }
 
                         Box {
@@ -424,6 +460,76 @@ fun MenuDetailScreen(
                                 text = stringResource(R.string.menu_dishes_count_only, menu.allDishes.size),
                             )
                             SummaryPill(text = approxDurationLabel)
+
+                            val reminderContext = LocalContext.current
+                            val isFutureMenu = remember(menu.eventDateIso) {
+                                MenuReminderScheduler.isFutureEventDate(menu.eventDateIso)
+                            }
+                            if (isFutureMenu) {
+                                var reminderEnabled by remember(menu.id) {
+                                    mutableStateOf(MenuReminderScheduler.isEnabled(reminderContext, menu.id))
+                                }
+                                val reminderScheduledMsg = stringResource(R.string.menu_reminder_scheduled_toast)
+                                val reminderCancelledMsg = stringResource(R.string.menu_reminder_cancelled_toast)
+                                val notifPermissionLauncher = rememberLauncherForActivityResult(
+                                    ActivityResultContracts.RequestPermission(),
+                                ) { granted ->
+                                    if (granted) {
+                                        MenuReminderScheduler.setEnabled(reminderContext, menu, recipesById, true)
+                                        reminderEnabled = true
+                                        shoppingToastMessage = reminderScheduledMsg
+                                        shoppingToastCanOpen = false
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .clip(shapes.chip)
+                                        .background(if (reminderEnabled) colors.accent else colors.surface)
+                                        .border(
+                                            sizes.borderThin,
+                                            if (reminderEnabled) colors.accent else colors.cardBorder,
+                                            shapes.chip,
+                                        )
+                                        .clickable {
+                                            if (reminderEnabled) {
+                                                MenuReminderScheduler.setEnabled(reminderContext, menu, recipesById, false)
+                                                reminderEnabled = false
+                                                shoppingToastMessage = reminderCancelledMsg
+                                                shoppingToastCanOpen = false
+                                            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                                ContextCompat.checkSelfPermission(
+                                                    reminderContext,
+                                                    Manifest.permission.POST_NOTIFICATIONS,
+                                                ) != PackageManager.PERMISSION_GRANTED
+                                            ) {
+                                                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                            } else {
+                                                MenuReminderScheduler.setEnabled(reminderContext, menu, recipesById, true)
+                                                reminderEnabled = true
+                                                shoppingToastMessage = reminderScheduledMsg
+                                                shoppingToastCanOpen = false
+                                            }
+                                        }
+                                        .padding(horizontal = spacing.sm, vertical = spacing.xxs),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+                                ) {
+                                    Icon(
+                                        imageVector = if (reminderEnabled) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsNone,
+                                        contentDescription = null,
+                                        tint = if (reminderEnabled) colors.onAccent else colors.accent,
+                                        modifier = Modifier.size(sizes.iconSm),
+                                    )
+                                    Text(
+                                        text = stringResource(
+                                            if (reminderEnabled) R.string.menu_reminder_toggle_on else R.string.menu_reminder_toggle_off,
+                                        ),
+                                        style = typography.caption,
+                                        color = if (reminderEnabled) colors.onAccent else colors.ink,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
                         }
                     }
 

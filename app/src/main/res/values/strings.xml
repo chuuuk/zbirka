@@ -773,6 +773,29 @@
     <string name="menu_dish_free_text_placeholder_v2">Describe ingredients in your own words, e.g. 500 g pork, 1 onion, mayo, cheese, and oil for frying — or tap “Suggest classic ingredients” below</string>
     <string name="menu_picker_ai_helper_caption">“+” adds by names (comma-separated supported); strawberry splits and fills ingredients with AI</string>
     <string name="menu_add_section_hint_short">e.g. Salads, Sides</string>
+    <string name="quick_preview_add_to_collection">To collection</string>
+    <string name="collection_rename_title">Rename collection</string>
+    <string name="collection_edit_recipes_title">Recipes in collection</string>
+    <string name="collection_add_dishes_cta">+ Add recipes</string>
+    <string name="collection_delete_confirm_title">Delete collection?</string>
+    <string name="collection_delete_confirm_body">Collection “%1$s” will be deleted. All recipes will remain safe in your library.</string>
+    <string name="ingredient_revert_cd">Revert ingredient changes</string>
+    <string name="chat_clear_confirm_title">Clear chat?</string>
+    <string name="chat_clear_confirm_body">Current chat messages will be cleared.</string>
+    <string name="chat_save_to_zbirka">+ Save to Zbirka</string>
+    <string name="menu_reminder_channel_name">Menu preparation reminders</string>
+    <string name="menu_reminder_notif_title">Prep reminder: %1$s</string>
+    <string name="menu_reminder_toggle_on">Reminders on</string>
+    <string name="menu_reminder_toggle_off">Remind before event</string>
+    <string name="menu_reminder_scheduled_toast">Reminders scheduled for %1$s</string>
+    <string name="menu_reminder_cancelled_toast">Reminders turned off</string>
+    <string name="menu_reminder_thaw_title">Time to prep meat for “%1$s”</string>
+    <string name="menu_reminder_thaw_body">Move frozen meat or poultry from the freezer to the fridge for even thawing by tomorrow.</string>
+    <string name="menu_reminder_prep_title">Prep reminder for “%1$s”</string>
+    <string name="menu_reminder_prep_body">Tonight is a great time to boil salad veggies or assemble layered cakes so they chill overnight.</string>
+    <string name="menu_shopping_partial_toast">Added ingredients (skipped empty: %1$s)</string>
+    <string name="changelog_1_3_6_title">1.3.6 — Smooth Material Motion, Full Collection Management, Multi-Photo Picker, Compact Culinary Chat &amp; Menu Reminders</string>
+    <string name="changelog_1_3_6_body">• Unified smooth Material Motion transitions across screens, bottom sheets, tabs, and expandable inline editors.\n• Quick Preview sheet: compact multi-line dish title and 1-tap "To collection" pill button.\n• Full Collection Management: rename collections, edit contents with searchable multi-select checkboxes, and delete collections while keeping recipes intact.\n• Immediate multi-selection (up to 8 photos) on "Photo or video" via PickMultipleVisualMedia, plus vision-safe AI fallback and zero timeout retries on secondary Gemini and OpenRouter.\n• Fixed Cover Photo Search thumbnail loading (timeouts, User-Agent, error handling) and chip horizontal padding; upgraded CulinaryUnitConverter to parse Unicode fractions/mixed numbers and replace non-numeric units cleanly; added per-ingredient revert (↩).\n• Redesigned Culinary Chat with a compact single-line top bar, auto-hiding starter chips after the first message, and "+ Save to Zbirka" on AI recipe replies.\n• Natural Ukrainian dates in menu tips, scheduled local prep reminders for dated menus, and hiding "+ Add to shopping" when total ingredients = 0.</string>
     <string name="changelog_1_3_5_title">1.3.5 — Multi-Photo Import, Fast AI Fallback, Collections &amp; Tags, Offline Unit Converter &amp; Ironclad Shopping Dedup</string>
     <string name="changelog_1_3_5_body">• Multi-photo recipe import up to 8 images (picker, "+ More photos", and ACTION_SEND_MULTIPLE) with thumbnail strip, cover pinning, and unified multimodal screenshot stitching.\n• Fast AI fallback routing: 9s timeout on secondary Gemini step with 0 timeout retries, Groq-first priority for pure text, OpenRouter reasoning.effort=none, and pre-AI Instagram hashtag/link/emoji stripping.\n• Redesigned Collections vs. Tags: clean personal collection tabs below search, dedicated Tag Filter button &amp; sheet, 1-tap collection assignment, and IME-safe collection creation sheet.\n• Fixed Home Draft banner scroll clipping and upgraded recipe title inputs to 3-line wrapping.\n• Added offline CulinaryUnitConverter on unit chip taps (g ↔ ml ↔ tbsp ↔ tsp) using ingredient densities with drift-free base tracking.\n• Enforced fixed shared table dishes vs. auto-scaling portioned dishes with basePortions persistence, full-area clickable free-text box, comma/newline splitting on "+", and crisp tip-bubble ripple.\n• Hardened ShoppingListMerger with homoglyph normalization, typo/singular-plural unification, and full-table reconciliation without UUID fallback.</string>
     <string name="changelog_1_3_4_title">1.3.4 — Zero Ingredient Hallucinations, Live Portion Recalc, “+ To Recipes” &amp; Canonical Shopping Reducer</string>

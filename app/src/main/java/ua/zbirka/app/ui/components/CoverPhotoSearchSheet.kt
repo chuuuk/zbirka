@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items as lazyRowItems
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -33,6 +35,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
@@ -256,15 +259,14 @@ fun CoverPhotoSearchSheet(
                 }
             }
 
-            // Quick tappable query suggestion chips
+            // Quick tappable query suggestion chips (with horizontal padding so first chip never clips)
             if (suggestionChips.size > 1) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = spacing.xxs),
                     horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                 ) {
-                    suggestionChips.forEach { chip ->
+                    lazyRowItems(suggestionChips, key = { it }) { chip ->
                         val active = query.trim().equals(chip, ignoreCase = true)
                         Box(
                             modifier = Modifier
@@ -392,6 +394,39 @@ fun CoverPhotoSearchSheet(
     }
 }
 
+private sealed interface CoverTileState {
+    data object Loading : CoverTileState
+    data class Loaded(val bitmap: ImageBitmap) : CoverTileState
+    data object Failed : CoverTileState
+}
+
+private const val COVER_BROWSER_USER_AGENT =
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+
+private fun downloadPreviewBitmap(urlString: String): ImageBitmap? = runCatching {
+    val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
+        requestMethod = "GET"
+        connectTimeout = 8_000
+        readTimeout = 10_000
+        instanceFollowRedirects = true
+        setRequestProperty("User-Agent", COVER_BROWSER_USER_AGENT)
+        setRequestProperty("Accept", "image/webp,image/apng,image/*,*/*;q=0.8")
+    }
+    try {
+        if (conn.responseCode in 200..299) {
+            val bytes = conn.inputStream.use { it.readBytes() }
+            if (bytes.isEmpty()) return@runCatching null
+            val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
+                ?: BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+        } else {
+            null
+        }
+    } finally {
+        conn.disconnect()
+    }
+}.getOrNull()
+
 @Composable
 private fun WebImageGridTile(
     candidate: WebImageCandidate,
@@ -403,30 +438,13 @@ private fun WebImageGridTile(
     val shapes = ZbirkaTheme.shapes
     val sizes = ZbirkaTheme.sizes
 
-    val bitmap by produceState<ImageBitmap?>(initialValue = null, key1 = candidate.thumbnailUrl) {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                val conn = (URL(candidate.thumbnailUrl).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 8_000
-                    readTimeout = 10_000
-                    instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", WebImageSearchClient.USER_AGENT)
-                }
-                try {
-                    if (conn.responseCode in 200..299) {
-                        val bytes = conn.inputStream.use { it.readBytes() }
-                        val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
-                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
-                            ?: BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-                    } else {
-                        null
-                    }
-                } finally {
-                    conn.disconnect()
-                }
-            }.getOrNull()
+    val tileState by produceState<CoverTileState>(initialValue = CoverTileState.Loading, key1 = candidate.thumbnailUrl) {
+        value = CoverTileState.Loading
+        val loaded = withContext(Dispatchers.IO) {
+            downloadPreviewBitmap(candidate.thumbnailUrl)
+                ?: candidate.fullImageUrl.takeIf { it != candidate.thumbnailUrl }?.let { downloadPreviewBitmap(it) }
         }
+        value = if (loaded != null) CoverTileState.Loaded(loaded) else CoverTileState.Failed
     }
 
     Box(
@@ -436,23 +454,33 @@ private fun WebImageGridTile(
             .clip(shapes.card)
             .background(colors.surfaceMuted)
             .border(sizes.borderThin, colors.cardBorder, shapes.card)
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(enabled = enabled && tileState !is CoverTileState.Failed, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        val loaded = bitmap
-        if (loaded != null) {
-            Image(
-                bitmap = loaded,
-                contentDescription = candidate.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            CircularProgressIndicator(
-                color = colors.accent.copy(alpha = 0.5f),
-                strokeWidth = sizes.borderThin,
-                modifier = Modifier.size(sizes.iconMd),
-            )
+        when (val state = tileState) {
+            is CoverTileState.Loaded -> {
+                Image(
+                    bitmap = state.bitmap,
+                    contentDescription = candidate.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            CoverTileState.Loading -> {
+                CircularProgressIndicator(
+                    color = colors.accent.copy(alpha = 0.5f),
+                    strokeWidth = sizes.borderThin,
+                    modifier = Modifier.size(sizes.iconMd),
+                )
+            }
+            CoverTileState.Failed -> {
+                Icon(
+                    imageVector = Icons.Rounded.BrokenImage,
+                    contentDescription = null,
+                    tint = colors.inkMuted.copy(alpha = 0.5f),
+                    modifier = Modifier.size(sizes.iconLg),
+                )
+            }
         }
 
         if (isDownloading) {

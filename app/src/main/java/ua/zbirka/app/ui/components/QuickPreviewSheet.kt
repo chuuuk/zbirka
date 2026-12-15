@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -71,6 +72,7 @@ fun QuickPreviewSheet(
     onDismiss: () -> Unit,
     onOpenRecipe: (Recipe) -> Unit,
     onStartCookMode: (Recipe) -> Unit,
+    onAddToCollection: ((Recipe) -> Unit)? = null,
     sheetModifier: Modifier = Modifier,
 ) {
     val colors = ZbirkaTheme.colors
@@ -159,14 +161,46 @@ fun QuickPreviewSheet(
                             .background(colors.outlineStrong),
                     )
                     Spacer(modifier = Modifier.height(spacing.sm))
-                    Text(
-                        text = recipe.title,
-                        style = typography.screenTitle,
-                        color = colors.ink,
-                        maxLines = 2,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                    )
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                    ) {
+                        Text(
+                            text = recipe.title,
+                            style = typography.sectionHeading,
+                            color = colors.ink,
+                            maxLines = 3,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (onAddToCollection != null) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(shapes.chip)
+                                    .background(colors.surfaceMuted)
+                                    .border(sizes.borderThin, colors.cardBorder, shapes.chip)
+                                    .clickable { onAddToCollection(recipe) }
+                                    .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CreateNewFolder,
+                                    contentDescription = null,
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(sizes.iconSm),
+                                )
+                                Text(
+                                    text = stringResource(R.string.quick_preview_add_to_collection),
+                                    style = typography.caption,
+                                    color = colors.ink,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
                 }
 
                 // Body content: Photo & Description (crisp and fully readable above pinned actions)

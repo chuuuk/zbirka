@@ -380,6 +380,7 @@ private fun ZbirkaAppRoot(
     var showLinkImportDialog by remember { mutableStateOf(false) }
     var aiMenuAnchor by remember { mutableStateOf(AiMenuAnchor.BOTTOM_END) }
     var showCustomListsSheet by remember { mutableStateOf(false) }
+    var editingCustomListId by remember { mutableStateOf<CustomListId?>(null) }
 
     // Auto-dismiss "Recipe deleted / Undo" banner after 4.5 seconds
     LaunchedEffect(deletedRecipeForUndo) {
@@ -1117,14 +1118,17 @@ private fun ZbirkaAppRoot(
     }
 
     val visualMediaImportPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia(),
-    ) { uri ->
-        if (uri != null) {
-            val mime = baseContext.contentResolver.getType(uri).orEmpty()
-            if (mime.startsWith("video/", ignoreCase = true)) {
-                pendingMediaCaptionImport = true to listOf(uri)
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = GeminiAiImportClient.MAX_PHOTOS),
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            val firstMime = baseContext.contentResolver.getType(uris.first()).orEmpty()
+            if (uris.size == 1 && firstMime.startsWith("video/", ignoreCase = true)) {
+                pendingMediaCaptionImport = true to listOf(uris.first())
             } else {
-                pendingMediaCaptionImport = false to listOf(uri)
+                val imageUris = uris.filterNot { u ->
+                    baseContext.contentResolver.getType(u).orEmpty().startsWith("video/", ignoreCase = true)
+                }.ifEmpty { uris }
+                pendingMediaCaptionImport = false to imageUris.take(GeminiAiImportClient.MAX_PHOTOS)
             }
         }
     }
@@ -1648,6 +1652,7 @@ private fun ZbirkaAppRoot(
                                                     scope.launch {
                                                         container.shoppingRepository.clearScope(ShoppingScope.MENU, menu.id.value)
                                                         container.menuRepository.deleteMenu(menu.id)
+                                                        ua.zbirka.app.data.media.MenuReminderScheduler.clearAndCancelForMenu(localizedContext, menu.id)
                                                         AppEventLogger.log("MENU", "Deleted menu '${menu.title}'")
                                                     }
                                                 },
@@ -1727,6 +1732,17 @@ private fun ZbirkaAppRoot(
                                                 },
                                                 onManageCustomListsClick = {
                                                     assignListsRecipeId = null
+                                                    editingCustomListId = null
+                                                    showCustomListsSheet = true
+                                                },
+                                                onEditCustomList = { listId ->
+                                                    assignListsRecipeId = null
+                                                    editingCustomListId = listId
+                                                    showCustomListsSheet = true
+                                                },
+                                                onAddRecipeToCollection = { recipe ->
+                                                    editingCustomListId = null
+                                                    assignListsRecipeId = recipe.id
                                                     showCustomListsSheet = true
                                                 },
                                                 onOpenShoppingList = {
@@ -2791,6 +2807,11 @@ private fun ZbirkaAppRoot(
                                         container.menuRepository.upsertMenu(savedMenu.copy(isDraft = false))
                                         container.menuDraftStore.clearMenuDraft()
                                         syncMenuShoppingList(savedMenu)
+                                        ua.zbirka.app.data.media.MenuReminderScheduler.rescheduleIfEnabled(
+                                            localizedContext,
+                                            savedMenu,
+                                            allRecipes.associateBy { it.id },
+                                        )
                                         AppEventLogger.log("MENU", "Saved menu '${savedMenu.title}'")
                                         backStack = backStack.pop()
                                         if (existingMenu == null || existingMenu.isDraft) {
@@ -2857,6 +2878,11 @@ private fun ZbirkaAppRoot(
                                         scope.launch {
                                             container.menuRepository.upsertMenu(updated)
                                             syncMenuShoppingList(updated)
+                                            ua.zbirka.app.data.media.MenuReminderScheduler.rescheduleIfEnabled(
+                                                localizedContext,
+                                                updated,
+                                                allRecipes.associateBy { it.id },
+                                            )
                                         }
                                     },
                                     onOpenShoppingList = {
@@ -3041,6 +3067,7 @@ private fun ZbirkaAppRoot(
                                         scope.launch {
                                             container.shoppingRepository.clearScope(ShoppingScope.MENU, currentMenu.id.value)
                                             container.menuRepository.deleteMenu(currentMenu.id)
+                                            ua.zbirka.app.data.media.MenuReminderScheduler.clearAndCancelForMenu(localizedContext, currentMenu.id)
                                             AppEventLogger.log("MENU", "Deleted menu '${currentMenu.title}'")
                                             backStack = backStack.pop()
                                         }
@@ -3338,9 +3365,17 @@ private fun ZbirkaAppRoot(
                     CustomListsSheet(
                         lists = customLists,
                         assignRecipeId = assignListsRecipeId,
+                        allRecipes = allRecipes,
+                        initialEditingListId = editingCustomListId,
                         onDismiss = {
                             showCustomListsSheet = false
                             assignListsRecipeId = null
+                            editingCustomListId = null
+                        },
+                        onRenameList = { listId, newName ->
+                            scope.launch {
+                                container.customListRepository.renameCustomList(listId, newName)
+                            }
                         },
                         onCreateList = { rawName ->
                             scope.launch {

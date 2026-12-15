@@ -50,12 +50,18 @@ object SmartUnitSuggestionPolicy : DomainPolicy {
         "egg", "onion", "garlic", "apple", "banana", "lemon", "lime", "tomato", "cucumber", "carrot", "potato",
     )
 
+    private val powderyAndThickKeywords = listOf(
+        "крохмал", "борошн", "мук", "цукор", "цукр", "какао", "пудр", "розпушувач",
+        "мед", "сметан", "майонез", "гірчиц", "згущен", "сод", "ванільн",
+        "starch", "flour", "sugar", "cocoa", "powder", "honey", "sour cream", "mayo", "mustard",
+    )
+
     private val dryWeightedKeywords = listOf(
-        "борошн", "мук", "цукор", "цукр", "круп", "рис", "греч", "вівсян", "манк", "пшон",
+        "круп", "рис", "греч", "вівсян", "манк", "пшон",
         "м'яс", "м’яс", "філе", "курк", "куряч", "свинин", "яловичин", "телятин", "фарш",
         "сир", "творог", "овоч", "масл", "макарон", "паст", "спагет", "шоколад", "горіх",
-        "какао", "крохмал", "дріждж", "сухар", "хліб", "риб", "лосос", "кревет",
-        "flour", "sugar", "grain", "rice", "meat", "fillet", "chicken", "beef", "pork", "cheese", "butter", "pasta",
+        "дріждж", "сухар", "хліб", "риб", "лосос", "кревет",
+        "grain", "rice", "meat", "fillet", "chicken", "beef", "pork", "cheese", "butter", "pasta",
     )
 
     fun capitalizeFirst(raw: String): String {
@@ -105,14 +111,18 @@ object SmartUnitSuggestionPolicy : DomainPolicy {
         aiSuggestedUnits: List<String> = emptyList(),
         isUkrainian: Boolean = true,
     ): List<String> {
+        val norm = UkrainianSearchNormalizer.normalize(ingredientName)
+        val isPowderyOrThick = norm.isNotEmpty() &&
+            powderyAndThickKeywords.any { norm.contains(UkrainianSearchNormalizer.normalize(it)) }
         val cleanedAi = aiSuggestedUnits
             .map { raw -> if (isUkrainian) normalizeUnitToUkrainian(raw) else raw.trim() }
-            .filter { it.isNotEmpty() }
+            .filter { unit ->
+                unit.isNotEmpty() && (!isPowderyOrThick || (unit != "шт" && unit != "pcs" && unit != "зубчик" && unit != "clove"))
+            }
             .distinctBy { UkrainianSearchNormalizer.normalize(it) }
             .take(5)
         if (cleanedAi.isNotEmpty()) return cleanedAi
 
-        val norm = UkrainianSearchNormalizer.normalize(ingredientName)
         if (norm.isNotEmpty()) {
             if (isFryingOilOrFat(ingredientName)) {
                 return if (isUkrainian) {
@@ -120,6 +130,9 @@ object SmartUnitSuggestionPolicy : DomainPolicy {
                 } else {
                     listOf("for frying", "for greasing", "tbsp", "tsp", "ml", "g")
                 }
+            }
+            if (isPowderyOrThick) {
+                return if (isUkrainian) listOf("г", "ст. л.", "ч. л.", "кг") else listOf("g", "tbsp", "tsp", "kg")
             }
             if (cannedAndPackagedKeywords.any { norm.contains(UkrainianSearchNormalizer.normalize(it)) }) {
                 return if (isUkrainian) listOf("банка", "уп", "г", "ст. л.") else listOf("jar", "pack", "g", "tbsp")

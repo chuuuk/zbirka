@@ -176,6 +176,8 @@ fun RecipesHomeScreen(
     onSelectFavoritesFilter: () -> Unit,
     onSelectTagFilter: (String) -> Unit,
     onSelectCustomList: (CustomListId) -> Unit = {},
+    onEditCustomList: (CustomListId) -> Unit = {},
+    onAddRecipeToCollection: (Recipe) -> Unit = {},
     onManageCustomListsClick: () -> Unit = {},
     onOpenShoppingList: () -> Unit = {},
     onSelectSort: (RecipeSortOption) -> Unit,
@@ -536,6 +538,7 @@ fun RecipesHomeScreen(
                                                 label = "${customList.name}$countSuffix",
                                                 selected = state.selectedCustomListId == customList.id,
                                                 onClick = { onSelectCustomList(customList.id) },
+                                                onLongClick = { onEditCustomList(customList.id) },
                                                 onDelete = null,
                                             )
                                         }
@@ -664,7 +667,11 @@ fun RecipesHomeScreen(
                                 }
                                 if (state.recipes.isEmpty() && state.recipeDrafts.isEmpty()) {
                                     item(span = { GridItemSpan(maxLineSpan) }) {
-                                        EmptyRecipesState(totalCount = state.totalRecipeCount)
+                                        EmptyRecipesState(
+                                            totalCount = state.totalRecipeCount,
+                                            activeCollectionId = state.selectedCustomListId,
+                                            onAddDishesToCollection = onEditCustomList,
+                                        )
                                     }
                                 } else {
                                     items(state.recipes, key = { it.id.value }) { recipe ->
@@ -727,7 +734,11 @@ fun RecipesHomeScreen(
                                 }
                                 if (state.recipes.isEmpty() && state.recipeDrafts.isEmpty()) {
                                     item {
-                                        EmptyRecipesState(totalCount = state.totalRecipeCount)
+                                        EmptyRecipesState(
+                                            totalCount = state.totalRecipeCount,
+                                            activeCollectionId = state.selectedCustomListId,
+                                            onAddDishesToCollection = onEditCustomList,
+                                        )
                                     }
                                 } else {
                                     items(state.recipes, key = { it.id.value }) { recipe ->
@@ -1050,6 +1061,10 @@ fun RecipesHomeScreen(
                             onDismissQuickPreview()
                             onStartCookMode(recipe)
                         },
+                        onAddToCollection = { recipe ->
+                            onDismissQuickPreview()
+                            onAddRecipeToCollection(recipe)
+                        },
                         sheetModifier = Modifier.animateEnterExit(
                             enter = slideInVertically(
                                 animationSpec = tween(ZbirkaMotion.ROUTE_TRANSITION_MS, easing = FastOutSlowInEasing),
@@ -1261,11 +1276,13 @@ private fun DailyRecipeBanner(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FilterChipPill(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
 ) {
     val colors = ZbirkaTheme.colors
@@ -1293,7 +1310,10 @@ private fun FilterChipPill(
             .then(
                 if (selected) Modifier else Modifier.border(sizes.borderThin, colors.outline, shapes.chip),
             )
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
             .padding(
                 start = spacing.md,
                 end = if (onDelete != null) spacing.xs else spacing.md,
@@ -1787,12 +1807,24 @@ private fun RecipeDraftCard(
 }
 
 @Composable
-private fun EmptyRecipesState(totalCount: Int) {
+private fun EmptyRecipesState(
+    totalCount: Int,
+    activeCollectionId: CustomListId? = null,
+    onAddDishesToCollection: (CustomListId) -> Unit = {},
+) {
     if (totalCount == 0) {
         EmptyStateCard(
             title = stringResource(R.string.empty_recipes_title),
             body = stringResource(R.string.empty_recipes_body),
             showMascot = false,
+        )
+    } else if (activeCollectionId != null) {
+        EmptyStateCard(
+            title = stringResource(R.string.empty_search_mascot_title),
+            body = stringResource(R.string.empty_search_body),
+            showMascot = true,
+            actionLabel = stringResource(R.string.collection_add_dishes_cta),
+            onActionClick = { onAddDishesToCollection(activeCollectionId) },
         )
     } else {
         EmptyStateCard(
@@ -1808,6 +1840,8 @@ private fun EmptyStateCard(
     title: String,
     body: String,
     showMascot: Boolean = false,
+    actionLabel: String? = null,
+    onActionClick: (() -> Unit)? = null,
 ) {
     val colors = ZbirkaTheme.colors
     val typography = ZbirkaTheme.typography
@@ -1841,6 +1875,25 @@ private fun EmptyStateCard(
             style = typography.body,
             color = colors.inkMuted,
         )
+        if (actionLabel != null && onActionClick != null) {
+            Spacer(modifier = Modifier.height(spacing.md))
+            Box(
+                modifier = Modifier
+                    .heightIn(min = sizes.minTouchTarget)
+                    .clip(shapes.button)
+                    .background(colors.accent)
+                    .clickable(onClick = onActionClick)
+                    .padding(horizontal = spacing.lg, vertical = spacing.xs),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = actionLabel,
+                    style = typography.button,
+                    color = colors.onAccent,
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }
 

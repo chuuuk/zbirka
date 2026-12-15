@@ -219,6 +219,17 @@ class CustomListRepositoryImpl(
         )
     }
 
+    override suspend fun renameCustomList(id: CustomListId, newName: String) {
+        val clean = newName.trim()
+        if (clean.isEmpty()) return
+        customListDao.renameList(
+            listId = id.value,
+            name = clean,
+            normalizedName = UkrainianSearchNormalizer.normalize(clean),
+            updatedAtEpochMs = System.currentTimeMillis(),
+        )
+    }
+
     override suspend fun deleteCustomList(id: CustomListId) {
         customListDao.deleteList(id.value)
     }

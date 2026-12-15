@@ -46,6 +46,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -1193,6 +1194,25 @@ fun MenuDishDetailSheet(
                                                         textStyle = typography.body.copy(color = colors.ink),
                                                         cursorBrush = SolidColor(colors.accent),
                                                         modifier = Modifier.fillMaxWidth(),
+                                                    )
+                                                }
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(sizes.minTouchTarget)
+                                                        .clip(shapes.iconControl)
+                                                        .background(colors.surfaceMuted)
+                                                        .border(sizes.borderThin, colors.cardBorder, shapes.iconControl)
+                                                        .clickable {
+                                                            editUnitBaseGrams = null
+                                                            expandedEditId = null
+                                                        },
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Rounded.Undo,
+                                                        contentDescription = stringResource(R.string.ingredient_revert_cd),
+                                                        tint = colors.inkMuted,
+                                                        modifier = Modifier.size(sizes.iconSm),
                                                     )
                                                 }
                                                 Box(

@@ -42,9 +42,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -214,6 +217,7 @@ fun AiCookingChatScreen(
     var inputText by remember { mutableStateOf("") }
     var isThinking by remember { mutableStateOf(false) }
     var currentThinkingWordIndex by remember { mutableIntStateOf(-1) }
+    var showClearConfirm by remember { mutableStateOf(false) }
 
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) {
@@ -281,12 +285,13 @@ fun AiCookingChatScreen(
                     .statusBarsPadding()
                     .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
             ) {
-                // Header
+                // Compact single-line top bar with inline miniature strawberry + clear-chat action
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = spacing.screenHorizontal, vertical = spacing.sm),
+                        .padding(horizontal = spacing.screenHorizontal, vertical = spacing.xs),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                 ) {
                     Box(
                         modifier = Modifier
@@ -303,47 +308,58 @@ fun AiCookingChatScreen(
                             modifier = Modifier.size(sizes.iconMd),
                         )
                     }
-                    Spacer(modifier = Modifier.width(spacing.sm))
+                    StrawberryMascot(
+                        mood = if (isThinking) StrawberryMascotMood.CELEBRATE else StrawberryMascotMood.CURIOUS,
+                        size = sizes.iconLg,
+                        useThemeAccent = true,
+                    )
                     Text(
                         text = stringResource(R.string.ai_chat_title),
-                        style = typography.screenTitle,
+                        style = typography.sectionHeading,
                         color = colors.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
+                    if (!isEmpty) {
+                        Box(
+                            modifier = Modifier
+                                .size(sizes.iconControl)
+                                .clip(shapes.iconControl)
+                                .background(colors.surface)
+                                .clickable(enabled = !isThinking) { showClearConfirm = true },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = stringResource(R.string.action_clear),
+                                tint = colors.inkMuted,
+                                modifier = Modifier.size(sizes.iconMd),
+                            )
+                        }
+                    }
                 }
 
-                // Compact centered mascot header + per-request thinking indicator once conversation begins
+                // Compact thinking status pill only while AI is actively generating
                 AnimatedVisibility(
-                    visible = !isEmpty,
-                    enter = expandVertically(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing)) +
-                        fadeIn(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing)),
+                    visible = isThinking,
+                    enter = expandVertically(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)) +
+                        fadeIn(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)),
                     exit = shrinkVertically(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)) +
                         fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)),
                 ) {
-                    Column(
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = spacing.screenHorizontal, vertical = spacing.xs)
-                            .animateContentSize(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(spacing.xxs),
+                            .padding(horizontal = spacing.screenHorizontal, vertical = spacing.xxs),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        StrawberryMascot(
-                            mood = if (isThinking) StrawberryMascotMood.CELEBRATE else StrawberryMascotMood.CURIOUS,
-                            size = sizes.mascotMd,
-                            useThemeAccent = true,
+                        ThinkingDotsText(
+                            word = activeThinkingWord,
+                            active = isThinking,
+                            style = typography.chip,
+                            color = colors.accent,
                         )
-                        AnimatedVisibility(
-                            visible = isThinking,
-                            enter = fadeIn(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)),
-                            exit = fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)),
-                        ) {
-                            ThinkingDotsText(
-                                word = activeThinkingWord,
-                                active = isThinking,
-                                style = typography.chip,
-                                color = colors.accent,
-                            )
-                        }
                     }
                 }
 
@@ -464,7 +480,7 @@ fun AiCookingChatScreen(
                                                 modifier = Modifier.size(sizes.iconSm),
                                             )
                                             Text(
-                                                text = stringResource(R.string.ai_chat_save_recipe),
+                                                text = stringResource(R.string.chat_save_to_zbirka),
                                                 style = typography.caption,
                                                 color = colors.accent,
                                             )
@@ -492,60 +508,66 @@ fun AiCookingChatScreen(
                     )
                 }
 
-                // Compact 3-row FlowRow of short scannable chips (multiple per row, zero mid-phrase truncation)
-                FlowRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = spacing.screenHorizontal, vertical = spacing.xs),
-                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                    verticalArrangement = Arrangement.spacedBy(spacing.xs),
-                    maxLines = 3,
+                // Auto-hide starter prompt chips once the conversation begins
+                AnimatedVisibility(
+                    visible = isEmpty,
+                    enter = fadeIn(tween(220)) + expandVertically(tween(260), expandFrom = Alignment.Bottom),
+                    exit = fadeOut(tween(220)) + shrinkVertically(tween(260), shrinkTowards = Alignment.Bottom),
                 ) {
-                    visiblePrompts.forEach { prompt ->
-                        Box(
+                    FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = spacing.screenHorizontal, vertical = spacing.xs),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                        maxLines = 3,
+                    ) {
+                        visiblePrompts.forEach { prompt ->
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = sizes.stepBadge)
+                                    .clip(shapes.chip)
+                                    .background(colors.surface)
+                                    .border(sizes.borderThin, colors.blockBorder, shapes.chip)
+                                    .clickable(enabled = !isThinking) { sendQuestion(prompt) }
+                                    .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = prompt,
+                                    style = typography.chip,
+                                    color = colors.ink,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+
+                        Row(
                             modifier = Modifier
                                 .heightIn(min = sizes.stepBadge)
                                 .clip(shapes.chip)
-                                .background(colors.surface)
-                                .border(sizes.borderThin, colors.blockBorder, shapes.chip)
-                                .clickable(enabled = !isThinking) { sendQuestion(prompt) }
+                                .background(colors.mascotButtonBackground)
+                                .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
+                                .clickable { promptPage += 1 }
                                 .padding(horizontal = spacing.sm, vertical = spacing.xs),
-                            contentAlignment = Alignment.Center,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = stringResource(R.string.ai_chat_refresh_prompts),
+                                tint = colors.accent,
+                                modifier = Modifier.size(sizes.iconSm),
+                            )
+                            Spacer(modifier = Modifier.width(spacing.xxs))
                             Text(
-                                text = prompt,
+                                text = stringResource(R.string.ai_chat_refresh_prompts),
                                 style = typography.chip,
-                                color = colors.ink,
+                                color = colors.accent,
                                 maxLines = 1,
                                 softWrap = false,
                             )
                         }
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .heightIn(min = sizes.stepBadge)
-                            .clip(shapes.chip)
-                            .background(colors.mascotButtonBackground)
-                            .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
-                            .clickable { promptPage += 1 }
-                            .padding(horizontal = spacing.sm, vertical = spacing.xs),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = stringResource(R.string.ai_chat_refresh_prompts),
-                            tint = colors.accent,
-                            modifier = Modifier.size(sizes.iconSm),
-                        )
-                        Spacer(modifier = Modifier.width(spacing.xxs))
-                        Text(
-                            text = stringResource(R.string.ai_chat_refresh_prompts),
-                            style = typography.chip,
-                            color = colors.accent,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
                     }
                 }
 
@@ -603,6 +625,51 @@ fun AiCookingChatScreen(
                         )
                     }
                 }
+            }
+
+            if (showClearConfirm) {
+                AlertDialog(
+                    onDismissRequest = { showClearConfirm = false },
+                    containerColor = colors.surface,
+                    title = {
+                        Text(
+                            text = stringResource(R.string.chat_clear_confirm_title),
+                            style = typography.sectionHeading,
+                            color = colors.ink,
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = stringResource(R.string.chat_clear_confirm_body),
+                            style = typography.body,
+                            color = colors.inkMuted,
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                showClearConfirm = false
+                                messages = emptyList()
+                                inputText = ""
+                            },
+                        ) {
+                            Text(
+                                text = stringResource(R.string.action_clear),
+                                style = typography.button,
+                                color = colors.accent,
+                            )
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showClearConfirm = false }) {
+                            Text(
+                                text = stringResource(R.string.action_cancel),
+                                style = typography.button,
+                                color = colors.ink,
+                            )
+                        }
+                    },
+                )
             }
         }
     }

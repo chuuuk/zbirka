@@ -203,24 +203,87 @@ object IngredientParser : DomainPolicy {
         if (UnitTokenNormalizer.isToTasteToken(lower)) {
             return ParsedQuantity(unit = MeasurementUnit.TO_TASTE)
         }
-        if (lower == "для смаження" || lower == "for frying") {
+        if (lower == "для смаження" || lower == "for frying" ||
+            lower == "для змащування" || lower == "for greasing" ||
+            lower == "за потребою" || lower == "as needed"
+        ) {
             return ParsedQuantity(unit = MeasurementUnit.CUSTOM, customUnit = clean)
         }
-        // Match optional leading number (even without space before unit, e.g. "1шт", "200г", "1.5ст.л.")
-        val compactRegex = Regex("^(\\d+(?:[.,]\\d+)?)(?:\\s*[–—-]\\s*(\\d+(?:[.,]\\d+)?))?\\s*(.*)$")
-        val match = compactRegex.find(clean)
-        if (match != null) {
-            val amount = match.groupValues[1].replace(',', '.').toDoubleOrNull()
-            val amountMax = match.groupValues[2].takeIf { it.isNotBlank() }?.replace(',', '.')?.toDoubleOrNull()
-            val unitPart = match.groupValues[3].trim()
+        // Match leading mixed Unicode/ASCII fraction, standalone Unicode/ASCII fraction, or decimal number
+        // Examples: "1 ½ ст. л.", "½ ч. л.", "1 1/2 ст. л.", "1/2 склянки", "1шт", "200г", "1,5 ст. л."
+        val unicodeFractions = mapOf(
+            '½' to 0.5,
+            '¼' to 0.25,
+            '¾' to 0.75,
+            '⅓' to (1.0 / 3.0),
+            '⅔' to (2.0 / 3.0),
+            '⅛' to 0.125,
+            '⅜' to 0.375,
+            '⅝' to 0.625,
+            '⅞' to 0.875,
+        )
+        val mixedUnicodeRegex = Regex("^(\\d+)\\s*([½¼¾⅓⅔⅛⅜⅝⅞])\\s*(.*)$")
+        val singleUnicodeRegex = Regex("^([½¼¾⅓⅔⅛⅜⅝⅞])\\s*(.*)$")
+        val mixedAsciiFractionRegex = Regex("^(\\d+)\\s+(\\d+)\\s*/\\s*(\\d+)\\s*(.*)$")
+        val singleAsciiFractionRegex = Regex("^(\\d+)\\s*/\\s*(\\d+)\\s*(.*)$")
+
+        var parsedAmount: Double? = null
+        var parsedAmountMax: Double? = null
+        var unitPart = ""
+
+        val mixedUni = mixedUnicodeRegex.find(clean)
+        val singleUni = if (mixedUni == null) singleUnicodeRegex.find(clean) else null
+        val mixedAscii = if (mixedUni == null && singleUni == null) mixedAsciiFractionRegex.find(clean) else null
+        val singleAscii = if (mixedUni == null && singleUni == null && mixedAscii == null) singleAsciiFractionRegex.find(clean) else null
+
+        when {
+            mixedUni != null -> {
+                val whole = mixedUni.groupValues[1].toDoubleOrNull() ?: 0.0
+                val frac = unicodeFractions[mixedUni.groupValues[2].first()] ?: 0.0
+                parsedAmount = whole + frac
+                unitPart = mixedUni.groupValues[3].trim()
+            }
+            singleUni != null -> {
+                parsedAmount = unicodeFractions[singleUni.groupValues[1].first()]
+                unitPart = singleUni.groupValues[2].trim()
+            }
+            mixedAscii != null -> {
+                val whole = mixedAscii.groupValues[1].toDoubleOrNull() ?: 0.0
+                val num = mixedAscii.groupValues[2].toDoubleOrNull() ?: 0.0
+                val den = mixedAscii.groupValues[3].toDoubleOrNull()?.takeIf { it > 0.0 }
+                if (den != null) {
+                    parsedAmount = whole + (num / den)
+                    unitPart = mixedAscii.groupValues[4].trim()
+                }
+            }
+            singleAscii != null -> {
+                val num = singleAscii.groupValues[1].toDoubleOrNull() ?: 0.0
+                val den = singleAscii.groupValues[2].toDoubleOrNull()?.takeIf { it > 0.0 }
+                if (den != null) {
+                    parsedAmount = num / den
+                    unitPart = singleAscii.groupValues[3].trim()
+                }
+            }
+            else -> {
+                val compactRegex = Regex("^(\\d+(?:[.,]\\d+)?)(?:\\s*[–—-]\\s*(\\d+(?:[.,]\\d+)?))?\\s*(.*)$")
+                val match = compactRegex.find(clean)
+                if (match != null) {
+                    parsedAmount = match.groupValues[1].replace(',', '.').toDoubleOrNull()
+                    parsedAmountMax = match.groupValues[2].takeIf { it.isNotBlank() }?.replace(',', '.')?.toDoubleOrNull()
+                    unitPart = match.groupValues[3].trim()
+                }
+            }
+        }
+
+        if (parsedAmount != null) {
             if (unitPart.isEmpty()) {
-                return ParsedQuantity(amount = amount, amountMax = amountMax)
+                return ParsedQuantity(amount = parsedAmount, amountMax = parsedAmountMax)
             }
             val canonical = UnitTokenNormalizer.resolveUnitToken(unitPart)
             return if (canonical != null) {
-                ParsedQuantity(amount = amount, amountMax = amountMax, unit = canonical)
+                ParsedQuantity(amount = parsedAmount, amountMax = parsedAmountMax, unit = canonical)
             } else {
-                ParsedQuantity(amount = amount, amountMax = amountMax, unit = MeasurementUnit.CUSTOM, customUnit = unitPart)
+                ParsedQuantity(amount = parsedAmount, amountMax = parsedAmountMax, unit = MeasurementUnit.CUSTOM, customUnit = unitPart)
             }
         }
         val canonicalUnitOnly = UnitTokenNormalizer.resolveUnitToken(clean)

@@ -125,6 +125,19 @@ class Patch127FeaturesTest {
         assertEquals(150.0, deduped.first { it.name == "Майонез" }.amount!!, 0.001)
         assertEquals(100.0, deduped.first { it.name == "Сир пармезан" }.amount!!, 0.001)
         assertEquals(5.0, deduped.first { it.name == "Помідори" }.amount!!, 0.001)
+
+        // v1.3.6 Unicode mixed fractions, non-numeric replacement, powdery pills & human-readable dates
+        val mixedTbspToMl = CulinaryUnitConverter.convertOnUnitChipTap("1 ½ ст. л.", "мл", "Соєвий соус")
+        assertEquals("22 мл", mixedTbspToMl.formattedText)
+        val mixedTbspToTsp = CulinaryUnitConverter.convertOnUnitChipTap("1 ½ ст. л.", "ч. л.", "Вода")
+        assertEquals("4 ½ ч. л.", mixedTbspToTsp.formattedText)
+        val fryingReplace = CulinaryUnitConverter.convertOnUnitChipTap("400 мл", "для смаження", "Олія")
+        assertEquals("для смаження", fryingReplace.formattedText)
+        val starchUnits = SmartUnitSuggestionPolicy.suggestUnitsForIngredient("Крохмаль кукурудзяний", isUkrainian = true)
+        assertTrue("Expected г, ст. л., ч. л. for starch, got $starchUnits", "г" in starchUnits && "ст. л." in starchUnits && "ч. л." in starchUnits)
+        assertFalse("Should not suggest шт for starch", "шт" in starchUnits)
+        assertEquals("24 грудня", MenuDishLinkPolicy.formatEventDateHuman("2026-12-24", isUkrainian = true))
+        assertEquals("December 24", MenuDishLinkPolicy.formatEventDateHuman("2026-12-24", isUkrainian = false))
     }
 
     @Test

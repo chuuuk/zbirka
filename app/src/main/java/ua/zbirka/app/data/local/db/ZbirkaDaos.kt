@@ -277,6 +277,9 @@ interface CustomListDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertList(list: CustomListEntity)
 
+    @Query("UPDATE custom_lists SET name = :name, normalizedName = :normalizedName, updatedAtEpochMs = :updatedAtEpochMs WHERE id = :listId")
+    suspend fun renameList(listId: String, name: String, normalizedName: String, updatedAtEpochMs: Long)
+
     @Query("DELETE FROM custom_lists WHERE id = :listId")
     suspend fun deleteList(listId: String)
 

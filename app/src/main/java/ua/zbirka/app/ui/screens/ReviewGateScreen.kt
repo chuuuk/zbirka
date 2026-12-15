@@ -40,6 +40,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CameraAlt
@@ -169,6 +170,7 @@ fun ReviewGateScreen(
     var showPhotoSearchSheet by remember { mutableStateOf(false) }
     val uncroppedSourceByPath = remember(reviewDraft.draft.id) { mutableStateMapOf<String, String>() }
     var focusedIngredientId by remember { mutableStateOf<String?>(null) }
+    val ingredientEditSnapshots = remember(reviewDraft.draft.id) { mutableStateMapOf<String, Pair<Ingredient, String>>() }
     var focusedNewIngredient by remember { mutableStateOf(false) }
     var focusedStepIdx by remember { mutableStateOf<Int?>(null) }
     val ingredientQtyDrafts = remember(reviewDraft.draft.id) { mutableStateMapOf<String, String>() }
@@ -765,6 +767,9 @@ fun ReviewGateScreen(
                                         .weight(1f)
                                         .onFocusChanged { focusState ->
                                             if (focusState.isFocused) {
+                                                if (!ingredientEditSnapshots.containsKey(ing.id)) {
+                                                    ingredientEditSnapshots[ing.id] = ing to qtyText
+                                                }
                                                 focusedIngredientId = ing.id
                                             } else if (focusedIngredientId == ing.id) {
                                                 focusedIngredientId = null
@@ -862,8 +867,38 @@ fun ReviewGateScreen(
                                         modifier = Modifier
                                             .size(sizes.stepBadge)
                                             .clip(CircleShape)
+                                            .background(colors.surfaceMuted)
+                                            .border(sizes.borderThin, colors.blockBorder, CircleShape)
+                                            .clickable {
+                                                val snap = ingredientEditSnapshots.remove(ing.id)
+                                                if (snap != null) {
+                                                    ingredients = ingredients.mapIndexed { i, item ->
+                                                        if (i == idx) snap.first else item
+                                                    }
+                                                    ingredientQtyDrafts[ing.id] = snap.second
+                                                    ingredientBaseGrams.remove(ing.id)
+                                                }
+                                                focusManager.clearFocus()
+                                                keyboardController?.hide()
+                                                focusedIngredientId = null
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.Undo,
+                                            contentDescription = stringResource(R.string.ingredient_revert_cd),
+                                            tint = colors.inkMuted,
+                                            modifier = Modifier.size(sizes.iconSm),
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(spacing.xxs))
+                                    Box(
+                                        modifier = Modifier
+                                            .size(sizes.stepBadge)
+                                            .clip(CircleShape)
                                             .background(colors.accent)
                                             .clickable {
+                                                ingredientEditSnapshots.remove(ing.id)
                                                 ingConflicts.forEach { c -> gateState = gateState.markConflictResolved(c.id) }
                                                 focusManager.clearFocus()
                                                 keyboardController?.hide()

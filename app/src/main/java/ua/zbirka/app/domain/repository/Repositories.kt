@@ -55,6 +55,7 @@ interface ShoppingRepository : DomainRepository {
 interface CustomListRepository : DomainRepository {
     fun observeCustomLists(): Flow<List<CustomList>>
     suspend fun upsertCustomList(list: CustomList)
+    suspend fun renameCustomList(id: CustomListId, newName: String) {}
     suspend fun deleteCustomList(id: CustomListId)
     suspend fun setRecipeMembership(listId: CustomListId, recipeId: RecipeId, isMember: Boolean)
 }

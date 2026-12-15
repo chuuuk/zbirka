@@ -1285,6 +1285,7 @@ class GeminiAiImportClient : AiImportClient {
                     },
                     readTimeoutMs = readTimeoutMs,
                     logCategory = logCategory,
+                    requiresVision = imageFiles.isNotEmpty(),
                 )
             }
         }
@@ -1442,6 +1443,18 @@ class GeminiAiImportClient : AiImportClient {
         }
     }
 
+    private fun isVisionCapableModel(provider: AiProvider, modelName: String): Boolean {
+        if (provider == AiProvider.GEMINI || provider == AiProvider.ANTHROPIC) return true
+        val lower = modelName.lowercase()
+        return when (provider) {
+            AiProvider.GROQ -> lower.contains("llama-4-scout") || lower.contains("llama-4-maverick") || lower.contains("vision") || lower.contains("vl")
+            AiProvider.OPENROUTER -> lower.contains("vl") || lower.contains("vision") || lower.contains("gemma-4") || lower.contains("gemma-3") || lower.contains("gemini") || lower.contains("gpt-4o") || lower.contains("claude") || lower.contains("pixtral")
+            AiProvider.MISTRAL -> lower.contains("pixtral") || lower.contains("vision")
+            AiProvider.OPENAI -> lower.contains("gpt-4") || lower.contains("o1") || lower.contains("o3")
+            else -> true
+        }
+    }
+
     private suspend fun executeWithRetryAndFallback(
         provider: AiProvider,
         customBaseUrl: String,
@@ -1451,16 +1464,26 @@ class GeminiAiImportClient : AiImportClient {
         buildRequestForModel: (String) -> String,
         readTimeoutMs: Int,
         logCategory: String,
+        requiresVision: Boolean = false,
     ): String {
         val baseUrl = AiKeyValidator.normalizeBaseUrl(provider, customBaseUrl)
         if (provider == AiProvider.CUSTOM && !AiKeyValidator.isValidBaseUrl(baseUrl)) {
             throw GeminiHttpException(400, "Invalid custom baseUrl")
         }
-        val modelChain = AiModelConfig.buildModelChain(
+        val rawChain = AiModelConfig.buildModelChain(
             primaryModel = primaryModel,
             fallbacks = fallbackModels,
             provider = provider,
         )
+        val modelChain = if (requiresVision) {
+            rawChain.filter { isVisionCapableModel(provider, it) }
+                .ifEmpty {
+                    if (provider == AiProvider.GROQ) listOf("meta-llama/llama-4-scout-17b-16e-instruct")
+                    else rawChain
+                }
+        } else {
+            rawChain
+        }
         val transientBackoffsMs = listOf(0L, 1_000L)
         var lastError: Throwable? = null
 
@@ -1475,8 +1498,9 @@ class GeminiAiImportClient : AiImportClient {
             val requestBody = buildRequestForModel(modelName)
 
             val isSecondaryGeminiFallback = provider == AiProvider.GEMINI && modelIdx > 0
+            val noTimeoutRetryProvider = isSecondaryGeminiFallback || provider == AiProvider.OPENROUTER
             val effectiveReadTimeout = if (isSecondaryGeminiFallback) 9_000 else readTimeoutMs.coerceAtMost(15_000)
-            val modelBackoffs = if (isSecondaryGeminiFallback) listOf(0L) else transientBackoffsMs
+            val modelBackoffs = if (noTimeoutRetryProvider) listOf(0L) else transientBackoffsMs
 
             for ((retryIdx, backoffMs) in modelBackoffs.withIndex()) {
                 if (backoffMs > 0L) {
@@ -1533,8 +1557,21 @@ class GeminiAiImportClient : AiImportClient {
                     val httpErr = GeminiHttpException(code, detail)
                     lastError = httpErr
 
-                    // Do NOT burn through fallback models when the error is key-level or request-level
-                    if (AiModelConfig.isKeyOrRequestLevelError(httpErr)) {
+                    // Do NOT burn through fallback models when the error is key-level (401/403),
+                    // but DO allow fallback if a model rejects an image payload ("content must be a string")
+                    val isImagePayloadRejected = code == 400 && (
+                        detail.contains("content must be a string", ignoreCase = true) ||
+                            detail.contains("image_url", ignoreCase = true) ||
+                            detail.contains("vision", ignoreCase = true)
+                        )
+                    if (isImagePayloadRejected && hasNextModel) {
+                        AppEventLogger.log(
+                            logCategory,
+                            "Model ${provider.id}/$modelName does not accept image payload (HTTP 400); switching to ${modelChain[modelIdx + 1]}",
+                        )
+                        break
+                    }
+                    if (!isImagePayloadRejected && AiModelConfig.isKeyOrRequestLevelError(httpErr)) {
                         AppEventLogger.log(
                             logCategory,
                             "Key/request-level error (HTTP $code) on ${provider.id}/$modelName; aborting fallback chain",
@@ -1568,11 +1605,11 @@ class GeminiAiImportClient : AiImportClient {
                     throw httpErr
                 } catch (timeout: SocketTimeoutException) {
                     lastError = timeout
-                    val hasMoreRetries = retryIdx < transientBackoffsMs.lastIndex
+                    val hasMoreRetries = !noTimeoutRetryProvider && retryIdx < modelBackoffs.lastIndex
                     if (hasMoreRetries) {
                         AppEventLogger.log(
                             logCategory,
-                            "SocketTimeoutException from ${provider.id}/$modelName (retry ${retryIdx + 1}/${transientBackoffsMs.size})",
+                            "SocketTimeoutException from ${provider.id}/$modelName (retry ${retryIdx + 1}/${modelBackoffs.size})",
                         )
                         continue
                     } else if (hasNextModel) {

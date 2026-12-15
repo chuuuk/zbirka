@@ -65,6 +65,10 @@
                 android:value="Parallel cooking timers with live countdown notifications and completion alerts" />
         </service>
 
+        <receiver
+            android:name=".data.media.MenuReminderReceiver"
+            android:exported="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
