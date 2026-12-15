@@ -465,29 +465,34 @@ fun MenuDetailScreen(
                                     course.copy(
                                         dishes = course.dishes.map { dish ->
                                             val isPortioned = MenuDishLinkPolicy.isPortionedDish(dish, recipesById)
-                                            val hasManualOverride = isPortioned && dish.servingsOverride != null && dish.servingsOverride != oldGuests
-                                            if (hasManualOverride) {
+                                            // Strict rule: Shared table dishes NEVER auto-scale when Guest count changes
+                                            if (!isPortioned) {
                                                 dish
                                             } else {
-                                                val rescaledIngredients = dish.ingredients.map { ing ->
-                                                    if (ing.amount == null || ing.unit == ua.zbirka.app.domain.model.MeasurementUnit.TO_TASTE || ing.unit == ua.zbirka.app.domain.model.MeasurementUnit.PINCH) {
-                                                        ing
-                                                    } else {
-                                                        val rawAmt = ing.amount * factor
-                                                        val rounded = when (ing.unit) {
-                                                            ua.zbirka.app.domain.model.MeasurementUnit.G ->
-                                                                if (rawAmt >= 20.0) (kotlin.math.round(rawAmt / 5.0) * 5.0).coerceAtLeast(5.0) else kotlin.math.round(rawAmt).coerceAtLeast(1.0)
-                                                            ua.zbirka.app.domain.model.MeasurementUnit.ML ->
-                                                                if (rawAmt >= 30.0) (kotlin.math.round(rawAmt / 10.0) * 10.0).coerceAtLeast(10.0) else kotlin.math.round(rawAmt).coerceAtLeast(1.0)
-                                                            else -> ua.zbirka.app.domain.policy.PortionScaler.roundForUnit(rawAmt, ing.unit)
+                                                val hasManualOverride = dish.servingsOverride != null && dish.servingsOverride != oldGuests
+                                                if (hasManualOverride) {
+                                                    dish
+                                                } else {
+                                                    val rescaledIngredients = dish.ingredients.map { ing ->
+                                                        if (ing.amount == null || ing.unit == ua.zbirka.app.domain.model.MeasurementUnit.TO_TASTE || ing.unit == ua.zbirka.app.domain.model.MeasurementUnit.PINCH) {
+                                                            ing
+                                                        } else {
+                                                            val rawAmt = ing.amount * factor
+                                                            val rounded = when (ing.unit) {
+                                                                ua.zbirka.app.domain.model.MeasurementUnit.G ->
+                                                                    if (rawAmt >= 20.0) (kotlin.math.round(rawAmt / 5.0) * 5.0).coerceAtLeast(5.0) else kotlin.math.round(rawAmt).coerceAtLeast(1.0)
+                                                                ua.zbirka.app.domain.model.MeasurementUnit.ML ->
+                                                                    if (rawAmt >= 30.0) (kotlin.math.round(rawAmt / 10.0) * 10.0).coerceAtLeast(10.0) else kotlin.math.round(rawAmt).coerceAtLeast(1.0)
+                                                                else -> ua.zbirka.app.domain.policy.PortionScaler.roundForUnit(rawAmt, ing.unit)
+                                                            }
+                                                            ing.copy(amount = rounded)
                                                         }
-                                                        ing.copy(amount = rounded)
                                                     }
+                                                    dish.copy(
+                                                        servingsOverride = safeNext,
+                                                        ingredients = rescaledIngredients,
+                                                    )
                                                 }
-                                                dish.copy(
-                                                    servingsOverride = if (isPortioned) safeNext else null,
-                                                    ingredients = rescaledIngredients,
-                                                )
                                             }
                                         },
                                     )
@@ -541,16 +546,10 @@ fun MenuDetailScreen(
                         }
                     }
 
-                    // 3. Context-aware dynamic mascot tips rotating every 75s (tap to cycle immediately)
+                    // 3. Context-aware dynamic mascot tips rotating every 75s (ripple exclusively on tip bubble, top-aligned strawberry)
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(shapes.card)
-                            .clickable(enabled = contextualTips.size > 1) {
-                                tipIndex = (tipIndex + 1) % contextualTips.size
-                                tipResetToken += 1
-                            },
-                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top,
                         horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                     ) {
                         StrawberryMascot(
@@ -558,6 +557,7 @@ fun MenuDetailScreen(
                             size = sizes.iconControl,
                             useThemeAccent = true,
                             showHalo = false,
+                            modifier = Modifier.padding(top = spacing.sm),
                         )
                         Box(
                             modifier = Modifier
@@ -565,6 +565,10 @@ fun MenuDetailScreen(
                                 .clip(shapes.card)
                                 .background(colors.surface)
                                 .border(sizes.borderThin, colors.cardBorder, shapes.card)
+                                .clickable(enabled = contextualTips.size > 1) {
+                                    tipIndex = (tipIndex + 1) % contextualTips.size
+                                    tipResetToken += 1
+                                }
                                 .padding(horizontal = spacing.md, vertical = spacing.sm),
                         ) {
                             AnimatedContent(

@@ -539,12 +539,25 @@ object SocialCaptionExtractor {
         "ставте лайк",
     )
 
+    private val trailingHashtagBlockRegex = Regex("""(?m)(?:^|\s)(?:#[\p{L}\p{Nd}_]+(?:\s+|$)){2,}""")
+    private val inlineUrlRegex = Regex("""https?://\S+|(?:linktr\.ee|t\.me|bit\.ly)/\S+""", RegexOption.IGNORE_CASE)
+    private val repeatedEmojiRegex = Regex("""([\uD83C-\uDBFF\uDC00-\uDFFF\u2600-\u27BF\uFE0F])\1{2,}""")
+
     fun cleanCaptionNoise(rawText: String): String {
-        return rawText
+        val stripped = rawText
+            .replace(trailingHashtagBlockRegex, " ")
+            .replace(inlineUrlRegex, " ")
+            .replace(repeatedEmojiRegex, "$1")
+        return stripped
             .lineSequence()
-            .map { it.trim() }
+            .map { line ->
+                // Also drop lines that are purely hashtags or decorative dividers
+                line.trim()
+            }
             .filter { line ->
-                line.isNotEmpty() && noisePatterns.none { noise -> line.lowercase().contains(noise) }
+                line.isNotEmpty() &&
+                    !line.startsWith("#") &&
+                    noisePatterns.none { noise -> line.lowercase().contains(noise) }
             }
             .distinct()
             .joinToString("\n")

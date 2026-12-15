@@ -258,25 +258,44 @@ object AiModelConfig {
 
     /**
      * Builds the ordered cross-provider fallback chain starting with the user's active provider,
-     * followed by all other configured providers in priority order (`OpenRouter` -> `Groq` -> others).
+     * followed by all other configured providers. For pure-text requests ([preferFastText] = true),
+     * low-latency [AiProvider.GROQ] is prioritized ahead of heavier vision-language [AiProvider.OPENROUTER] models.
      */
     fun buildProviderFallbackChain(
         activeProvider: AiProvider,
         configuredProviders: Set<AiProvider>,
+        preferFastText: Boolean = false,
     ): List<AiProvider> {
-        val priorityOrder = listOf(
-            AiProvider.GEMINI,
-            AiProvider.OPENROUTER,
-            AiProvider.GROQ,
-            AiProvider.MISTRAL,
-            AiProvider.OPENAI,
-            AiProvider.ANTHROPIC,
-            AiProvider.CUSTOM,
-        )
+        val priorityOrder = if (preferFastText) {
+            listOf(
+                AiProvider.GROQ,
+                AiProvider.GEMINI,
+                AiProvider.OPENROUTER,
+                AiProvider.MISTRAL,
+                AiProvider.OPENAI,
+                AiProvider.ANTHROPIC,
+                AiProvider.CUSTOM,
+            )
+        } else {
+            listOf(
+                AiProvider.GEMINI,
+                AiProvider.OPENROUTER,
+                AiProvider.GROQ,
+                AiProvider.MISTRAL,
+                AiProvider.OPENAI,
+                AiProvider.ANTHROPIC,
+                AiProvider.CUSTOM,
+            )
+        }
         return buildList {
-            if (activeProvider in configuredProviders) add(activeProvider)
+            if (preferFastText && AiProvider.GROQ in configuredProviders && activeProvider != AiProvider.GROQ) {
+                add(AiProvider.GROQ)
+            }
+            if (activeProvider in configuredProviders && activeProvider !in this) {
+                add(activeProvider)
+            }
             priorityOrder.forEach { candidate ->
-                if (candidate in configuredProviders && candidate != activeProvider) {
+                if (candidate in configuredProviders && candidate !in this) {
                     add(candidate)
                 }
             }

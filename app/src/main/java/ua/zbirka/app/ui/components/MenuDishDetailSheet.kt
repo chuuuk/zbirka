@@ -71,6 +71,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
@@ -251,10 +253,25 @@ fun MenuDishDetailSheet(
         }
     }
 
-    fun applyUnitChip(currentQty: String, unitChip: String): String {
-        val clean = currentQty.trim()
-        val leadingNumber = Regex("^\\d+(?:[.,]\\d+)?(?:\\s*[-–]\\s*\\d+(?:[.,]\\d+)?)?").find(clean)?.value
-        return if (leadingNumber != null) "$leadingNumber $unitChip" else unitChip
+    var editUnitBaseGrams by remember(dish.recipeId) { mutableStateOf<Double?>(null) }
+    var quickAddBaseGrams by remember(dish.recipeId) { mutableStateOf<Double?>(null) }
+    val freeTextFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+
+    fun applyUnitChip(
+        currentQty: String,
+        unitChip: String,
+        ingredientName: String,
+        existingBase: Double?,
+        onUpdateBase: (Double?) -> Unit,
+    ): String {
+        val converted = ua.zbirka.app.domain.policy.CulinaryUnitConverter.convertOnUnitChipTap(
+            currentQtyText = currentQty,
+            targetUnitChip = unitChip,
+            ingredientName = ingredientName,
+            existingBaseGrams = existingBase,
+        )
+        onUpdateBase(converted.baseGramsOrMl)
+        return converted.formattedText
     }
 
     fun commitIngredients(updated: List<Ingredient>) {
@@ -263,6 +280,8 @@ fun MenuDishDetailSheet(
             sanitized.copy(name = SmartUnitSuggestionPolicy.capitalizeFirst(sanitized.name))
         }
         liveIngredients = normalized
+        baseIngredients = normalized
+        basePortions = effectiveGuests.coerceAtLeast(1)
         onUpdateIngredients(normalized)
     }
 
@@ -456,11 +475,18 @@ fun MenuDishDetailSheet(
                     }
 
                     Text(
-                        text = stringResource(
-                            R.string.menu_dish_subtitle_calc,
-                            guestsText,
-                            ingredientsCountText,
-                        ),
+                        text = if (isPortionedDraft) {
+                            stringResource(
+                                R.string.menu_dish_subtitle_calc,
+                                guestsText,
+                                ingredientsCountText,
+                            )
+                        } else {
+                            stringResource(
+                                R.string.menu_dish_fixed_table_subtitle,
+                                ingredientsCountText,
+                            )
+                        },
                         style = typography.caption,
                         color = colors.inkMuted,
                         maxLines = 1,
@@ -468,61 +494,32 @@ fun MenuDishDetailSheet(
                     )
                 }
 
-                // Dish-level AI Autofill trigger: subtle text pill when empty (so only 1 strawberry animates in free-text box),
-                // or compact strawberry icon pill when ingredients already exist.
-                if (onGenerateDishIngredients != null) {
-                    if (liveIngredients.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .heightIn(min = sizes.stepBadge)
-                                .clip(shapes.chip)
-                                .background(colors.mascotButtonBackground)
-                                .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
-                                .clickable(enabled = !isAiLoading) {
-                                    aiErrorText = null
-                                    if (!hasApiKey) {
-                                        showAiOverwriteChoice = false
-                                        aiErrorText = "NO_KEY"
-                                    } else {
-                                        runAiAutofill(replaceExisting = true)
-                                    }
+                // When ingredients exist, show compact strawberry icon pill in header;
+                // when empty, dish title gets full width and "Підібрати класичний склад" sits below the toggle row.
+                if (onGenerateDishIngredients != null && liveIngredients.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = sizes.minTouchTarget)
+                            .clip(shapes.chip)
+                            .background(colors.mascotButtonBackground)
+                            .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
+                            .clickable(enabled = !isAiLoading) {
+                                aiErrorText = null
+                                if (!hasApiKey) {
+                                    showAiOverwriteChoice = false
+                                    aiErrorText = "NO_KEY"
+                                } else {
+                                    showAiOverwriteChoice = !showAiOverwriteChoice
                                 }
-                                .padding(horizontal = spacing.sm, vertical = spacing.xs),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.menu_dish_classic_recipe_pill),
-                                style = typography.caption,
-                                color = colors.accent,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        }
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .heightIn(min = sizes.minTouchTarget)
-                                .clip(shapes.chip)
-                                .background(colors.mascotButtonBackground)
-                                .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
-                                .clickable(enabled = !isAiLoading) {
-                                    aiErrorText = null
-                                    if (!hasApiKey) {
-                                        showAiOverwriteChoice = false
-                                        aiErrorText = "NO_KEY"
-                                    } else {
-                                        showAiOverwriteChoice = !showAiOverwriteChoice
-                                    }
-                                }
-                                .padding(horizontal = spacing.sm, vertical = spacing.xs),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            SparkleStrawberryIcon(
-                                tint = colors.accent,
-                                size = sizes.iconLg,
-                                isLoading = isAiLoading,
-                            )
-                        }
+                            }
+                            .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        SparkleStrawberryIcon(
+                            tint = colors.accent,
+                            size = sizes.iconLg,
+                            isLoading = isAiLoading,
+                        )
                     }
                 }
             }
@@ -848,7 +845,36 @@ fun MenuDishDetailSheet(
                 verticalArrangement = Arrangement.spacedBy(spacing.sm),
             ) {
                 if (liveIngredients.isEmpty()) {
-                    // Interactive free-text ingredient description field with bottom-right blue AI strawberry button
+                    // Place "Підібрати класичний склад" cleanly above the free-text box (below the Shared/Portioned toggle)
+                    if (onGenerateDishIngredients != null) {
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = sizes.stepBadge)
+                                .clip(shapes.chip)
+                                .background(colors.mascotButtonBackground)
+                                .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
+                                .clickable(enabled = !isAiLoading) {
+                                    aiErrorText = null
+                                    if (!hasApiKey) {
+                                        showAiOverwriteChoice = false
+                                        aiErrorText = "NO_KEY"
+                                    } else {
+                                        runAiAutofill(replaceExisting = true)
+                                    }
+                                }
+                                .padding(horizontal = spacing.md, vertical = spacing.xs),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.menu_dish_classic_recipe_pill),
+                                style = typography.chip,
+                                color = colors.accent,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                    // Full-area clickable free-text ingredient description box with bottom-right blue AI strawberry button
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -856,11 +882,14 @@ fun MenuDishDetailSheet(
                             .clip(shapes.button)
                             .background(colors.background)
                             .border(sizes.borderThin, colors.cardBorder, shapes.button)
+                            .clickable {
+                                runCatching { freeTextFocusRequester.requestFocus() }
+                            }
                             .padding(spacing.md),
                     ) {
                         if (freeTextIngredientsDraft.isEmpty()) {
                             Text(
-                                text = stringResource(R.string.menu_dish_free_text_placeholder),
+                                text = stringResource(R.string.menu_dish_free_text_placeholder_v2),
                                 style = typography.body,
                                 color = colors.inkMuted,
                             )
@@ -875,7 +904,9 @@ fun MenuDishDetailSheet(
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = sizes.freeTextIngredientsMinHeight)
                                 .padding(end = sizes.iconControl, bottom = spacing.sm)
+                                .focusRequester(freeTextFocusRequester)
                                 .bringIntoViewWithChipsOnFocus {
                                     scope.launch { runCatching { sheetState.expand() } }
                                 },
@@ -1215,7 +1246,15 @@ fun MenuDishDetailSheet(
                                                             .clip(shapes.chip)
                                                             .background(colors.background)
                                                             .border(sizes.borderThin, colors.cardBorder, shapes.chip)
-                                                            .clickable { editQtyDraft = applyUnitChip(editQtyDraft, unitChip) }
+                                                            .clickable {
+                                                            editQtyDraft = applyUnitChip(
+                                                                currentQty = editQtyDraft,
+                                                                unitChip = unitChip,
+                                                                ingredientName = editNameDraft,
+                                                                existingBase = editUnitBaseGrams,
+                                                                onUpdateBase = { editUnitBaseGrams = it },
+                                                            )
+                                                        }
                                                             .padding(horizontal = spacing.sm, vertical = spacing.xxs),
                                                     ) {
                                                         Text(
@@ -1353,7 +1392,15 @@ fun MenuDishDetailSheet(
                                     .clip(shapes.chip)
                                     .background(colors.background)
                                     .border(sizes.borderThin, colors.cardBorder, shapes.chip)
-                                    .clickable { newIngQty = applyUnitChip(newIngQty, unitChip) }
+                                    .clickable {
+                                        newIngQty = applyUnitChip(
+                                            currentQty = newIngQty,
+                                            unitChip = unitChip,
+                                            ingredientName = newIngName,
+                                            existingBase = quickAddBaseGrams,
+                                            onUpdateBase = { quickAddBaseGrams = it },
+                                        )
+                                    }
                                     .padding(horizontal = spacing.sm, vertical = spacing.xxs),
                             ) {
                                 Text(

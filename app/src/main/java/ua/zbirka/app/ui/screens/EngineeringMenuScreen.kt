@@ -173,6 +173,17 @@ fun EngineeringMenuScreen(
                     }
 
                     Text(
+                        text = stringResource(R.string.changelog_1_3_5_title),
+                        style = typography.cardTitle,
+                        color = colors.accent,
+                    )
+                    Text(
+                        text = stringResource(R.string.changelog_1_3_5_body),
+                        style = typography.caption,
+                        color = colors.ink,
+                    )
+                    Spacer(modifier = Modifier.height(spacing.xs))
+                    Text(
                         text = stringResource(R.string.changelog_1_3_4_title),
                         style = typography.cardTitle,
                         color = colors.accent,

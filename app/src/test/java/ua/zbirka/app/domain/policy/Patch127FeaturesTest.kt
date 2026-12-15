@@ -99,6 +99,32 @@ class Patch127FeaturesTest {
         assertEquals("уп", pepper.customUnit)
         val salt = reduced.first { it.name == "Сіль" }
         assertEquals("за потребою", salt.customUnit)
+
+        // v1.3.5 Offline CulinaryUnitConverter density conversions + drift-free toggle
+        val honeyTbsp = CulinaryUnitConverter.convertOnUnitChipTap("50 г", "ст. л.", "Мед")
+        assertEquals("2 ½ ст. л.", honeyTbsp.formattedText)
+        val honeyBackToGrams = CulinaryUnitConverter.convertOnUnitChipTap(
+            currentQtyText = honeyTbsp.formattedText,
+            targetUnitChip = "г",
+            ingredientName = "Мед",
+            existingBaseGrams = honeyTbsp.baseGramsOrMl,
+        )
+        assertEquals("50 г", honeyBackToGrams.formattedText)
+
+        // v1.3.5 Homoglyph, typo, singular/plural & Parmesan deduplication in ShoppingListMerger
+        val homoglyphItems = listOf(
+            ShoppingItem(id = "a", scope = ShoppingScope.RECIPE, scopeId = "global", name = "Мaйaнез", normalizedName = "мaйaнез", amount = 100.0, unit = MeasurementUnit.G),
+            ShoppingItem(id = "b", scope = ShoppingScope.RECIPE, scopeId = "global", name = "Майонез", normalizedName = "майонез", amount = 50.0, unit = MeasurementUnit.G),
+            ShoppingItem(id = "c", scope = ShoppingScope.RECIPE, scopeId = "global", name = "Пармезан", normalizedName = "пармезан", amount = 40.0, unit = MeasurementUnit.G),
+            ShoppingItem(id = "d", scope = ShoppingScope.RECIPE, scopeId = "global", name = "Сир пармезан", normalizedName = "сир пармезан", amount = 60.0, unit = MeasurementUnit.G),
+            ShoppingItem(id = "e", scope = ShoppingScope.RECIPE, scopeId = "global", name = "Помідор", normalizedName = "помідор", amount = 2.0, unit = MeasurementUnit.PCS),
+            ShoppingItem(id = "f", scope = ShoppingScope.RECIPE, scopeId = "global", name = "Помідори", normalizedName = "помідори", amount = 3.0, unit = MeasurementUnit.PCS),
+        )
+        val deduped = ShoppingListMerger.mergeAll(homoglyphItems, emptyList(), ShoppingScope.RECIPE, "global")
+        assertEquals(3, deduped.size)
+        assertEquals(150.0, deduped.first { it.name == "Майонез" }.amount!!, 0.001)
+        assertEquals(100.0, deduped.first { it.name == "Сир пармезан" }.amount!!, 0.001)
+        assertEquals(5.0, deduped.first { it.name == "Помідори" }.amount!!, 0.001)
     }
 
     @Test

@@ -163,6 +163,10 @@ data class RecipesHomeUiState(
  * swipe-to-delete with Undo, search back-gesture handling, Quick Preview sheet,
  * and direct Manual creation + bottom AI Action Sheet trigger.
  */
+@OptIn(
+    androidx.compose.material3.ExperimentalMaterial3Api::class,
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class,
+)
 @Composable
 fun RecipesHomeScreen(
     state: RecipesHomeUiState,
@@ -218,6 +222,15 @@ fun RecipesHomeScreen(
     var quickActionMode by remember { mutableStateOf(HomeQuickActionMode.NONE) }
     var pendingDeleteTag by remember { mutableStateOf<Tag?>(null) }
     var pendingDeleteCustomList by remember { mutableStateOf<CustomList?>(null) }
+    var showTagFilterSheet by remember { mutableStateOf(false) }
+
+    // Keep Home Draft banner cleanly visible at the top without clipping or snap-back bounce
+    LaunchedEffect(state.recipeDrafts.size) {
+        if (state.recipeDrafts.isNotEmpty()) {
+            runCatching { listState.scrollToItem(0) }
+            runCatching { gridState.scrollToItem(0) }
+        }
+    }
 
     // First back while searching dismisses keyboard/focus without exiting the app; second clears query.
     BackHandler(enabled = isSearchFocused || state.filter.query.isNotEmpty()) {
@@ -379,180 +392,201 @@ fun RecipesHomeScreen(
 
                             Spacer(modifier = Modifier.height(spacing.sm))
 
-                            // Offline instant search bar
+                            // Offline instant search bar + dedicated Tag Filter icon button
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(sizes.searchBarHeight)
-                                    .clip(shapes.card)
-                                    .background(colors.surface)
-                                    .border(sizes.borderThin, colors.blockBorder, shapes.card)
-                                    .padding(horizontal = spacing.md),
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Search,
-                                    contentDescription = null,
-                                    tint = colors.ink,
-                                    modifier = Modifier.size(sizes.iconMd),
-                                )
-                                Spacer(modifier = Modifier.width(spacing.sm))
-                                Box(
-                                    modifier = Modifier.weight(1f),
-                                    contentAlignment = Alignment.CenterStart,
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(sizes.searchBarHeight)
+                                        .clip(shapes.card)
+                                        .background(colors.surface)
+                                        .border(sizes.borderThin, colors.blockBorder, shapes.card)
+                                        .padding(horizontal = spacing.md),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    if (state.filter.query.isEmpty()) {
-                                        Text(
-                                            text = stringResource(R.string.search_placeholder),
-                                            style = typography.body,
-                                            color = colors.inkMuted,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
+                                    Icon(
+                                        imageVector = Icons.Rounded.Search,
+                                        contentDescription = null,
+                                        tint = colors.ink,
+                                        modifier = Modifier.size(sizes.iconMd),
+                                    )
+                                    Spacer(modifier = Modifier.width(spacing.sm))
+                                    Box(
+                                        modifier = Modifier.weight(1f),
+                                        contentAlignment = Alignment.CenterStart,
+                                    ) {
+                                        if (state.filter.query.isEmpty()) {
+                                            Text(
+                                                text = stringResource(R.string.search_placeholder),
+                                                style = typography.body,
+                                                color = colors.inkMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        BasicTextField(
+                                            value = state.filter.query,
+                                            onValueChange = onQueryChange,
+                                            singleLine = true,
+                                            textStyle = typography.body.copy(color = colors.ink),
+                                            cursorBrush = SolidColor(colors.accent),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .onFocusChanged { isSearchFocused = it.isFocused },
                                         )
                                     }
-                                    BasicTextField(
-                                        value = state.filter.query,
-                                        onValueChange = onQueryChange,
-                                        singleLine = true,
-                                        textStyle = typography.body.copy(color = colors.ink),
-                                        cursorBrush = SolidColor(colors.accent),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .onFocusChanged { isSearchFocused = it.isFocused },
-                                    )
+                                    if (state.filter.query.isNotEmpty()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(sizes.minTouchTarget)
+                                                .clip(CircleShape)
+                                                .clickable { onQueryChange("") },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = stringResource(R.string.cd_clear_search),
+                                                tint = colors.inkMuted,
+                                                modifier = Modifier.size(sizes.iconSm),
+                                            )
+                                        }
+                                    }
                                 }
-                                if (state.filter.query.isNotEmpty()) {
+
+                                // Dedicated square-rounded Tag Filter button beside search bar
+                                if (state.availableTags.isNotEmpty()) {
+                                    val hasActiveTag = state.filter.selectedTag != null
                                     Box(
                                         modifier = Modifier
-                                            .size(sizes.minTouchTarget)
-                                            .clip(CircleShape)
-                                            .clickable { onQueryChange("") },
+                                            .size(sizes.searchBarHeight)
+                                            .clip(shapes.iconControl)
+                                            .background(if (hasActiveTag) colors.accent else colors.surface)
+                                            .border(
+                                                sizes.borderThin,
+                                                if (hasActiveTag) colors.accent else colors.blockBorder,
+                                                shapes.iconControl,
+                                            )
+                                            .clickable { showTagFilterSheet = true },
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = stringResource(R.string.cd_clear_search),
-                                            tint = colors.inkMuted,
-                                            modifier = Modifier.size(sizes.iconSm),
+                                            imageVector = Icons.Rounded.Tune,
+                                            contentDescription = stringResource(R.string.filter_tags_title),
+                                            tint = if (hasActiveTag) colors.onAccent else colors.ink,
+                                            modifier = Modifier.size(sizes.iconMd),
                                         )
                                     }
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(spacing.sm))
-
-                            // Filter chips scrolling strictly underneath a pinned "+" button + tight gradient fade.
-                            // Uses a fixed height token (never IntrinsicSize) because LazyRow is a SubcomposeLayout.
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(sizes.iconControl),
-                                contentAlignment = Alignment.CenterStart,
-                            ) {
-                                val isAllSelected = !state.filter.favoritesOnly &&
-                                    state.filter.selectedTag == null &&
-                                    state.selectedCustomListId == null
-                                val filterRowState = rememberLazyListState()
-                                LaunchedEffect(state.filter.selectedTag, state.availableTags, state.customLists) {
-                                    val selectedTag = state.filter.selectedTag ?: return@LaunchedEffect
-                                    val tagIdx = state.availableTags.indexOfFirst {
-                                        it.name.equals(selectedTag, ignoreCase = true)
-                                    }
-                                    if (tagIdx >= 0) {
-                                        // 2 static items ("All", "Favorites") + customLists before tags
-                                        val itemIndex = 2 + state.customLists.size + tagIdx
-                                        filterRowState.animateScrollToItem(itemIndex)
-                                    }
-                                }
-                                LazyRow(
-                                    state = filterRowState,
+                            // Personal Collection tabs below search bar — auto-hidden when user has no collections & no favorites
+                            val hasAnyFavorites = remember(state.recipes) { state.recipes.any { it.isFavorite } }
+                            val showCollectionBar = state.customLists.isNotEmpty() || hasAnyFavorites || state.filter.favoritesOnly
+                            if (showCollectionBar) {
+                                Spacer(modifier = Modifier.height(spacing.sm))
+                                Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .zIndex(0f),
-                                    contentPadding = PaddingValues(
-                                        start = sizes.minTouchTarget + spacing.sm,
-                                        end = spacing.md,
-                                    ),
-                                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                        .height(sizes.iconControl),
+                                    contentAlignment = Alignment.CenterStart,
                                 ) {
-                                    item(key = "filter_all") {
-                                        FilterChipPill(
-                                            label = stringResource(R.string.filter_all),
-                                            selected = isAllSelected,
-                                            onClick = onSelectAllFilter,
-                                        )
-                                    }
-                                    item(key = "filter_favorites") {
-                                        FilterChipPill(
-                                            label = stringResource(R.string.filter_favorites),
-                                            selected = state.filter.favoritesOnly,
-                                            onClick = onSelectFavoritesFilter,
-                                        )
-                                    }
-                                    items(state.customLists, key = { "list_${it.id.value}" }) { customList ->
-                                        FilterChipPill(
-                                            label = customList.name,
-                                            selected = state.selectedCustomListId == customList.id,
-                                            onClick = { onSelectCustomList(customList.id) },
-                                            onDelete = { pendingDeleteCustomList = customList },
-                                        )
-                                    }
-                                    items(state.availableTags, key = { "tag_${it.id}" }) { tag ->
-                                        FilterChipPill(
-                                            label = tag.name,
-                                            selected = state.filter.selectedTag == tag.name,
-                                            onClick = { onSelectTagFilter(tag.name) },
-                                            onDelete = { pendingDeleteTag = tag },
-                                        )
-                                    }
-                                }
-
-                                // Pinned left "+" button + full-height opaque backing & tight gradient scrim above chips
-                                Row(
-                                    modifier = Modifier
-                                        .align(Alignment.CenterStart)
-                                        .fillMaxHeight()
-                                        .zIndex(2f),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Box(
+                                    val isAllSelected = !state.filter.favoritesOnly &&
+                                        state.filter.selectedTag == null &&
+                                        state.selectedCustomListId == null
+                                    val filterRowState = rememberLazyListState()
+                                    LazyRow(
+                                        state = filterRowState,
                                         modifier = Modifier
-                                            .fillMaxHeight()
-                                            .background(colors.background)
-                                            .padding(end = spacing.xxs),
-                                        contentAlignment = Alignment.Center,
+                                            .fillMaxWidth()
+                                            .zIndex(0f),
+                                        contentPadding = PaddingValues(
+                                            start = sizes.minTouchTarget + spacing.sm,
+                                            end = spacing.md,
+                                        ),
+                                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(sizes.minTouchTarget)
-                                                .clip(CircleShape)
-                                                .background(colors.surface)
-                                                .border(sizes.borderThin, colors.outline, CircleShape)
-                                                .clickable(onClick = onManageCustomListsClick),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Add,
-                                                contentDescription = stringResource(R.string.cd_manage_lists),
-                                                tint = colors.ink,
-                                                modifier = Modifier.size(sizes.iconSm),
+                                        item(key = "filter_all") {
+                                            FilterChipPill(
+                                                label = stringResource(R.string.filter_all),
+                                                selected = isAllSelected,
+                                                onClick = onSelectAllFilter,
+                                            )
+                                        }
+                                        if (hasAnyFavorites || state.filter.favoritesOnly) {
+                                            item(key = "filter_favorites") {
+                                                FilterChipPill(
+                                                    label = stringResource(R.string.filter_favorites),
+                                                    selected = state.filter.favoritesOnly,
+                                                    onClick = onSelectFavoritesFilter,
+                                                )
+                                            }
+                                        }
+                                        items(state.customLists, key = { "list_${it.id.value}" }) { customList ->
+                                            val countSuffix = if (customList.recipeIds.isNotEmpty()) {
+                                                " (${customList.recipeIds.size})"
+                                            } else {
+                                                ""
+                                            }
+                                            FilterChipPill(
+                                                label = "${customList.name}$countSuffix",
+                                                selected = state.selectedCustomListId == customList.id,
+                                                onClick = { onSelectCustomList(customList.id) },
+                                                onDelete = null,
                                             )
                                         }
                                     }
-                                    Box(
+
+                                    // Pinned left "+" button + full-height opaque backing & tight gradient scrim above chips
+                                    Row(
                                         modifier = Modifier
-                                            .width(spacing.xs)
+                                            .align(Alignment.CenterStart)
                                             .fillMaxHeight()
-                                            .background(
-                                                Brush.horizontalGradient(
-                                                    colors = listOf(
-                                                        colors.background,
-                                                        colors.background.copy(alpha = 0f),
+                                            .zIndex(2f),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxHeight()
+                                                .background(colors.background)
+                                                .padding(end = spacing.xxs),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(sizes.minTouchTarget)
+                                                    .clip(CircleShape)
+                                                    .background(colors.surface)
+                                                    .border(sizes.borderThin, colors.outline, CircleShape)
+                                                    .clickable(onClick = onManageCustomListsClick),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Add,
+                                                    contentDescription = stringResource(R.string.cd_manage_lists),
+                                                    tint = colors.ink,
+                                                    modifier = Modifier.size(sizes.iconSm),
+                                                )
+                                            }
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .width(spacing.xs)
+                                                .fillMaxHeight()
+                                                .background(
+                                                    Brush.horizontalGradient(
+                                                        colors = listOf(
+                                                            colors.background,
+                                                            colors.background.copy(alpha = 0f),
+                                                        ),
                                                     ),
                                                 ),
-                                            ),
-                                    )
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -673,7 +707,7 @@ fun RecipesHomeScreen(
                                 contentPadding = PaddingValues(
                                     start = spacing.screenHorizontal,
                                     end = spacing.screenHorizontal,
-                                    top = spacing.sm,
+                                    top = spacing.md,
                                     bottom = spacing.bottomBarClearance,
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(
@@ -759,6 +793,75 @@ fun RecipesHomeScreen(
                             .fillMaxWidth()
                             .alpha(dividerAlpha),
                     )
+                }
+            }
+
+            // Dedicated Tag Filter bottom sheet ("Фільтр за тегами")
+            if (showTagFilterSheet) {
+                val tagSheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+                androidx.compose.material3.ModalBottomSheet(
+                    onDismissRequest = { showTagFilterSheet = false },
+                    sheetState = tagSheetState,
+                    shape = shapes.sheetMediumTop,
+                    containerColor = colors.surface,
+                    scrimColor = colors.scrim,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = spacing.screenHorizontal)
+                            .padding(bottom = spacing.lg),
+                        verticalArrangement = Arrangement.spacedBy(spacing.md),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.filter_tags_title),
+                                style = typography.sectionHeading,
+                                color = colors.ink,
+                            )
+                            if (state.filter.selectedTag != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(shapes.chip)
+                                        .background(colors.mascotButtonBackground)
+                                        .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
+                                        .clickable {
+                                            onSelectAllFilter()
+                                            showTagFilterSheet = false
+                                        }
+                                        .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.filter_tags_reset),
+                                        style = typography.chip,
+                                        color = colors.accent,
+                                    )
+                                }
+                            }
+                        }
+                        androidx.compose.foundation.layout.FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                            verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                        ) {
+                            state.availableTags.forEach { tag ->
+                                val selected = state.filter.selectedTag == tag.name
+                                FilterChipPill(
+                                    label = tag.name,
+                                    selected = selected,
+                                    onClick = {
+                                        if (selected) onSelectAllFilter() else onSelectTagFilter(tag.name)
+                                        showTagFilterSheet = false
+                                    },
+                                )
+                            }
+                        }
+                    }
                 }
             }
 

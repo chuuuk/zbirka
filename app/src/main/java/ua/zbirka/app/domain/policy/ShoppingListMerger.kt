@@ -22,11 +22,46 @@ object ShoppingListMerger : DomainPolicy {
     private const val GRAMS_PER_TSP = 5.0
     private const val ML_PER_TSP = 5.0
 
+    private val latinToCyrillicHomoglyphs: Map<Char, Char> = mapOf(
+        'a' to 'а', 'A' to 'А',
+        'e' to 'е', 'E' to 'Е',
+        'i' to 'і', 'I' to 'І',
+        'o' to 'о', 'O' to 'О',
+        'p' to 'р', 'P' to 'Р',
+        'c' to 'с', 'C' to 'С',
+        'x' to 'х', 'X' to 'Х',
+        'y' to 'у', 'Y' to 'У',
+        'k' to 'к', 'K' to 'К',
+        'm' to 'м', 'M' to 'М',
+        't' to 'т', 'T' to 'Т',
+        'h' to 'н', 'H' to 'Н',
+        'b' to 'в', 'B' to 'В',
+    )
+
+    private fun normalizeHomoglyphsAndWhitespace(raw: String): String {
+        val stripped = raw
+            .replace("\u200B", "")
+            .replace("\uFEFF", "")
+            .replace('\u00A0', ' ')
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        val hasCyrillic = stripped.any { it in '\u0400'..'\u04FF' }
+        if (!hasCyrillic) return stripped
+        return buildString(stripped.length) {
+            for (ch in stripped) {
+                append(latinToCyrillicHomoglyphs[ch] ?: ch)
+            }
+        }
+    }
+
     private val canonicalSynonymDisplayMap: List<Pair<Set<String>, String>> = listOf(
         setOf("яйця", "яйце", "курячі яйця", "яйця курячі", "куряче яйце", "яйце куряче") to "Яйця",
         setOf("цибуля", "цибуля ріпчаста", "цибуля рілчаста", "ріпчаста цибуля", "цибулина") to "Цибуля ріпчаста",
+        setOf("помідор", "помідори", "томат", "томати") to "Помідори",
+        setOf("огірок", "огірки") to "Огірки",
+        setOf("пармезан", "сир пармезан", "пармезан тертий", "тертий пармезан") to "Сир пармезан",
         setOf("сир", "сир твердий", "твердий сир") to "Сир твердий",
-        setOf("майонез", "майонез домашній", "майонез класичний") to "Майонез",
+        setOf("майонез", "майанез", "маянєз", "майонез домашній", "майонез класичний") to "Майонез",
         setOf("вершкове масло", "масло вершкове", "масло") to "Вершкове масло",
         setOf("перець", "чорний перець", "перець чорний", "перець чорний мелений", "чорний мелений перець", "мелений чорний перець") to "Перець чорний мелений",
         setOf("кукурудза", "кукурудза консервована", "консервована кукурудза", "солодка кукурудза") to "Кукурудза консервована",
@@ -62,15 +97,18 @@ object ShoppingListMerger : DomainPolicy {
     )
 
     fun canonicalizeIngredientName(rawName: String): Pair<String, String> {
-        val trimmed = rawName.trim()
-        val norm = UkrainianSearchNormalizer.normalize(trimmed)
+        val cleaned = normalizeHomoglyphsAndWhitespace(rawName)
+            .replace("рілчаста", "ріпчаста", ignoreCase = true)
+            .replace("майанез", "майонез", ignoreCase = true)
+            .replace("маянєз", "майонез", ignoreCase = true)
+        val norm = UkrainianSearchNormalizer.normalize(cleaned)
         if (norm.isBlank()) return "" to ""
         for ((aliases, canonicalDisplay) in canonicalSynonymDisplayMap) {
             if (norm in aliases) {
                 return UkrainianSearchNormalizer.normalize(canonicalDisplay) to canonicalDisplay
             }
         }
-        return norm to SmartUnitSuggestionPolicy.capitalizeFirst(trimmed)
+        return norm to SmartUnitSuggestionPolicy.capitalizeFirst(cleaned)
     }
 
     fun averageItemWeightGrams(normalizedName: String): Double? {

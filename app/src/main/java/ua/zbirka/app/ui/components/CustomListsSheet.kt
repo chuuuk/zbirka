@@ -9,14 +9,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -25,8 +28,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +55,7 @@ import ua.zbirka.app.ui.theme.ZbirkaTheme
  * 1) Creating & deleting custom lists from Home (when [assignRecipeId] == null)
  * 2) Multi-list membership assignment for a specific recipe (when [assignRecipeId] != null)
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CustomListsSheet(
     lists: List<CustomList>,
@@ -63,30 +70,23 @@ fun CustomListsSheet(
     val spacing = ZbirkaTheme.spacing
     val sizes = ZbirkaTheme.sizes
     val shapes = ZbirkaTheme.shapes
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var newListName by remember { mutableStateOf("") }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.scrim)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onDismiss,
-            ),
-        contentAlignment = Alignment.BottomCenter,
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = shapes.sheetTop,
+        containerColor = colors.background,
+        scrimColor = colors.scrim,
+        contentWindowInsets = { WindowInsets.ime },
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(shapes.sheetTop)
-                .background(colors.background)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                )
+                .windowInsetsPadding(WindowInsets.ime)
+                .imePadding()
                 .navigationBarsPadding()
                 .padding(horizontal = spacing.screenHorizontal, vertical = spacing.md)
                 .verticalScroll(rememberScrollState()),

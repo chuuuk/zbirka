@@ -758,8 +758,12 @@ fun ManualRecipeEditorScreen(
                 Spacer(modifier = Modifier.height(spacing.xs))
                 SimpleInputBox(
                     value = title,
-                    onValueChange = { title = it },
+                    onValueChange = { updated ->
+                        title = updated.replace("\n", " ").replace("\r", "")
+                    },
                     placeholder = stringResource(R.string.editor_field_title_placeholder),
+                    singleLine = false,
+                    minHeight = sizes.searchBarHeight,
                 )
 
                 // Preparation (Steps + natural-text Gemini builder) section — directly below Recipe title

@@ -772,6 +772,7 @@ private fun ZbirkaAppRoot(
     }
 
     suspend fun <T> runAcrossConfiguredProviders(
+        preferFastText: Boolean = false,
         block: suspend (
             provider: ua.zbirka.app.domain.model.AiProvider,
             apiKey: String,
@@ -783,6 +784,7 @@ private fun ZbirkaAppRoot(
         val providerChain = AiModelConfig.buildProviderFallbackChain(
             activeProvider = settings.aiProvider,
             configuredProviders = configuredProviders,
+            preferFastText = preferFastText,
         )
         if (providerChain.isEmpty()) {
             return Result.failure(IllegalStateException(localizedContext.getString(R.string.settings_ai_key_missing)))
@@ -814,9 +816,14 @@ private fun ZbirkaAppRoot(
         return Result.failure(lastErr)
     }
 
-    fun processPhotoUris(uris: List<Uri>, captionHint: String? = null) {
+    fun processPhotoUris(
+        uris: List<Uri>,
+        captionHint: String? = null,
+        pinnedCoverIndex: Int? = null,
+    ) {
         if (uris.isEmpty()) return
-        lastFailedInput = { processPhotoUris(uris, captionHint) }
+        val limitedUris = uris.take(GeminiAiImportClient.MAX_PHOTOS)
+        lastFailedInput = { processPhotoUris(limitedUris, captionHint, pinnedCoverIndex) }
         if (!container.networkChecker.isOnline()) {
             aiErrorMessage = localizedContext.getString(R.string.offline_ai_unavailable)
             return
@@ -830,13 +837,13 @@ private fun ZbirkaAppRoot(
                 aiErrorMessage = localizedContext.getString(R.string.settings_ai_key_missing)
                 return@launch
             }
-            val tempFiles = uris.take(GeminiAiImportClient.MAX_PHOTOS)
+            val tempFiles = limitedUris
                 .mapNotNull { copyUriToTempFile(it, "ai_photo", "jpg") }
             val photoSummary = localizedContext.getString(R.string.import_photos_summary, tempFiles.size)
             val effectivePrompt = captionHint?.trim()?.takeIf { it.isNotEmpty() }
-                ?.let { "USER CAPTION (TOP PRIORITY):\n$it\n\nExtract the complete recipe combining this caption with the attached photos." }
-                ?: "Extract the recipe from these photos."
-            val result = runAcrossConfiguredProviders { prov, key, model, fallbacks, baseUrl ->
+                ?.let { "USER CAPTION (TOP PRIORITY):\n$it\n\nExtract ONE unified recipe combining this caption with all attached photos/screenshots." }
+                ?: "Extract ONE unified recipe from all attached photos/screenshots, stitching ingredients and steps cleanly."
+            val result = runAcrossConfiguredProviders(preferFastText = false) { prov, key, model, fallbacks, baseUrl ->
                 container.geminiAiImportClient.generateStructuredRecipe(
                     apiKey = key,
                     modelName = model,
@@ -857,34 +864,37 @@ private fun ZbirkaAppRoot(
                         ZbirkaRoute.MenuEditor(menuId = null, initialAiPlan = parsed.detectedMenuPlan),
                     )
                 } else {
-                    // Always keep the full uncropped original image in candidateCovers so manual cropping
-                    // can pan across the entire vertical/horizontal height of screenshots or photos.
-                    val uncroppedFirst = container.mediaStorage.importAndProcessImage(
-                        sourceUri = uris.first(),
+                    val primaryUriIdx = pinnedCoverIndex?.takeIf { it in limitedUris.indices } ?: 0
+                    val primaryUri = limitedUris[primaryUriIdx]
+                    val uncroppedPrimary = container.mediaStorage.importAndProcessImage(
+                        sourceUri = primaryUri,
                         cropBox = null,
                     ).getOrNull()
-                    val aiCroppedFirst = if (parsed.cropBox != null) {
+                    val aiCroppedPrimary = if (pinnedCoverIndex == null && parsed.cropBox != null) {
                         container.mediaStorage.importAndProcessImage(
-                            sourceUri = uris.first(),
+                            sourceUri = primaryUri,
                             cropBox = parsed.cropBox,
                         ).getOrNull()
                     } else {
                         null
                     }
-                    val coverPath = uncroppedFirst ?: aiCroppedFirst
+                    val coverPath = uncroppedPrimary ?: aiCroppedPrimary
                     val candidateCovers = buildList {
-                        uncroppedFirst?.let { add(it) }
-                        aiCroppedFirst?.let { add(it) }
-                        uris.drop(1).take(5).forEach { extraUri ->
-                            container.mediaStorage.importAndProcessImage(
-                                sourceUri = extraUri,
-                                cropBox = null,
-                            ).getOrNull()?.let { add(it) }
+                        uncroppedPrimary?.let { add(it) }
+                        aiCroppedPrimary?.let { add(it) }
+                        limitedUris.forEachIndexed { idx, extraUri ->
+                            if (idx != primaryUriIdx) {
+                                container.mediaStorage.importAndProcessImage(
+                                    sourceUri = extraUri,
+                                    cropBox = null,
+                                ).getOrNull()?.let { add(it) }
+                            }
                         }
                     }.distinct()
                     val updatedReview = parsed.reviewDraft.copy(
                         draft = parsed.reviewDraft.draft.copy(coverImagePath = coverPath),
                     )
+                    container.draftRepository.saveDraft(updatedReview.draft)
                     backStack = backStack.push(
                         ZbirkaRoute.ReviewGate(
                             reviewDraft = updatedReview,
@@ -1049,7 +1059,15 @@ private fun ZbirkaAppRoot(
     val photoImportPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetMultipleContents(),
     ) { uris ->
-        if (uris.isNotEmpty()) pendingMediaCaptionImport = false to uris
+        if (uris.isNotEmpty()) {
+            val current = pendingMediaCaptionImport
+            if (current != null && !current.first) {
+                val merged = (current.second + uris).distinct().take(GeminiAiImportClient.MAX_PHOTOS)
+                pendingMediaCaptionImport = false to merged
+            } else {
+                pendingMediaCaptionImport = false to uris.take(GeminiAiImportClient.MAX_PHOTOS)
+            }
+        }
     }
 
     val videoImportPicker = rememberLauncherForActivityResult(
@@ -3883,19 +3901,32 @@ private fun ZbirkaAppRoot(
                     )
                 }
 
-                // Intermediate caption sheet for Video & Photo imports (optional TikTok/Reels/Shorts caption)
+                // Intermediate staging sheet for Multi-Photo & Video imports
                 val pendingMedia = pendingMediaCaptionImport
                 if (pendingMedia != null) {
                     val (isVideoImport, mediaUris) = pendingMedia
                     ua.zbirka.app.ui.components.MediaImportCaptionSheet(
                         isVideo = isVideoImport,
                         mediaUris = mediaUris,
-                        onRecognize = { caption ->
+                        onAddMorePhotos = if (!isVideoImport) {
+                            { runCatching { photoImportPicker.launch("image/*") } }
+                        } else {
+                            null
+                        },
+                        onRemovePhotoAt = if (!isVideoImport) {
+                            { removeIdx ->
+                                val nextList = mediaUris.filterIndexed { i, _ -> i != removeIdx }
+                                pendingMediaCaptionImport = if (nextList.isEmpty()) null else (false to nextList)
+                            }
+                        } else {
+                            null
+                        },
+                        onRecognize = { caption, pinnedCoverIdx ->
                             pendingMediaCaptionImport = null
                             if (isVideoImport) {
                                 mediaUris.firstOrNull()?.let { processVideoUri(it, caption) }
                             } else {
-                                processPhotoUris(mediaUris, caption)
+                                processPhotoUris(mediaUris, caption, pinnedCoverIdx)
                             }
                         },
                         onDismiss = { pendingMediaCaptionImport = null },

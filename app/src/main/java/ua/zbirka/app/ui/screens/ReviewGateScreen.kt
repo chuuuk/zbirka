@@ -192,14 +192,20 @@ fun ReviewGateScreen(
         setOf("кількість", "amount", "напр. 200 г", "e.g. 200 g")
     }
 
-    fun applyUnitChip(currentQty: String, unitChip: String): String {
-        val clean = currentQty.trim()
-        val unitNorm = unitChip.trim().lowercase()
-        if (unitNorm in setOf("за смаком", "to taste", "для смаження", "for frying", "для змащування", "for greasing")) {
-            return unitChip
+    val ingredientBaseGrams = remember(reviewDraft.draft.id) { mutableStateMapOf<String, Double>() }
+
+    fun applyUnitChip(currentQty: String, unitChip: String, ingredientId: String = "", ingredientName: String = ""): String {
+        val converted = ua.zbirka.app.domain.policy.CulinaryUnitConverter.convertOnUnitChipTap(
+            currentQtyText = currentQty,
+            targetUnitChip = unitChip,
+            ingredientName = ingredientName,
+            existingBaseGrams = if (ingredientId.isNotEmpty()) ingredientBaseGrams[ingredientId] else null,
+        )
+        if (ingredientId.isNotEmpty()) {
+            val base = converted.baseGramsOrMl
+            if (base != null) ingredientBaseGrams[ingredientId] = base else ingredientBaseGrams.remove(ingredientId)
         }
-        val leadingNumber = Regex("^\\d+(?:[.,]\\d+)?(?:\\s*[-–]\\s*\\d+(?:[.,]\\d+)?)?").find(clean)?.value
-        return if (leadingNumber != null) "$leadingNumber $unitChip" else unitChip
+        return converted.formattedText
     }
 
     val allFrameOptions = remember(candidateCoverPaths, reviewDraft.draft.coverImagePath, galleryOverrideCoverPath, coverRemoved) {
@@ -655,16 +661,29 @@ fun ReviewGateScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = sizes.searchBarHeight)
                         .clip(shapes.card)
                         .background(colors.surface)
                         .padding(spacing.md),
+                    contentAlignment = Alignment.CenterStart,
                 ) {
                     BasicTextField(
                         value = title,
-                        onValueChange = { title = it },
-                        singleLine = true,
+                        onValueChange = { updated ->
+                            title = updated.replace("\n", " ").replace("\r", "")
+                        },
+                        singleLine = false,
+                        maxLines = 3,
                         textStyle = typography.cardTitle.copy(color = colors.ink),
                         cursorBrush = SolidColor(colors.accent),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences,
+                            imeAction = ImeAction.Next,
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onNext = { focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down) },
+                            onDone = { focusManager.clearFocus() },
+                        ),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -791,6 +810,7 @@ fun ReviewGateScreen(
                                         value = qtyText,
                                         onValueChange = { updatedQty ->
                                             ingredientQtyDrafts[ing.id] = updatedQty
+                                            ingredientBaseGrams.remove(ing.id)
                                             val cleanQty = updatedQty.trim().takeUnless {
                                                 it.lowercase() in forbiddenQtyPlaceholders
                                             }.orEmpty()
@@ -912,7 +932,7 @@ fun ReviewGateScreen(
                                                     .background(colors.mascotButtonBackground)
                                                     .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
                                                     .clickable {
-                                                        val nextQty = applyUnitChip(qtyText, chipUnit)
+                                                        val nextQty = applyUnitChip(qtyText, chipUnit, ing.id, ing.name)
                                                         ingredientQtyDrafts[ing.id] = nextQty
                                                         val parsedQty = IngredientParser.parseQuantityOnly(nextQty)
                                                         ingredients = ingredients.mapIndexed { i, item ->

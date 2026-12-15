@@ -1471,7 +1471,7 @@ fun MenuEditorScreen(
                         EditorTextField(
                             value = newSectionName,
                             onValueChange = { newSectionName = it },
-                            placeholder = stringResource(R.string.menu_add_section_hint),
+                            placeholder = stringResource(R.string.menu_add_section_hint_short),
                             singleLine = true,
                         )
                     },
@@ -1752,10 +1752,13 @@ fun DishPickerOverlay(
                             .clip(shapes.button)
                             .background(if (customDishInput.isNotBlank()) colors.accent else colors.surfaceMuted)
                             .clickable(enabled = customDishInput.isNotBlank() && !isAiParsingSection) {
-                                val clean = customDishInput.trim()
-                                if (clean.isNotEmpty()) {
-                                    onAddCustomDish(clean)
-                                    lastAddedCustomDish = clean
+                                val parts = customDishInput
+                                    .split(Regex("[,;\\n]+"))
+                                    .map { it.trim() }
+                                    .filter { it.isNotEmpty() }
+                                if (parts.isNotEmpty()) {
+                                    parts.forEach { dishName -> onAddCustomDish(dishName) }
+                                    lastAddedCustomDish = parts.joinToString(", ")
                                     customDishInput = ""
                                 }
                             },
@@ -1769,6 +1772,12 @@ fun DishPickerOverlay(
                         )
                     }
                 }
+                Spacer(modifier = Modifier.height(spacing.xs))
+                Text(
+                    text = stringResource(R.string.menu_picker_ai_helper_caption),
+                    style = typography.caption,
+                    color = colors.inkMuted,
+                )
                 if (!aiSectionError.isNullOrBlank()) {
                     Spacer(modifier = Modifier.height(spacing.xs))
                     Text(

@@ -495,6 +495,7 @@ class GeminiAiImportClient : AiImportClient {
             NEVER round fractional quantities below 1 down to 0 (NEVER output amount = 0 or "0 pcs" / "0 шт" for lemon, onion, garlic, etc.). Preserve halves and fractions like 0.5 ("0.5 шт") or express small portions in realistic culinary units (e.g. "30 г", "2 скибочки").
             USER CAPTION PRIORITY FOR VIDEO/PHOTO IMPORTS: When a user-provided text caption or description accompanies a video or photo, treat exact weights, ingredient lists, and steps from that text caption as TOP PRIORITY, using the video frames and audio to supplement cooking techniques, missing context, and select the best cover frame.
             STRICT ZERO-INGREDIENT-HALLUCINATION RULE: Whenever the user supplies explicit ingredients or a recipe text/caption, extract STRICTLY AND EXCLUSIVELY the ingredients explicitly mentioned by the user (expanding generic terms like "спеції" / "spices" only into basic salt/pepper/paprika if stated). NEVER invent or add unmentioned ingredients (such as lemon juice, soy sauce, wine, herbs, garlic, or extra condiments) that do not appear in the user's input.
+            MULTI-IMAGE / SCREENSHOT STITCHING RULE: When multiple images are attached, stitch all ingredients and steps across screenshots into ONE unified recipe, deduplicating overlapping lines at screenshot boundaries; distinguish text screenshots (for title, ingredients, steps) from finished dish photos (for cover selection).
             STRICT ANTI-HALLUCINATION RULE:
             First classify whether the input genuinely contains a food recipe/cooking content ("RECIPE"), a multi-dish occasion/restaurant menu ("MENU"), or is NOT a recipe/cooking content ("NOT_A_RECIPE").
             If the input (photo, video, link, voice transcript, or text) is NOT a recipe, NOT cooking content, and NOT a food menu (e.g., random objects, selfies, landscapes, memes, unreadable blur, gibberish, or unrelated text), DO NOT invent, guess, or hallucinate fake ingredients, steps, or dishes. Return contentKind = "NOT_A_RECIPE", title = "", ingredients = [], steps = [].
@@ -1255,6 +1256,9 @@ class GeminiAiImportClient : AiImportClient {
                         buildJsonObject {
                             put("model", modelName)
                             put("temperature", TEMPERATURE)
+                            if (provider == AiProvider.OPENROUTER) {
+                                put("reasoning", buildJsonObject { put("effort", "none") })
+                            }
                             if (expectJson) {
                                 put("response_format", buildJsonObject { put("type", "json_object") })
                             }
@@ -1470,7 +1474,11 @@ class GeminiAiImportClient : AiImportClient {
             }
             val requestBody = buildRequestForModel(modelName)
 
-            for ((retryIdx, backoffMs) in transientBackoffsMs.withIndex()) {
+            val isSecondaryGeminiFallback = provider == AiProvider.GEMINI && modelIdx > 0
+            val effectiveReadTimeout = if (isSecondaryGeminiFallback) 9_000 else readTimeoutMs.coerceAtMost(15_000)
+            val modelBackoffs = if (isSecondaryGeminiFallback) listOf(0L) else transientBackoffsMs
+
+            for ((retryIdx, backoffMs) in modelBackoffs.withIndex()) {
                 if (backoffMs > 0L) {
                     delay(backoffMs)
                 }
@@ -1482,8 +1490,8 @@ class GeminiAiImportClient : AiImportClient {
                 }
                 val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
-                    connectTimeout = 12_000
-                    readTimeout = readTimeoutMs.coerceAtMost(15_000)
+                    connectTimeout = if (isSecondaryGeminiFallback) 8_000 else 12_000
+                    readTimeout = effectiveReadTimeout
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                     when (provider) {
@@ -1542,11 +1550,11 @@ class GeminiAiImportClient : AiImportClient {
                         break
                     }
                     if (AiModelConfig.isRetryableError(httpErr)) {
-                        val hasMoreRetries = retryIdx < transientBackoffsMs.lastIndex
+                        val hasMoreRetries = retryIdx < modelBackoffs.lastIndex
                         if (hasMoreRetries) {
                             AppEventLogger.log(
                                 logCategory,
-                                "Transient HTTP $code from ${provider.id}/$modelName (retry ${retryIdx + 1}/${transientBackoffsMs.size}); backoff=${transientBackoffsMs[retryIdx + 1]}ms",
+                                "Transient HTTP $code from ${provider.id}/$modelName (retry ${retryIdx + 1}/${modelBackoffs.size}); backoff=${modelBackoffs[retryIdx + 1]}ms",
                             )
                             continue
                         } else if (hasNextModel) {
@@ -1747,7 +1755,7 @@ class GeminiAiImportClient : AiImportClient {
     companion object {
         private const val BASE_URL = "https://generativelanguage.googleapis.com"
         private const val TEMPERATURE = 0.2
-        const val MAX_PHOTOS = 5
+        const val MAX_PHOTOS = 8
         const val MAX_VIDEO_BYTES = 50L * 1024L * 1024L
         const val COOKING_CHAT_MAX_OUTPUT_TOKENS = 2048
         const val COOKING_CHAT_READ_TIMEOUT_MS = 60_000
@@ -1771,9 +1779,11 @@ class AiImportRepositoryImpl(
         val settings = settingsRepository.observeSettings().first()
         val targetLang = resolveTargetLanguageTag(settings.language)
         val configuredProviders = AiProvider.entries.filter { secretStore.hasApiKey(it) }.toSet()
+        val preferFastText = input is AiImportInput.RawText || input is AiImportInput.Url
         val providerChain = AiModelConfig.buildProviderFallbackChain(
             activeProvider = settings.aiProvider,
             configuredProviders = configuredProviders,
+            preferFastText = preferFastText,
         )
         if (providerChain.isEmpty()) {
             return Result.failure(IllegalStateException("API key is not configured."))
