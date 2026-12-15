@@ -83,6 +83,7 @@ import ua.zbirka.app.R
 import ua.zbirka.app.data.ai.AiConfigBundle
 import ua.zbirka.app.data.ai.AiKeyValidator
 import ua.zbirka.app.data.ai.AiModelConfig
+import ua.zbirka.app.data.ai.FullAiConfigBundle
 import ua.zbirka.app.data.ai.ImportErrorMapper
 import ua.zbirka.app.data.ai.KeyFormatValidation
 import ua.zbirka.app.data.local.AppEventLogger
@@ -173,7 +174,7 @@ fun SettingsScreen(
         customBaseUrl: String,
         overrideKey: String?,
     ) -> Result<Pair<String, Long>>)? = null,
-    onExportAiConfigJson: () -> String = {
+    onExportAiConfigJson: () -> Pair<String, Int> = {
         AiModelConfig.exportConfigJson(
             AiConfigBundle(
                 provider = settings.aiProvider.id,
@@ -181,7 +182,22 @@ fun SettingsScreen(
                 primaryModel = settings.aiModelName,
                 fallbackModels = settings.aiFallbackModels.ifEmpty { AiModelConfig.getFallbackModels() },
             ),
-        )
+        ) to 1
+    },
+    onImportFullAiConfig: (FullAiConfigBundle) -> Int = { bundle ->
+        var count = 0
+        bundle.providers.forEach { entry ->
+            val prov = entry.resolvedProvider() ?: return@forEach
+            onSaveAiConfig(
+                prov,
+                entry.primaryModel,
+                entry.fallbackModels,
+                entry.customBaseUrl.orEmpty(),
+                entry.resolvedValidApiKey(),
+            )
+            count++
+        }
+        count
     },
     onExportBackup: suspend () -> Result<BackupExportResult> = { Result.failure(IllegalStateException("Unavailable")) },
     onRestoreBackup: suspend (String) -> Result<BackupRestoreSummary> = { Result.failure(IllegalStateException("Unavailable")) },
@@ -269,38 +285,33 @@ fun SettingsScreen(
             val raw = runCatching {
                 context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
             }.getOrNull().orEmpty()
-            AiModelConfig.parseConfigJson(raw).onSuccess { bundle ->
-                val prov = bundle.resolvedProvider()
-                val validKey = bundle.resolvedValidApiKey()
-                val hadRawKey = !bundle.resolvedApiKey().isNullOrBlank()
-                selectedProvider = prov
-                primaryModelInput = bundle.primaryModel
-                fallbacksInput = bundle.fallbackModels.joinToString(", ")
-                customBaseUrlInput = bundle.baseUrl.orEmpty()
+            AiModelConfig.parseFullOrLegacyConfigJson(raw).onSuccess { fullBundle ->
+                val importedCount = onImportFullAiConfig(fullBundle)
+                val activeProv = fullBundle.resolvedActiveProvider()
+                val activeEntry = fullBundle.providers.firstOrNull { it.resolvedProvider() == activeProv }
+                    ?: fullBundle.providers.first()
+                selectedProvider = activeProv
+                primaryModelInput = activeEntry.primaryModel
+                fallbacksInput = activeEntry.fallbackModels.joinToString(", ")
+                customBaseUrlInput = activeEntry.customBaseUrl.orEmpty()
                 apiKeyInput = ""
                 keyValidationError = null
                 baseUrlValidationError = null
-                // Never overwrite existing stored key with empty or invalid value
-                onSaveAiConfig(
-                    prov,
-                    bundle.primaryModel,
-                    bundle.fallbackModels,
-                    bundle.baseUrl.orEmpty(),
-                    validKey,
-                )
-                aiConfigStatusMessage = if (validKey == null && (hasApiKey || hadRawKey)) {
-                    context.getString(R.string.settings_ai_config_imported_key_preserved, prov.displayName)
+                aiConfigStatusMessage = if (importedCount > 1) {
+                    context.getString(R.string.settings_ai_config_imported_count, importedCount)
                 } else {
-                    context.getString(R.string.settings_ai_config_imported, prov.displayName)
+                    context.getString(R.string.settings_ai_config_imported, activeProv.displayName)
                 }
-                AppEventLogger.log("AI_CONFIG", "Imported JSON config for provider=${prov.id}, primary=${bundle.primaryModel}, keyUpdated=${validKey != null}")
-                if (validKey != null || hasApiKey) {
+                val providerIds = fullBundle.providers.joinToString(", ") { it.provider }
+                AppEventLogger.log("AI_CONFIG", "Imported full AI config: active=${activeProv.id}, providers=[$providerIds]")
+                val activeKey = activeEntry.resolvedValidApiKey()
+                if (activeKey != null || activeProv in configuredProviders) {
                     runLiveConnectionTest(
-                        provider = prov,
-                        model = bundle.primaryModel,
-                        fallbacks = bundle.fallbackModels,
-                        baseUrl = bundle.baseUrl.orEmpty(),
-                        overrideKey = validKey,
+                        provider = activeProv,
+                        model = activeEntry.primaryModel,
+                        fallbacks = activeEntry.fallbackModels,
+                        baseUrl = activeEntry.customBaseUrl.orEmpty(),
+                        overrideKey = activeKey,
                     )
                 }
             }.onFailure { err ->
@@ -315,13 +326,18 @@ fun SettingsScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             runCatching {
-                val payload = onExportAiConfigJson()
+                val (payload, exportedCount) = onExportAiConfigJson()
                 context.contentResolver.openOutputStream(uri)?.use { out ->
                     out.write(payload.toByteArray(Charsets.UTF_8))
                 } ?: error("Cannot open destination")
-            }.onSuccess {
-                aiConfigStatusMessage = context.getString(R.string.settings_ai_config_exported)
-                AppEventLogger.log("AI_CONFIG", "Exported AI config JSON successfully.")
+                exportedCount
+            }.onSuccess { exportedCount ->
+                aiConfigStatusMessage = if (exportedCount > 1) {
+                    context.getString(R.string.settings_ai_config_exported_count, exportedCount)
+                } else {
+                    context.getString(R.string.settings_ai_config_exported)
+                }
+                AppEventLogger.log("AI_CONFIG", "Exported full AI config JSON ($exportedCount providers).")
             }.onFailure { err ->
                 aiConfigStatusMessage = context.getString(R.string.settings_ai_config_export_failed)
                 AppEventLogger.log("AI_CONFIG", "Exported AI config JSON failed: ${err.message}")

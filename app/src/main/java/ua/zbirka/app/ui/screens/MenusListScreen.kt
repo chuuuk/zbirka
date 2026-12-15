@@ -33,6 +33,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Celebration
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.RestaurantMenu
 import androidx.compose.material.icons.rounded.Tune
@@ -43,6 +45,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,6 +83,9 @@ fun MenusListScreen(
     menus: List<Menu>,
     recipesById: Map<RecipeId, Recipe>,
     totalRecipeCount: Int,
+    menuDraft: Menu? = null,
+    onResumeMenuDraft: (Menu) -> Unit = {},
+    onDiscardMenuDraft: () -> Unit = {},
     deletedMenuForUndo: Menu? = null,
     onSelectRecipesSegment: () -> Unit,
     onOpenMenu: (Menu) -> Unit,
@@ -96,14 +105,13 @@ fun MenusListScreen(
     val shapes = ZbirkaTheme.shapes
 
     val activeMenus = remember(menus) { menus.filterNot { it.isDraft } }
-    val draftMenus = remember(menus) { menus.filter { it.isDraft } }
     val partitioned = remember(activeMenus, todayIso) {
         MenuSchedulePolicy.partitionMenus(activeMenus, todayIso)
     }
     val heroMenu = partitioned.upcoming.firstOrNull()
-    val remainingMenus = remember(partitioned, heroMenu, draftMenus) {
+    val remainingMenus = remember(partitioned, heroMenu) {
         val restUpcoming = if (heroMenu != null) partitioned.upcoming.drop(1) else emptyList()
-        restUpcoming + partitioned.past + draftMenus
+        restUpcoming + partitioned.past
     }
 
     ZbirkaScreenSurface {
@@ -170,6 +178,19 @@ fun MenusListScreen(
                                 onSelectSegment = { segment ->
                                     if (segment == HomeSegment.RECIPES) onSelectRecipesSegment()
                                 },
+                            )
+                        }
+                    }
+                }
+
+                // 0. Unified Dashed Menu Draft Banner (matching RecipeDraftCard)
+                if (menuDraft != null) {
+                    item(key = "menu_draft_banner") {
+                        Box(modifier = Modifier.animateItem()) {
+                            MenuDraftCard(
+                                draft = menuDraft,
+                                onClick = { onResumeMenuDraft(menuDraft) },
+                                onDiscard = onDiscardMenuDraft,
                             )
                         }
                     }
@@ -524,6 +545,89 @@ private fun CompactMenuRowCard(
             tint = colors.accent,
             modifier = Modifier.size(sizes.iconMd),
         )
+    }
+}
+
+@Composable
+private fun MenuDraftCard(
+    draft: Menu,
+    onClick: () -> Unit,
+    onDiscard: () -> Unit,
+) {
+    val colors = ZbirkaTheme.colors
+    val typography = ZbirkaTheme.typography
+    val spacing = ZbirkaTheme.spacing
+    val sizes = ZbirkaTheme.sizes
+    val shapes = ZbirkaTheme.shapes
+    val radii = ZbirkaTheme.radii
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shapes.card)
+            .background(colors.surface.copy(alpha = 0.72f))
+            .drawBehind {
+                val strokePx = sizes.borderThin.toPx()
+                val dashPx = sizes.dashedBorderDashLength.toPx()
+                val gapPx = sizes.dashedBorderGapLength.toPx()
+                val cornerPx = radii.card.toPx()
+                drawRoundRect(
+                    color = colors.outlineStrong,
+                    cornerRadius = CornerRadius(cornerPx, cornerPx),
+                    style = Stroke(
+                        width = strokePx,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(dashPx, gapPx), 0f),
+                    ),
+                )
+            }
+            .clickable(onClick = onClick)
+            .padding(start = spacing.md, top = spacing.sm, bottom = spacing.sm, end = spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(sizes.iconControl)
+                .clip(shapes.iconControl)
+                .background(colors.surfaceMuted),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Edit,
+                contentDescription = stringResource(R.string.draft_badge_label),
+                tint = colors.inkMuted,
+                modifier = Modifier.size(sizes.iconMd),
+            )
+        }
+        Spacer(modifier = Modifier.width(spacing.sm))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.draft_badge_label),
+                style = typography.overline,
+                color = colors.inkMuted,
+            )
+            Spacer(modifier = Modifier.height(spacing.xxs))
+            Text(
+                text = draft.title.ifBlank { stringResource(R.string.menu_create_cta) },
+                style = typography.cardTitle,
+                color = colors.ink.copy(alpha = 0.82f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(sizes.minTouchTarget)
+                .clip(CircleShape)
+                .clickable(onClick = onDiscard),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = stringResource(R.string.cd_delete_draft),
+                tint = colors.inkMuted,
+                modifier = Modifier.size(sizes.iconSm),
+            )
+        }
     }
 }
 

@@ -56,6 +56,39 @@ object AiKeyValidator {
 }
 
 @Serializable
+data class AiProviderConfigEntry(
+    val provider: String,
+    val apiKey: String? = null,
+    val primaryModel: String,
+    val fallbackModels: List<String> = emptyList(),
+    val customBaseUrl: String? = null,
+    val enabled: Boolean = true,
+) {
+    fun resolvedProvider(): AiProvider? = AiProvider.fromIdOrName(provider)
+
+    fun resolvedValidApiKey(): String? {
+        val prov = resolvedProvider() ?: return null
+        val clean = apiKey?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return clean.takeIf { AiKeyValidator.validateKeyFormat(prov, it) == KeyFormatValidation.VALID }
+    }
+}
+
+@Serializable
+data class FullAiConfigBundle(
+    val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
+    val activeProvider: String = AiProvider.GEMINI.id,
+    val providerFallbackOrder: List<String> = emptyList(),
+    val providers: List<AiProviderConfigEntry> = emptyList(),
+    val alwaysShowReview: Boolean? = null,
+) {
+    fun resolvedActiveProvider(): AiProvider = AiProvider.fromIdOrName(activeProvider) ?: AiProvider.GEMINI
+
+    companion object {
+        const val CURRENT_SCHEMA_VERSION = 2
+    }
+}
+
+@Serializable
 data class AiConfigBundle(
     val provider: String = AiProvider.GEMINI.id,
     val baseUrl: String? = null,
@@ -331,6 +364,126 @@ object AiModelConfig {
             fallbackModels = cleanFallbacks,
             apiKey = cleanApiKeys.firstOrNull(),
             apiKeys = cleanApiKeys,
+        )
+    }
+
+    /**
+     * Exports a full multi-provider AI configuration JSON (schemaVersion = 2)
+     * preserving active provider, fallback order, all configured providers, full API keys,
+     * primary & fallback models, custom base URLs, and AI review preferences.
+     */
+    fun exportFullConfigJson(bundle: FullAiConfigBundle): String {
+        val activeProv = bundle.resolvedActiveProvider()
+        val cleanedProviders = bundle.providers.mapNotNull { entry ->
+            val prov = entry.resolvedProvider() ?: return@mapNotNull null
+            val cleanPrimary = sanitizeModelName(entry.primaryModel, prov)
+            val cleanFallbacks = entry.fallbackModels
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .map { sanitizeModelName(it, prov) }
+                .distinct()
+            val cleanBaseUrl = entry.customBaseUrl?.trim()?.takeIf { it.isNotEmpty() }
+            val cleanKey = entry.apiKey?.trim()?.takeIf { it.isNotEmpty() }
+            AiProviderConfigEntry(
+                provider = prov.id,
+                apiKey = cleanKey,
+                primaryModel = cleanPrimary,
+                fallbackModels = cleanFallbacks,
+                customBaseUrl = cleanBaseUrl,
+                enabled = entry.enabled,
+            )
+        }.distinctBy { it.provider }
+
+        val cleanedOrder = bundle.providerFallbackOrder
+            .mapNotNull { AiProvider.fromIdOrName(it)?.id }
+            .distinct()
+            .ifEmpty { cleanedProviders.filter { it.enabled }.map { it.provider } }
+
+        return configJson.encodeToString(
+            FullAiConfigBundle(
+                schemaVersion = FullAiConfigBundle.CURRENT_SCHEMA_VERSION,
+                activeProvider = activeProv.id,
+                providerFallbackOrder = cleanedOrder,
+                providers = cleanedProviders,
+                alwaysShowReview = bundle.alwaysShowReview,
+            ),
+        )
+    }
+
+    /**
+     * Parses both schemaVersion >= 2 multi-provider AI config JSON files and
+     * legacy schemaVersion 1 single-provider [AiConfigBundle] JSON files seamlessly.
+     */
+    fun parseFullOrLegacyConfigJson(rawJson: String): Result<FullAiConfigBundle> = runCatching {
+        val cleaned = rawJson.trim()
+        require(cleaned.isNotEmpty()) { "Config JSON is empty." }
+
+        val hasV2Markers = cleaned.contains("\"providers\"") || cleaned.contains("\"activeProvider\"")
+        if (hasV2Markers) {
+            val decoded = configJson.decodeFromString<FullAiConfigBundle>(cleaned)
+            val validEntries = decoded.providers.mapNotNull { entry ->
+                val prov = entry.resolvedProvider() ?: return@mapNotNull null
+                val cleanBaseUrl = entry.customBaseUrl?.trim()?.takeIf { it.isNotEmpty() }
+                if (prov == AiProvider.CUSTOM && cleanBaseUrl != null) {
+                    require(AiKeyValidator.isValidBaseUrl(cleanBaseUrl)) { "Invalid baseUrl format for custom provider." }
+                }
+                val cleanPrimary = sanitizeModelName(entry.primaryModel, prov)
+                val cleanFallbacks = entry.fallbackModels
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
+                    .map { sanitizeModelName(it, prov) }
+                    .distinct()
+                    .ifEmpty {
+                        if (prov == AiProvider.GEMINI) listOf(FALLBACK_GEMINI_MODEL_1, FALLBACK_GEMINI_MODEL_2)
+                        else prov.defaultFallbackModels
+                    }
+                val cleanKey = entry.apiKey?.trim()?.takeIf { it.isNotEmpty() }
+                AiProviderConfigEntry(
+                    provider = prov.id,
+                    apiKey = cleanKey,
+                    primaryModel = cleanPrimary,
+                    fallbackModels = cleanFallbacks,
+                    customBaseUrl = cleanBaseUrl,
+                    enabled = entry.enabled,
+                )
+            }.distinctBy { it.provider }
+            require(validEntries.isNotEmpty()) { "No valid AI providers found in configuration." }
+
+            val activeProv = AiProvider.fromIdOrName(decoded.activeProvider)
+                ?: validEntries.first().resolvedProvider()
+                ?: AiProvider.GEMINI
+            val order = decoded.providerFallbackOrder
+                .mapNotNull { AiProvider.fromIdOrName(it)?.id }
+                .distinct()
+                .ifEmpty { validEntries.filter { it.enabled }.map { it.provider } }
+
+            return@runCatching FullAiConfigBundle(
+                schemaVersion = decoded.schemaVersion.coerceAtLeast(FullAiConfigBundle.CURRENT_SCHEMA_VERSION),
+                activeProvider = activeProv.id,
+                providerFallbackOrder = order,
+                providers = validEntries,
+                alwaysShowReview = decoded.alwaysShowReview,
+            )
+        }
+
+        // Legacy v1 single-provider fallback
+        val legacy = parseConfigJson(cleaned).getOrThrow()
+        val prov = legacy.resolvedProvider()
+        FullAiConfigBundle(
+            schemaVersion = 1,
+            activeProvider = prov.id,
+            providerFallbackOrder = listOf(prov.id),
+            providers = listOf(
+                AiProviderConfigEntry(
+                    provider = prov.id,
+                    apiKey = legacy.resolvedApiKey(),
+                    primaryModel = legacy.primaryModel,
+                    fallbackModels = legacy.fallbackModels,
+                    customBaseUrl = legacy.baseUrl,
+                    enabled = true,
+                ),
+            ),
+            alwaysShowReview = null,
         )
     }
 }

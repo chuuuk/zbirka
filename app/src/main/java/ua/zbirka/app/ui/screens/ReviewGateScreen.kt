@@ -5,10 +5,13 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,6 +26,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -33,6 +38,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -49,14 +55,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import java.io.File
 import java.util.UUID
 import ua.zbirka.app.R
+import ua.zbirka.app.data.remote.WebImageCandidate
 import ua.zbirka.app.domain.model.ImportConflict
 import ua.zbirka.app.domain.model.ImportConflictTarget
 import ua.zbirka.app.domain.model.Ingredient
@@ -69,6 +80,7 @@ import ua.zbirka.app.domain.policy.IngredientParser
 import ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy
 import ua.zbirka.app.domain.policy.UnitTokenNormalizer
 import ua.zbirka.app.ui.components.CoverImageCropDialog
+import ua.zbirka.app.ui.components.CoverPhotoSearchSheet
 import ua.zbirka.app.ui.components.ZbirkaScreenSurface
 import ua.zbirka.app.ui.components.formatIngredientQuantity
 import ua.zbirka.app.ui.theme.ZbirkaTheme
@@ -91,6 +103,7 @@ data class ReviewGateState(
  * Mandatory human Review Gate screen matching design_refs/page-save.png.
  * Nothing is written to the library until the user explicitly taps "Save to Zbirka".
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ReviewGateScreen(
     reviewDraft: ReviewDraft,
@@ -98,10 +111,14 @@ fun ReviewGateScreen(
     galleryOverrideCoverPath: String? = null,
     onPickGalleryCover: (() -> Unit)? = null,
     onRemoveCover: (() -> Unit)? = null,
+    onSearchWebPhotos: (suspend (query: String) -> Result<List<WebImageCandidate>>)? = null,
+    onDownloadWebCover: (suspend (imageUrl: String) -> Result<String>)? = null,
     onCancel: () -> Unit,
     onConfirmSave: (RecipeDraft) -> Unit,
 ) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val colors = ZbirkaTheme.colors
     val typography = ZbirkaTheme.typography
     val spacing = ZbirkaTheme.spacing
@@ -135,6 +152,7 @@ fun ReviewGateScreen(
     var steps by remember(reviewDraft.draft.id) { mutableStateOf(reviewDraft.draft.steps) }
     var gateState by remember(reviewDraft.draft.id) { mutableStateOf(ReviewGateState(reviewDraft)) }
     var showCropDialog by remember { mutableStateOf(false) }
+    var showPhotoSearchSheet by remember { mutableStateOf(false) }
     val uncroppedSourceByPath = remember(reviewDraft.draft.id) { mutableStateMapOf<String, String>() }
     var focusedIngredientId by remember { mutableStateOf<String?>(null) }
     var focusedNewIngredient by remember { mutableStateOf(false) }
@@ -186,7 +204,23 @@ fun ReviewGateScreen(
     val activeConflicts = gateState.activeConflicts
 
     ZbirkaScreenSurface {
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onTap = {
+                            if (focusedIngredientId != null || focusedNewIngredient || focusedStepIdx != null) {
+                                focusManager.clearFocus()
+                                keyboardController?.hide()
+                                focusedIngredientId = null
+                                focusedNewIngredient = false
+                                focusedStepIdx = null
+                            }
+                        },
+                    )
+                },
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -246,27 +280,23 @@ fun ReviewGateScreen(
                     color = colors.ink,
                 )
 
-                // Compact, symmetric cover management row + live cover preview + multi-frame selector
-                if (allFrameOptions.isNotEmpty() || onPickGalleryCover != null) {
+                // Dedicated full-width "Змінити обкладинку" header + action pills row below + live cover preview
+                if (allFrameOptions.isNotEmpty() || onPickGalleryCover != null || onSearchWebPhotos != null) {
                     Spacer(modifier = Modifier.height(spacing.xs))
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(spacing.xs),
                     ) {
                         Text(
-                            text = stringResource(R.string.review_cover_frames_title),
+                            text = stringResource(R.string.cover_section_change_title),
                             style = typography.overline,
                             color = colors.inkMuted,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.fillMaxWidth(),
                         )
-                        Spacer(modifier = Modifier.width(spacing.xs))
-                        Row(
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                            verticalAlignment = Alignment.CenterVertically,
+                            verticalArrangement = Arrangement.spacedBy(spacing.xs),
                         ) {
                             if (effectiveCoverPath != null) {
                                 Row(
@@ -321,6 +351,33 @@ fun ReviewGateScreen(
                                         text = stringResource(R.string.review_cover_pick_gallery),
                                         style = typography.caption,
                                         color = colors.ink,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
+                            if (onSearchWebPhotos != null && onDownloadWebCover != null) {
+                                Row(
+                                    modifier = Modifier
+                                        .heightIn(min = sizes.stepBadge)
+                                        .clip(shapes.chip)
+                                        .background(colors.mascotButtonBackground)
+                                        .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
+                                        .clickable { showPhotoSearchSheet = true }
+                                        .padding(horizontal = spacing.sm, vertical = spacing.xxs),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Search,
+                                        contentDescription = null,
+                                        tint = colors.accent,
+                                        modifier = Modifier.size(sizes.iconSm),
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.cover_search_photo_action),
+                                        style = typography.caption,
+                                        color = colors.accent,
                                         maxLines = 1,
                                         softWrap = false,
                                     )
@@ -698,6 +755,15 @@ fun ReviewGateScreen(
                                             textAlign = TextAlign.End,
                                         ),
                                         cursorBrush = SolidColor(colors.accent),
+                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                        keyboardActions = KeyboardActions(
+                                            onDone = {
+                                                ingConflicts.forEach { c -> gateState = gateState.markConflictResolved(c.id) }
+                                                focusManager.clearFocus()
+                                                keyboardController?.hide()
+                                                focusedIngredientId = null
+                                            },
+                                        ),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .onFocusChanged { focusState ->
@@ -716,9 +782,32 @@ fun ReviewGateScreen(
                                         modifier = Modifier
                                             .size(sizes.stepBadge)
                                             .clip(CircleShape)
+                                            .background(colors.accent)
+                                            .clickable {
+                                                ingConflicts.forEach { c -> gateState = gateState.markConflictResolved(c.id) }
+                                                focusManager.clearFocus()
+                                                keyboardController?.hide()
+                                                focusedIngredientId = null
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = stringResource(R.string.action_save),
+                                            tint = colors.onAccent,
+                                            modifier = Modifier.size(sizes.iconSm),
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(spacing.xxs))
+                                    Box(
+                                        modifier = Modifier
+                                            .size(sizes.stepBadge)
+                                            .clip(CircleShape)
                                             .clickable {
                                                 ingredientQtyDrafts.remove(ing.id)
                                                 ingredients = ingredients.filterIndexed { i, _ -> i != idx }
+                                                focusManager.clearFocus()
+                                                keyboardController?.hide()
                                                 focusedIngredientId = null
                                             },
                                         contentAlignment = Alignment.Center,
@@ -1159,6 +1248,19 @@ fun ReviewGateScreen(
                         coverRemoved = false
                         selectedCoverPath = croppedPath
                     },
+                )
+            }
+
+            if (showPhotoSearchSheet && onSearchWebPhotos != null && onDownloadWebCover != null) {
+                CoverPhotoSearchSheet(
+                    initialQuery = title,
+                    onSearchPhotos = onSearchWebPhotos,
+                    onDownloadCover = onDownloadWebCover,
+                    onCoverSelected = { localPath ->
+                        coverRemoved = false
+                        selectedCoverPath = localPath
+                    },
+                    onDismiss = { showPhotoSearchSheet = false },
                 )
             }
         }

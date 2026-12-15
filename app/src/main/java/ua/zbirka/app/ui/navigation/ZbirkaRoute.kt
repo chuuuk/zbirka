@@ -1,6 +1,7 @@
 package ua.zbirka.app.ui.navigation
 
 import ua.zbirka.app.data.ai.GeminiMenuPlanDto
+import ua.zbirka.app.domain.model.Menu
 import ua.zbirka.app.domain.model.MenuId
 import ua.zbirka.app.domain.model.Recipe
 import ua.zbirka.app.domain.model.RecipeDraft
@@ -24,6 +25,7 @@ sealed interface ZbirkaRoute {
     data class MenuDetail(val menuId: MenuId) : ZbirkaRoute
     data class MenuEditor(
         val menuId: MenuId? = null,
+        val initialDraft: Menu? = null,
         val initialAiPlan: GeminiMenuPlanDto? = null,
         val autoOpenAiFill: Boolean = false,
     ) : ZbirkaRoute

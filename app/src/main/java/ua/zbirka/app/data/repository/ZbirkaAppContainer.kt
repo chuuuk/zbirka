@@ -5,11 +5,13 @@ import ua.zbirka.app.data.ai.AiImportRepositoryImpl
 import ua.zbirka.app.data.ai.GeminiAiImportClient
 import ua.zbirka.app.data.ai.IngredientTooltipCache
 import ua.zbirka.app.data.ai.KeystoreSecretStore
+import ua.zbirka.app.data.local.MenuDraftStore
 import ua.zbirka.app.data.local.SettingsDataStore
 import ua.zbirka.app.data.local.db.ZbirkaDatabase
 import ua.zbirka.app.data.media.LocalMediaStorage
 import ua.zbirka.app.data.remote.GitHubReleaseUpdateChecker
 import ua.zbirka.app.data.remote.NetworkConnectivityChecker
+import ua.zbirka.app.data.remote.WebImageSearchClient
 import ua.zbirka.app.data.remote.WebRecipeExtractor
 import ua.zbirka.app.domain.repository.AiImportRepository
 import ua.zbirka.app.domain.repository.AppUpdateRepository
@@ -37,6 +39,7 @@ class ZbirkaAppContainer(context: Context) {
 
     val database: ZbirkaDatabase by lazy { ZbirkaDatabase.create(appContext) }
     val settingsDataStore: SettingsDataStore by lazy { SettingsDataStore.create(appContext) }
+    val menuDraftStore: MenuDraftStore by lazy { MenuDraftStore.create(appContext) }
     val mediaStorage: LocalMediaStorage by lazy { LocalMediaStorage(appContext) }
     val secretStore: KeystoreSecretStore by lazy { KeystoreSecretStore.create(appContext) }
 
@@ -57,6 +60,7 @@ class ZbirkaAppContainer(context: Context) {
         )
     }
     val webRecipeExtractor: WebRecipeExtractor by lazy { WebRecipeExtractor() }
+    val webImageSearchClient: WebImageSearchClient by lazy { WebImageSearchClient() }
     val networkChecker: NetworkConnectivityChecker by lazy { NetworkConnectivityChecker(appContext) }
     val appUpdateRepository: AppUpdateRepository by lazy { GitHubReleaseUpdateChecker(networkChecker) }
     val checkForAppUpdateUseCase: CheckForAppUpdateUseCase by lazy { CheckForAppUpdateUseCase(appUpdateRepository) }

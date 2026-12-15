@@ -2,10 +2,14 @@ package ua.zbirka.app.ui.screens
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -70,15 +74,18 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.launch
 import ua.zbirka.app.R
 import ua.zbirka.app.data.ai.GeminiMenuPlanDto
+import ua.zbirka.app.domain.model.Ingredient
 import ua.zbirka.app.domain.model.Menu
 import ua.zbirka.app.domain.model.MenuCourse
 import ua.zbirka.app.domain.model.MenuDish
@@ -88,8 +95,10 @@ import ua.zbirka.app.domain.model.RecipeId
 import ua.zbirka.app.domain.policy.MenuDishLinkPolicy
 import ua.zbirka.app.domain.policy.UkrainianSearchNormalizer
 import ua.zbirka.app.ui.components.AiEdgeGlowOverlay
+import ua.zbirka.app.ui.components.MenuDishDetailSheet
 import ua.zbirka.app.ui.components.StrawberryMascot
 import ua.zbirka.app.ui.components.StrawberryMascotMood
+import ua.zbirka.app.ui.components.TitleOnlyAiHelperSheet
 import ua.zbirka.app.ui.components.ZbirkaScreenSurface
 import ua.zbirka.app.ui.theme.ZbirkaTheme
 import java.util.UUID
@@ -192,9 +201,13 @@ fun MenuEditorScreen(
     initialAiPlan: GeminiMenuPlanDto? = null,
     autoOpenAiFill: Boolean = false,
     availableRecipes: List<Recipe>,
+    isUkrainian: Boolean = true,
+    hasApiKey: Boolean = false,
+    onGenerateDishIngredients: (suspend (dishName: String, guests: Int) -> Result<List<Ingredient>>)? = null,
     onBack: () -> Unit,
     onRequestDatePicker: ((currentIso: String, onPicked: (String) -> Unit) -> Unit)? = null,
     onAutoSaveDraft: (Menu) -> Unit = {},
+    onDiscardDraft: () -> Unit = {},
     onAiFillMenu: suspend (rawText: String, photoUri: Uri?) -> Result<GeminiMenuPlanDto>,
     onSave: (Menu) -> Unit,
 ) {
@@ -205,6 +218,7 @@ fun MenuEditorScreen(
     val shapes = ZbirkaTheme.shapes
     val radii = ZbirkaTheme.radii
     val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
 
     val realRecipes = remember(availableRecipes) { availableRecipes.filterNot { it.isEmptyStub } }
     val recipesById = remember(realRecipes) { realRecipes.associateBy { it.id } }
@@ -246,6 +260,8 @@ fun MenuEditorScreen(
     var courseDragOffsetY by remember { mutableFloatStateOf(0f) }
     val courseHeightsPx = remember { mutableStateMapOf<String, Int>() }
     var draggingDishKey by remember { mutableStateOf<String?>(null) }
+    var activeDishSheetTarget by remember { mutableStateOf<Pair<String, RecipeId>?>(null) }
+    var showTitleOnlyAiSheet by remember { mutableStateOf(false) }
     val editorScrollState = rememberScrollState()
 
     fun applyAiPlan(plan: GeminiMenuPlanDto) {
@@ -307,14 +323,20 @@ fun MenuEditorScreen(
     }
 
     fun handleBack() {
-        val hasContent = title.isNotBlank() || courses.any { it.dishes.isNotEmpty() }
-        if (existingMenu == null && hasContent) {
+        val isEditingSaved = existingMenu != null && !existingMenu.isDraft
+        val hasDishes = courses.any { it.dishes.isNotEmpty() }
+        val hasExtraDetails = hasDishes || notes.isNotBlank()
+        if (!isEditingSaved && title.isNotBlank() && !hasExtraDetails) {
+            showTitleOnlyAiSheet = true
+            return
+        }
+        if (!isEditingSaved && hasExtraDetails) {
             onAutoSaveDraft(buildMenuSnapshot(isDraft = true))
         }
         onBack()
     }
 
-    BackHandler(enabled = pickerCourseId == null) { handleBack() }
+    BackHandler(enabled = pickerCourseId == null && activeDishSheetTarget == null && !showTitleOnlyAiSheet) { handleBack() }
 
     val quickOccasions = listOf(
         stringResource(R.string.menu_occasion_christmas),
@@ -776,6 +798,11 @@ fun MenuEditorScreen(
                                             val qtyLabel = MenuDishLinkPolicy.resolveQuantityLabel(dish, guestCount)
                                             val rowKey = "${course.id}_${dish.recipeId.value}"
                                             val isDraggingDish = draggingDishKey == rowKey
+                                            val dishScale by animateFloatAsState(
+                                                targetValue = if (isDraggingDish) 1.02f else 1f,
+                                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                                label = "editor_dish_drag_scale",
+                                            )
                                             if (dishLabel.isNotBlank()) {
                                                 Row(
                                                     modifier = Modifier
@@ -783,6 +810,8 @@ fun MenuEditorScreen(
                                                         .zIndex(if (isDraggingDish) 10f else 0f)
                                                         .onSizeChanged { dishRowHeightsPx[dish.recipeId.value] = it.height }
                                                         .graphicsLayer {
+                                                            scaleX = dishScale
+                                                            scaleY = dishScale
                                                             translationY = if (isDraggingDish) courseDishOffsetY else 0f
                                                             shape = shapes.iconControl
                                                             clip = true
@@ -794,78 +823,76 @@ fun MenuEditorScreen(
                                                             color = if (isDraggingDish) colors.accent else colors.mascotBadgeBorder,
                                                             shape = shapes.iconControl,
                                                         )
+                                                        .pointerInput(course.id, dish.recipeId.value) {
+                                                            detectDragGesturesAfterLongPress(
+                                                                onDragStart = {
+                                                                    if (sortedCourseDishes.size <= 1) return@detectDragGesturesAfterLongPress
+                                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                                    draggingDishKey = rowKey
+                                                                    courseDishOffsetY = 0f
+                                                                },
+                                                                onDragEnd = {
+                                                                    draggingDishKey = null
+                                                                    courseDishOffsetY = 0f
+                                                                },
+                                                                onDragCancel = {
+                                                                    draggingDishKey = null
+                                                                    courseDishOffsetY = 0f
+                                                                },
+                                                                onDrag = { change, dragAmount ->
+                                                                    if (sortedCourseDishes.size <= 1) return@detectDragGesturesAfterLongPress
+                                                                    change.consume()
+                                                                    courseDishOffsetY += dragAmount.y
+                                                                    val currentCourse = courses.firstOrNull { it.id == course.id }
+                                                                        ?: return@detectDragGesturesAfterLongPress
+                                                                    val listNow = currentCourse.dishes.sortedBy { it.order }.toMutableList()
+                                                                    var idxNow = listNow.indexOfFirst { it.recipeId == dish.recipeId }
+                                                                    if (idxNow == -1) return@detectDragGesturesAfterLongPress
+                                                                    var changed = false
+                                                                    while (courseDishOffsetY > 0f && idxNow < listNow.lastIndex) {
+                                                                        val nextD = listNow[idxNow + 1]
+                                                                        val stepH = (dishRowHeightsPx[nextD.recipeId.value] ?: 96).toFloat() + dishRowSpacingPx
+                                                                        if (courseDishOffsetY > stepH * 0.45f) {
+                                                                            val moved = listNow.removeAt(idxNow)
+                                                                            listNow.add(idxNow + 1, moved)
+                                                                            idxNow += 1
+                                                                            courseDishOffsetY -= stepH
+                                                                            changed = true
+                                                                        } else break
+                                                                    }
+                                                                    while (courseDishOffsetY < 0f && idxNow > 0) {
+                                                                        val prevD = listNow[idxNow - 1]
+                                                                        val stepH = (dishRowHeightsPx[prevD.recipeId.value] ?: 96).toFloat() + dishRowSpacingPx
+                                                                        if (courseDishOffsetY < -stepH * 0.45f) {
+                                                                            val moved = listNow.removeAt(idxNow)
+                                                                            listNow.add(idxNow - 1, moved)
+                                                                            idxNow -= 1
+                                                                            courseDishOffsetY += stepH
+                                                                            changed = true
+                                                                        } else break
+                                                                    }
+                                                                    if (changed) {
+                                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                        val reordered = listNow.mapIndexed { idx, d -> d.copy(order = idx + 1) }
+                                                                        courses = courses.map { c ->
+                                                                            if (c.id == course.id) c.copy(dishes = reordered) else c
+                                                                        }
+                                                                    }
+                                                                },
+                                                            )
+                                                        }
+                                                        .clickable {
+                                                            activeDishSheetTarget = course.id to dish.recipeId
+                                                        }
                                                         .padding(horizontal = spacing.sm, vertical = spacing.xs),
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                                                 ) {
-                                                    if (sortedCourseDishes.size > 1) {
-                                                        Icon(
-                                                            imageVector = Icons.Rounded.DragIndicator,
-                                                            contentDescription = null,
-                                                            tint = if (isDraggingDish) colors.accent else colors.inkMuted,
-                                                            modifier = Modifier
-                                                                .size(sizes.iconSm)
-                                                                .pointerInput(course.id, dish.recipeId.value) {
-                                                                    detectVerticalDragGestures(
-                                                                        onDragStart = {
-                                                                            draggingDishKey = rowKey
-                                                                            courseDishOffsetY = 0f
-                                                                        },
-                                                                        onDragEnd = {
-                                                                            draggingDishKey = null
-                                                                            courseDishOffsetY = 0f
-                                                                        },
-                                                                        onDragCancel = {
-                                                                            draggingDishKey = null
-                                                                            courseDishOffsetY = 0f
-                                                                        },
-                                                                        onVerticalDrag = { change, dragAmount ->
-                                                                            change.consume()
-                                                                            courseDishOffsetY += dragAmount
-                                                                            val currentCourse = courses.firstOrNull { it.id == course.id }
-                                                                                ?: return@detectVerticalDragGestures
-                                                                            val listNow = currentCourse.dishes.sortedBy { it.order }.toMutableList()
-                                                                            var idxNow = listNow.indexOfFirst { it.recipeId == dish.recipeId }
-                                                                            if (idxNow == -1) return@detectVerticalDragGestures
-                                                                            var changed = false
-                                                                            while (courseDishOffsetY > 0f && idxNow < listNow.lastIndex) {
-                                                                                val nextD = listNow[idxNow + 1]
-                                                                                val stepH = (dishRowHeightsPx[nextD.recipeId.value] ?: 96).toFloat() + dishRowSpacingPx
-                                                                                if (courseDishOffsetY > stepH * 0.45f) {
-                                                                                    val moved = listNow.removeAt(idxNow)
-                                                                                    listNow.add(idxNow + 1, moved)
-                                                                                    idxNow += 1
-                                                                                    courseDishOffsetY -= stepH
-                                                                                    changed = true
-                                                                                } else break
-                                                                            }
-                                                                            while (courseDishOffsetY < 0f && idxNow > 0) {
-                                                                                val prevD = listNow[idxNow - 1]
-                                                                                val stepH = (dishRowHeightsPx[prevD.recipeId.value] ?: 96).toFloat() + dishRowSpacingPx
-                                                                                if (courseDishOffsetY < -stepH * 0.45f) {
-                                                                                    val moved = listNow.removeAt(idxNow)
-                                                                                    listNow.add(idxNow - 1, moved)
-                                                                                    idxNow -= 1
-                                                                                    courseDishOffsetY += stepH
-                                                                                    changed = true
-                                                                                } else break
-                                                                            }
-                                                                            if (changed) {
-                                                                                val reordered = listNow.mapIndexed { idx, d -> d.copy(order = idx + 1) }
-                                                                                courses = courses.map { c ->
-                                                                                    if (c.id == course.id) c.copy(dishes = reordered) else c
-                                                                                }
-                                                                            }
-                                                                        },
-                                                                    )
-                                                                },
-                                                        )
-                                                    }
                                                     Text(
                                                         text = dishLabel,
                                                         style = typography.chip,
                                                         color = colors.ink,
-                                                        maxLines = 1,
+                                                        maxLines = 2,
                                                         overflow = TextOverflow.Ellipsis,
                                                         modifier = Modifier.weight(1f),
                                                     )
@@ -1099,15 +1126,14 @@ fun MenuEditorScreen(
                                 modifier = Modifier.align(Alignment.CenterHorizontally),
                             )
                         }
-                        val hasDishes = courses.any { it.dishes.isNotEmpty() }
-                        val canSave = title.isNotBlank() && hasDishes
+                        val canSave = title.isNotBlank() && guestCount >= 1
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = sizes.primaryActionHeight)
                                 .clip(shapes.buttonLarge)
                                 .background(if (canSave) colors.accent else colors.surfaceMuted)
-                                .clickable(enabled = hasDishes) {
+                                .clickable {
                                     if (title.isBlank()) {
                                         showEmptyTitleHint = true
                                     } else {
@@ -1191,6 +1217,103 @@ fun MenuEditorScreen(
                         onDismiss = { pickerCourseId = null },
                     )
                 }
+            }
+
+            // Interactive MenuDishDetailSheet parity on Create/Edit Menu
+            val dishSheetTarget = activeDishSheetTarget
+            if (dishSheetTarget != null) {
+                val (targetCourseId, targetDishRecipeId) = dishSheetTarget
+                val targetDish = courses
+                    .firstOrNull { it.id == targetCourseId }
+                    ?.dishes
+                    ?.firstOrNull { it.recipeId == targetDishRecipeId }
+                if (targetDish != null) {
+                    val linkedRecipe = if (MenuDishLinkPolicy.isLinkedToExistingRecipe(targetDish, recipesById)) {
+                        recipesById[targetDish.recipeId]
+                    } else {
+                        null
+                    }
+                    val resolvedTitle = MenuDishLinkPolicy.resolveDishTitle(targetDish, recipesById)
+                    MenuDishDetailSheet(
+                        dish = targetDish,
+                        dishTitle = resolvedTitle,
+                        guestCount = guestCount,
+                        linkedRecipe = linkedRecipe,
+                        isUkrainian = isUkrainian,
+                        hasApiKey = hasApiKey,
+                        onDismiss = { activeDishSheetTarget = null },
+                        onRenameDish = { newTitle ->
+                            val updatedDish = MenuDishLinkPolicy.renameUnlinkedDish(targetDish, newTitle)
+                            courses = courses.map { c ->
+                                if (c.id == targetCourseId) {
+                                    c.copy(
+                                        dishes = c.dishes.map { d ->
+                                            if (d.recipeId == targetDish.recipeId) updatedDish else d
+                                        },
+                                    )
+                                } else {
+                                    c
+                                }
+                            }
+                        },
+                        onUpdateIngredients = { updatedIngredients ->
+                            courses = courses.map { c ->
+                                if (c.id == targetCourseId) {
+                                    c.copy(
+                                        dishes = c.dishes.map { d ->
+                                            if (d.recipeId == targetDish.recipeId) {
+                                                d.copy(
+                                                    ingredients = updatedIngredients,
+                                                    servingsOverride = d.servingsOverride ?: guestCount,
+                                                )
+                                            } else {
+                                                d
+                                            }
+                                        },
+                                    )
+                                } else {
+                                    c
+                                }
+                            }
+                        },
+                        onOpenLinkedRecipe = null,
+                        onAddDishToGlobalShoppingList = null,
+                        onGenerateDishIngredients = onGenerateDishIngredients,
+                    )
+                }
+            }
+
+            // Gentle AI Strawberry suggestion sheet when exiting a title-only menu
+            if (showTitleOnlyAiSheet) {
+                TitleOnlyAiHelperSheet(
+                    enteredTitle = title,
+                    hasApiKey = hasApiKey,
+                    onGenerateFromTitle = { optionalNote ->
+                        showTitleOnlyAiSheet = false
+                        val prompt = buildString {
+                            append(title.trim())
+                            append(" ($guestCount guests)")
+                            if (optionalNote.isNotBlank()) {
+                                append(". ")
+                                append(optionalNote)
+                            }
+                        }
+                        scope.launch {
+                            isAiFilling = true
+                            aiFillError = null
+                            onAiFillMenu(prompt, null)
+                                .onSuccess { plan -> applyAiPlan(plan) }
+                                .onFailure { err -> aiFillError = err.message }
+                            isAiFilling = false
+                        }
+                    },
+                    onExitWithoutSaving = {
+                        showTitleOnlyAiSheet = false
+                        onDiscardDraft()
+                        onBack()
+                    },
+                    onDismiss = { showTitleOnlyAiSheet = false },
+                )
             }
 
             if (showAddSectionDialog) {

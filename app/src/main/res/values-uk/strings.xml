@@ -678,6 +678,25 @@
     <string name="menu_dish_add_to_shopping">+ У покупки</string>
     <string name="menu_dish_added_to_shopping_toast">Інгредієнти «%1$s» додано у список покупок</string>
     <string name="menu_dish_nothing_to_add_toast">Спочатку додай інгредієнти до страв</string>
+    <string name="title_only_prompt_1">Хм, поки є тільки назва. Зібрати продукти та кроки за тебе?</string>
+    <string name="title_only_prompt_2">Бачу ідею, але всередині ще порожньо. Допомогти наповнити?</string>
+    <string name="title_only_prompt_3">Залишилась тільки назва — накидати склад чи страви з полуничкою?</string>
+    <string name="title_only_prompt_4">Відволікся? Можу швидко розписати інгредієнти й кроки під цю назву</string>
+    <string name="title_only_prompt_5">Поки що тут лише заголовок. Давай разом заповнимо?</string>
+    <string name="title_only_note_hint">Побажання, напр. на 4 порції, без цибулі…</string>
+    <string name="title_only_generate_cta">Згенерувати за назвою</string>
+    <string name="title_only_exit_without_saving">Вийти без збереження</string>
+    <string name="cover_section_change_title">Змінити обкладинку</string>
+    <string name="cover_search_photo_action">Знайти фото</string>
+    <string name="cover_search_sheet_title">Пошук фото обкладинки</string>
+    <string name="cover_search_hint">Введи назву страви…</string>
+    <string name="cover_search_empty">Нічого не знайдено. Спробуй інший запит.</string>
+    <string name="cover_search_error">Не вдалося завантажити фото. Перевір інтернет і спробуй ще раз.</string>
+    <string name="cover_search_retry">Повторити</string>
+    <string name="settings_ai_config_exported_count">Експортовано конфігурацію ШІ (%1$d провайдерів).</string>
+    <string name="settings_ai_config_imported_count">Імпортовано конфігурацію ШІ (%1$d провайдерів).</string>
+    <string name="changelog_1_3_1_title">1.3.1 — Справжні чернетки меню, полуничка для порожніх заголовків, пошук фото обкладинки та повний JSON ШІ</string>
+    <string name="changelog_1_3_1_body">• Справжні чернетки меню: незавершені меню зберігаються в окремому сховищі (без порожніх «0 страв» у списку), відображаються пунктирною карткою «Чернетка» на вкладці «Меню», а «Створити меню» активується одразу після назви й відкриває створене меню.\n• Захист від порожніх записів із лише назвою + лагідний ШІ-шитик із полуничкою при виході («Згенерувати за назвою» / «Вийти без збереження»).\n• Єдиний UX створення та перегляду меню: прибрано ⋮⋮ на картках страв, додано long-press drag-and-drop і відкриття MenuDishDetailSheet по тапу.\n• Виправлено заголовок обкладинки («Змінити обкладинку» на окремому рядку) та додано вбудований пошук фото страви («Знайти фото») із кешуванням офлайн.\n• Додано явну кнопку підтвердження ✓, ImeAction.Done і закриття по тапу назовні для редагування інгредієнтів.\n• Оновлено експорт та імпорт JSON у Налаштуваннях ШІ (schemaVersion = 2) для збереження й відновлення всіх підключених провайдерів разом.</string>
     <plurals name="menu_guests_genitive_plural">
         <item quantity="one">%1$d гостя</item>
         <item quantity="few">%1$d гостей</item>

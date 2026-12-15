@@ -341,6 +341,9 @@ private fun ZbirkaAppRoot(
     val allMenus by container.menuRepository
         .observeMenus()
         .collectAsStateWithLifecycle(initialValue = emptyList())
+    val activeMenuDraft by container.menuDraftStore
+        .observeMenuDraft()
+        .collectAsStateWithLifecycle(initialValue = null)
     val customLists by container.customListRepository
         .observeCustomLists()
         .collectAsStateWithLifecycle(initialValue = emptyList())
@@ -1528,6 +1531,16 @@ private fun ZbirkaAppRoot(
                                                 menus = allMenus,
                                                 recipesById = recipesById,
                                                 totalRecipeCount = visibleLibraryRecipes.size,
+                                                menuDraft = activeMenuDraft,
+                                                onResumeMenuDraft = { draft ->
+                                                    backStack = backStack.push(ZbirkaRoute.MenuEditor(initialDraft = draft))
+                                                },
+                                                onDiscardMenuDraft = {
+                                                    scope.launch {
+                                                        container.menuDraftStore.clearMenuDraft()
+                                                        AppEventLogger.log("MENU", "Discarded menu draft")
+                                                    }
+                                                },
                                                 deletedMenuForUndo = deletedMenuForUndo,
                                                 onSelectRecipesSegment = {
                                                     activeSegment = HomeSegment.RECIPES
@@ -1889,6 +1902,19 @@ private fun ZbirkaAppRoot(
                                     aiMenuAnchor = AiMenuAnchor.TOP_END
                                     showAiActionSheet = true
                                 },
+                                onDiscardDraft = { dId ->
+                                    scope.launch { container.draftRepository.deleteDraft(dId) }
+                                },
+                                onSearchWebPhotos = { query ->
+                                    container.webImageSearchClient.searchDishPhotos(query)
+                                },
+                                onDownloadWebCover = { imageUrl ->
+                                    container.webImageSearchClient.downloadAndCacheCover(
+                                        context = baseContext,
+                                        imageUrl = imageUrl,
+                                        mediaStorage = container.mediaStorage,
+                                    )
+                                },
                             )
                         }
 
@@ -1903,6 +1929,16 @@ private fun ZbirkaAppRoot(
                                 onRemoveCover = {
                                     editorCoverImagePath = null
                                     coverExplicitlyRemoved = true
+                                },
+                                onSearchWebPhotos = { query ->
+                                    container.webImageSearchClient.searchDishPhotos(query)
+                                },
+                                onDownloadWebCover = { imageUrl ->
+                                    container.webImageSearchClient.downloadAndCacheCover(
+                                        context = baseContext,
+                                        imageUrl = imageUrl,
+                                        mediaStorage = container.mediaStorage,
+                                    )
                                 },
                                 onCancel = {
                                     editorCoverImagePath = null
@@ -2016,17 +2052,79 @@ private fun ZbirkaAppRoot(
                                     }
                                 },
                                 onExportAiConfigJson = {
-                                    val savedKey = container.secretStore.readApiKey(settings.aiProvider)
-                                    AiModelConfig.exportConfigJson(
-                                        ua.zbirka.app.data.ai.AiConfigBundle(
-                                            provider = settings.aiProvider.id,
-                                            baseUrl = settings.aiCustomBaseUrl.ifBlank { null },
-                                            primaryModel = settings.aiModelName,
-                                            fallbackModels = activeFallbacks,
+                                    val entries = ua.zbirka.app.domain.model.AiProvider.entries.mapNotNull { prov ->
+                                        val savedKey = container.secretStore.readApiKey(prov)
+                                        val savedProfile = settings.aiProviderProfiles[prov]
+                                        val isCurrent = prov == settings.aiProvider
+                                        if (savedKey.isNullOrBlank() && savedProfile == null && !isCurrent) {
+                                            return@mapNotNull null
+                                        }
+                                        val resolvedProfile = settings.profileFor(prov)
+                                        ua.zbirka.app.data.ai.AiProviderConfigEntry(
+                                            provider = prov.id,
                                             apiKey = savedKey,
-                                            apiKeys = listOfNotNull(savedKey),
-                                        ),
+                                            primaryModel = if (isCurrent) settings.aiModelName else resolvedProfile.primaryModel,
+                                            fallbackModels = if (isCurrent) activeFallbacks else resolvedProfile.fallbackModels,
+                                            customBaseUrl = (if (isCurrent) settings.aiCustomBaseUrl else resolvedProfile.customBaseUrl).ifBlank { null },
+                                            enabled = !savedKey.isNullOrBlank() || isCurrent,
+                                        )
+                                    }
+                                    val fallbackOrder = buildList {
+                                        add(settings.aiProvider.id)
+                                        entries.filter { it.enabled && it.provider != settings.aiProvider.id }.forEach { add(it.provider) }
+                                    }.distinct()
+                                    val bundle = ua.zbirka.app.data.ai.FullAiConfigBundle(
+                                        schemaVersion = ua.zbirka.app.data.ai.FullAiConfigBundle.CURRENT_SCHEMA_VERSION,
+                                        activeProvider = settings.aiProvider.id,
+                                        providerFallbackOrder = fallbackOrder,
+                                        providers = entries,
+                                        alwaysShowReview = settings.alwaysShowReview,
                                     )
+                                    val providerIds = entries.joinToString(", ") { it.provider }
+                                    AppEventLogger.log("AI_CONFIG", "Exported full AI config: active=${settings.aiProvider.id}, providers=[$providerIds]")
+                                    AiModelConfig.exportFullConfigJson(bundle) to entries.size
+                                },
+                                onImportFullAiConfig = { fullBundle ->
+                                    var importedCount = 0
+                                    val activeProv = fullBundle.resolvedActiveProvider()
+                                    val restoredProfiles = settings.aiProviderProfiles.toMutableMap()
+                                    fullBundle.providers.forEach { entry ->
+                                        val prov = entry.resolvedProvider() ?: return@forEach
+                                        val validKey = entry.resolvedValidApiKey()
+                                        if (!validKey.isNullOrBlank()) {
+                                            container.secretStore.saveApiKey(prov, validKey)
+                                        }
+                                        val safePrimary = AiModelConfig.sanitizeModelName(entry.primaryModel, prov)
+                                        val safeFallbacks = entry.fallbackModels
+                                            .map { AiModelConfig.sanitizeModelName(it, prov) }
+                                            .filter { it.isNotBlank() }
+                                            .distinct()
+                                            .ifEmpty { prov.defaultFallbackModels }
+                                        restoredProfiles[prov] = ua.zbirka.app.domain.model.AiProviderProfile(
+                                            primaryModel = safePrimary,
+                                            fallbackModels = safeFallbacks,
+                                            customBaseUrl = entry.customBaseUrl.orEmpty().trim(),
+                                            isVerified = restoredProfiles[prov]?.isVerified ?: false,
+                                        )
+                                        importedCount++
+                                    }
+                                    val activeProfile = restoredProfiles[activeProv] ?: settings.profileFor(activeProv)
+                                    AiModelConfig.setFallbackModels(activeProfile.fallbackModels, activeProv)
+                                    AiModelConfig.clearSessionWorkingModel()
+                                    apiKeyRevision += 1
+                                    scope.launch {
+                                        container.settingsRepository.updateSettings { current ->
+                                            current.copy(
+                                                aiProvider = activeProv,
+                                                aiModelName = activeProfile.primaryModel,
+                                                aiFallbackModels = activeProfile.fallbackModels,
+                                                aiCustomBaseUrl = activeProfile.customBaseUrl,
+                                                aiProviderProfiles = restoredProfiles,
+                                                alwaysShowReview = fullBundle.alwaysShowReview ?: current.alwaysShowReview,
+                                            )
+                                        }
+                                    }
+                                    importedCount
                                 },
                                 onExportBackup = {
                                     container.backupRepository.exportBackupJson().also { res ->
@@ -2409,12 +2507,44 @@ private fun ZbirkaAppRoot(
                         }
 
                         is ZbirkaRoute.MenuEditor -> {
-                            val existingMenu = route.menuId?.let { menusById[it] }
+                            val existingMenu = route.initialDraft ?: route.menuId?.let { menusById[it] }
                             MenuEditorScreen(
                                 existingMenu = existingMenu,
                                 initialAiPlan = route.initialAiPlan,
                                 autoOpenAiFill = route.autoOpenAiFill,
                                 availableRecipes = allRecipes,
+                                isUkrainian = activeLanguageTag.startsWith("uk"),
+                                hasApiKey = hasApiKey,
+                                onGenerateDishIngredients = { dishName, guests ->
+                                    val apiKey = container.secretStore.readApiKey(settings.aiProvider)
+                                    if (apiKey.isNullOrBlank()) {
+                                        Result.failure(
+                                            IllegalStateException(
+                                                localizedContext.getString(R.string.menu_dish_ai_no_key),
+                                            ),
+                                        )
+                                    } else {
+                                        container.geminiAiImportClient.generateDishIngredients(
+                                            apiKey = apiKey,
+                                            modelName = settings.aiModelName,
+                                            dishName = dishName,
+                                            guestCount = guests,
+                                            targetLanguageTag = activeLanguageTag,
+                                            provider = settings.aiProvider,
+                                            customBaseUrl = settings.aiCustomBaseUrl,
+                                            fallbackModels = activeFallbacks,
+                                        ).fold(
+                                            onSuccess = { Result.success(it) },
+                                            onFailure = { err ->
+                                                Result.failure(
+                                                    IllegalStateException(
+                                                        ImportErrorMapper.toUserMessage(localizedContext, err),
+                                                    ),
+                                                )
+                                            },
+                                        )
+                                    }
+                                },
                                 onBack = {
                                     coverExplicitlyRemoved = false
                                     backStack = backStack.pop()
@@ -2438,8 +2568,13 @@ private fun ZbirkaAppRoot(
                                 },
                                 onAutoSaveDraft = { draftMenu ->
                                     scope.launch {
-                                        container.menuRepository.upsertMenu(draftMenu)
-                                        AppEventLogger.log("MENU", "Auto-saved menu draft '${draftMenu.title}'")
+                                        container.menuDraftStore.saveMenuDraft(draftMenu)
+                                        AppEventLogger.log("MENU", "Saved isolated menu draft '${draftMenu.title}'")
+                                    }
+                                },
+                                onDiscardDraft = {
+                                    scope.launch {
+                                        container.menuDraftStore.clearMenuDraft()
                                     }
                                 },
                                 onAiFillMenu = { rawListText, photoUri ->
@@ -2472,6 +2607,7 @@ private fun ZbirkaAppRoot(
                                 onSave = { savedMenu ->
                                     scope.launch {
                                         container.menuRepository.upsertMenu(savedMenu.copy(isDraft = false))
+                                        container.menuDraftStore.clearMenuDraft()
                                         syncMenuShoppingList(savedMenu)
                                         AppEventLogger.log("MENU", "Saved menu '${savedMenu.title}'")
                                         backStack = backStack.pop()
