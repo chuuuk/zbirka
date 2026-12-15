@@ -17,6 +17,12 @@ object SmartUnitSuggestionPolicy : DomainPolicy {
         "oil", "butter", "ghee", "lard",
     )
 
+    private val cannedAndPackagedKeywords = listOf(
+        "горош", "кукурудз", "ікр", "шпрот", "томатна паст", "томатну паст", "консерв",
+        "оливк", "маслин", "тунец", "тунц", "квасол", "фасол", "сардин", "згущен",
+        "canned", "peas", "corn", "caviar", "sprats", "tomato paste", "olives", "tuna",
+    )
+
     private val liquidKeywords = listOf(
         "молок", "вод", "соус", "сік", "сок", "бульйон", "оцет", "вершк",
         "кефір", "йогурт", "вин", "сироп", "конья", "ром", "пив", "квас", "узвар",
@@ -109,19 +115,26 @@ object SmartUnitSuggestionPolicy : DomainPolicy {
         val norm = UkrainianSearchNormalizer.normalize(ingredientName)
         if (norm.isNotEmpty()) {
             if (isFryingOilOrFat(ingredientName)) {
-                return if (isUkrainian) listOf("для смаження", "мл", "ст. л.", "ч. л.", "г") else listOf("for frying", "ml", "tbsp", "tsp", "g")
+                return if (isUkrainian) {
+                    listOf("для смаження", "для змащування", "ст. л.", "ч. л.", "мл", "г")
+                } else {
+                    listOf("for frying", "for greasing", "tbsp", "tsp", "ml", "g")
+                }
+            }
+            if (cannedAndPackagedKeywords.any { norm.contains(UkrainianSearchNormalizer.normalize(it)) }) {
+                return if (isUkrainian) listOf("банка", "уп", "г", "ст. л.") else listOf("jar", "pack", "g", "tbsp")
             }
             if (liquidKeywords.any { norm.contains(UkrainianSearchNormalizer.normalize(it)) }) {
                 return if (isUkrainian) listOf("мл", "л", "ст. л.", "ч. л.") else listOf("ml", "l", "tbsp", "tsp")
             }
             if (spiceAndHerbKeywords.any { norm.contains(UkrainianSearchNormalizer.normalize(it)) }) {
-                return if (isUkrainian) listOf("дрібка", "ч. л.", "пучок", "за смаком") else listOf("pinch", "tsp", "bunch", "to taste")
+                return if (isUkrainian) listOf("за смаком", "дрібка", "ч. л.", "г") else listOf("to taste", "pinch", "tsp", "g")
             }
             if (countableKeywords.any { norm.contains(UkrainianSearchNormalizer.normalize(it)) }) {
                 return if (isUkrainian) listOf("шт", "зубчик", "г") else listOf("pcs", "clove", "g")
             }
             if (dryWeightedKeywords.any { norm.contains(UkrainianSearchNormalizer.normalize(it)) }) {
-                return if (isUkrainian) listOf("г", "кг", "ст. л.") else listOf("g", "kg", "tbsp")
+                return if (isUkrainian) listOf("г", "кг", "ст. л.", "ч. л.", "шт") else listOf("g", "kg", "tbsp", "tsp", "pcs")
             }
         }
         return if (isUkrainian) {

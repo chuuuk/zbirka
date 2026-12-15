@@ -32,11 +32,11 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddShoppingCart
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -44,6 +44,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -52,11 +53,13 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -138,16 +141,25 @@ fun MenuDetailScreen(
     var pickerCourseId by remember { mutableStateOf<String?>(null) }
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showDuplicateConfirm by remember { mutableStateOf(false) }
     var activeGlobalDraggingDishId by remember { mutableStateOf<String?>(null) }
     var activeDishSheetTarget by remember { mutableStateOf<Pair<String, RecipeId>?>(null) }
     var shoppingToastMessage by remember { mutableStateOf<String?>(null) }
     var shoppingToastCanOpen by remember { mutableStateOf(false) }
+    var addedCountPill by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(shoppingToastMessage) {
         if (shoppingToastMessage != null) {
             delay(3_200L)
             shoppingToastMessage = null
             shoppingToastCanOpen = false
+        }
+    }
+
+    LaunchedEffect(addedCountPill) {
+        if (addedCountPill != null) {
+            delay(2_000L)
+            addedCountPill = null
         }
     }
 
@@ -215,9 +227,19 @@ fun MenuDetailScreen(
     val approxDurationLabel = remember(totalMinutes, isUkrainian) {
         MenuDishLinkPolicy.formatApproxDuration(totalMinutes, isUkrainian)
     }
-    val contextualTip = remember(menu, recipesById, isUkrainian) {
-        MenuDishLinkPolicy.buildContextualMenuTip(menu, recipesById, isUkrainian)
+    val contextualTips = remember(menu, recipesById, isUkrainian) {
+        MenuDishLinkPolicy.buildContextualMenuTips(menu, recipesById, isUkrainian)
     }
+    var tipIndex by remember(menu.id) { mutableIntStateOf(0) }
+    var tipResetToken by remember(menu.id) { mutableIntStateOf(0) }
+    LaunchedEffect(menu.id, contextualTips.size, tipResetToken) {
+        if (contextualTips.size <= 1) return@LaunchedEffect
+        while (true) {
+            delay(75_000L)
+            tipIndex = (tipIndex + 1) % contextualTips.size
+        }
+    }
+    val activeContextualTip = contextualTips[tipIndex.coerceIn(0, (contextualTips.size - 1).coerceAtLeast(0))]
     val checkedShoppingCount = remember(shoppingItems) { shoppingItems.count { it.isChecked } }
     val hasLinkedCookableDishes = remember(menu, recipesById) {
         menu.allDishes.any { MenuDishLinkPolicy.isLinkedToExistingRecipe(it, recipesById) }
@@ -266,11 +288,16 @@ fun MenuDetailScreen(
                             modifier = Modifier
                                 .heightIn(min = sizes.iconControl)
                                 .clip(shapes.chip)
-                                .background(colors.mascotButtonBackground)
-                                .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
+                                .background(if (addedCountPill != null) colors.accent else colors.mascotButtonBackground)
+                                .border(
+                                    sizes.borderThin,
+                                    if (addedCountPill != null) colors.accent else colors.mascotBadgeBorder,
+                                    shapes.chip,
+                                )
                                 .clickable {
                                     val count = onAddMenuToGlobalShoppingList(menu)
                                     if (count > 0) {
+                                        addedCountPill = count
                                         shoppingToastMessage = menuAddedToast
                                         shoppingToastCanOpen = true
                                     } else {
@@ -282,16 +309,20 @@ fun MenuDetailScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ShoppingCart,
-                                contentDescription = null,
-                                tint = colors.accent,
-                                modifier = Modifier.size(sizes.iconSm),
-                            )
+                            if (addedCountPill == null) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AddShoppingCart,
+                                    contentDescription = null,
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(sizes.iconSm),
+                                )
+                            }
                             Text(
-                                text = stringResource(R.string.menu_add_to_shopping_list),
+                                text = addedCountPill?.let {
+                                    stringResource(R.string.menu_added_count_pill, it)
+                                } ?: stringResource(R.string.menu_add_to_shopping_plus),
                                 style = typography.chip,
-                                color = colors.accent,
+                                color = if (addedCountPill != null) colors.onAccent else colors.accent,
                                 maxLines = 1,
                                 softWrap = false,
                             )
@@ -332,7 +363,7 @@ fun MenuDetailScreen(
                                     text = { Text(stringResource(R.string.action_duplicate_menu), style = typography.bodyMedium, color = colors.ink) },
                                     onClick = {
                                         showOverflowMenu = false
-                                        onDuplicateMenu(menu)
+                                        showDuplicateConfirm = true
                                     },
                                 )
                                 if (anyCookedDish) {
@@ -478,9 +509,15 @@ fun MenuDetailScreen(
                         }
                     }
 
-                    // 3. Context-aware mascot tip tailored to the menu's dishes
+                    // 3. Context-aware dynamic mascot tips rotating every 75s (tap to cycle immediately)
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shapes.card)
+                            .clickable(enabled = contextualTips.size > 1) {
+                                tipIndex = (tipIndex + 1) % contextualTips.size
+                                tipResetToken += 1
+                            },
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                     ) {
@@ -498,11 +535,20 @@ fun MenuDetailScreen(
                                 .border(sizes.borderThin, colors.cardBorder, shapes.card)
                                 .padding(horizontal = spacing.md, vertical = spacing.sm),
                         ) {
-                            Text(
-                                text = contextualTip,
-                                style = typography.bodyMedium,
-                                color = colors.ink,
-                            )
+                            AnimatedContent(
+                                targetState = activeContextualTip,
+                                transitionSpec = {
+                                    fadeIn(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing)) togetherWith
+                                        fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing))
+                                },
+                                label = "menu_dynamic_tip",
+                            ) { tipText ->
+                                Text(
+                                    text = tipText,
+                                    style = typography.bodyMedium,
+                                    color = colors.ink,
+                                )
+                            }
                         }
                     }
 
@@ -871,6 +917,7 @@ fun MenuDetailScreen(
                                                 modifier = Modifier.weight(1f),
                                                 verticalArrangement = Arrangement.spacedBy(spacing.xxs),
                                             ) {
+                                                val isPortioned = MenuDishLinkPolicy.isPortionedDish(dish, recipesById)
                                                 Text(
                                                     text = dishTitle,
                                                     style = if (dish.isCooked) {
@@ -882,13 +929,25 @@ fun MenuDetailScreen(
                                                     maxLines = 2,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
-                                                Text(
-                                                    text = "$portionsText$durationPart",
-                                                    style = typography.caption,
-                                                    color = colors.inkMuted,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
+                                                val subtitleText = buildString {
+                                                    if (isPortioned) {
+                                                        append("×$portionsCount")
+                                                    }
+                                                    val cleanDur = durationPart.removePrefix(" · ")
+                                                    if (cleanDur.isNotBlank()) {
+                                                        if (isNotEmpty()) append(" · ")
+                                                        append(cleanDur)
+                                                    }
+                                                }
+                                                if (subtitleText.isNotBlank()) {
+                                                    Text(
+                                                        text = subtitleText,
+                                                        style = typography.caption,
+                                                        color = colors.inkMuted,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
                                             }
 
                                             Box(
@@ -1106,6 +1165,27 @@ fun MenuDetailScreen(
                             }
                             onUpdateMenu(menu.copy(courses = updatedCourses, updatedAtEpochMs = System.currentTimeMillis()))
                         },
+                        onUpdateDishMeta = { portionedOverride, servingsOverride ->
+                            val updatedCourses = menu.courses.map { c ->
+                                if (c.id == targetCourseId) {
+                                    c.copy(
+                                        dishes = c.dishes.map { d ->
+                                            if (d.recipeId == targetDish.recipeId) {
+                                                d.copy(
+                                                    isPortionedOverride = portionedOverride,
+                                                    servingsOverride = servingsOverride,
+                                                )
+                                            } else {
+                                                d
+                                            }
+                                        },
+                                    )
+                                } else {
+                                    c
+                                }
+                            }
+                            onUpdateMenu(menu.copy(courses = updatedCourses, updatedAtEpochMs = System.currentTimeMillis()))
+                        },
                         onOpenLinkedRecipe = linkedRecipe?.let { recipe ->
                             { onOpenRecipe(recipe.id) }
                         },
@@ -1140,6 +1220,54 @@ fun MenuDetailScreen(
                         null
                     },
                     fillWidth = true,
+                )
+            }
+
+            if (showDuplicateConfirm) {
+                AlertDialog(
+                    onDismissRequest = { showDuplicateConfirm = false },
+                    containerColor = colors.surface,
+                    title = {
+                        Text(
+                            text = stringResource(R.string.menu_duplicate_confirm_title, menu.title),
+                            style = typography.sectionHeading,
+                            color = colors.ink,
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = stringResource(
+                                R.string.menu_duplicate_confirm_body,
+                                menu.allDishes.size,
+                                menu.guestCount,
+                            ),
+                            style = typography.body,
+                            color = colors.inkMuted,
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                showDuplicateConfirm = false
+                                onDuplicateMenu(menu)
+                            },
+                        ) {
+                            Text(
+                                text = stringResource(R.string.menu_duplicate_confirm_action),
+                                style = typography.button,
+                                color = colors.accent,
+                            )
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showDuplicateConfirm = false }) {
+                            Text(
+                                text = stringResource(R.string.action_cancel),
+                                style = typography.button,
+                                color = colors.inkMuted,
+                            )
+                        }
+                    },
                 )
             }
 

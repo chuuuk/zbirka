@@ -124,6 +124,7 @@ fun ReviewGateScreen(
     onRemoveCover: (() -> Unit)? = null,
     onSearchWebPhotos: (suspend (query: String) -> Result<List<WebImageCandidate>>)? = null,
     onDownloadWebCover: (suspend (imageUrl: String) -> Result<String>)? = null,
+    onRegenerateWithCaption: ((captionText: String) -> Unit)? = null,
     onCancel: () -> Unit,
     onConfirmSave: (RecipeDraft) -> Unit,
 ) {
@@ -173,6 +174,8 @@ fun ReviewGateScreen(
     var newIngredientName by remember { mutableStateOf("") }
     var newIngredientQty by remember { mutableStateOf("") }
     var newStepInstruction by remember { mutableStateOf("") }
+    var showCaptionDialog by remember { mutableStateOf(false) }
+    var videoCaptionDraft by remember(reviewDraft.draft.id) { mutableStateOf("") }
     val isUkLocale = remember(context) {
         context.resources.configuration.locales[0]?.language?.startsWith("uk", ignoreCase = true) ?: true
     }
@@ -183,7 +186,9 @@ fun ReviewGateScreen(
     fun applyUnitChip(currentQty: String, unitChip: String): String {
         val clean = currentQty.trim()
         val unitNorm = unitChip.trim().lowercase()
-        if (unitNorm == "за смаком" || unitNorm == "to taste") return unitChip
+        if (unitNorm in setOf("за смаком", "to taste", "для смаження", "for frying", "для змащування", "for greasing")) {
+            return unitChip
+        }
         val leadingNumber = Regex("^\\d+(?:[.,]\\d+)?(?:\\s*[-–]\\s*\\d+(?:[.,]\\d+)?)?").find(clean)?.value
         return if (leadingNumber != null) "$leadingNumber $unitChip" else unitChip
     }
@@ -267,6 +272,7 @@ fun ReviewGateScreen(
                         Spacer(modifier = Modifier.width(spacing.sm))
                         Box(
                             modifier = Modifier
+                                .weight(1f, fill = false)
                                 .heightIn(min = sizes.iconControl)
                                 .clip(shapes.iconControl)
                                 .background(colors.cardTints.lavenderSoft)
@@ -279,6 +285,29 @@ fun ReviewGateScreen(
                                 style = typography.chip,
                                 color = colors.ink,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
+                    if (onRegenerateWithCaption != null) {
+                        Spacer(modifier = Modifier.width(spacing.xs))
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = sizes.stepBadge)
+                                .clip(shapes.chip)
+                                .background(colors.mascotButtonBackground)
+                                .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
+                                .clickable { showCaptionDialog = true }
+                                .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.review_add_video_caption),
+                                style = typography.caption,
+                                color = colors.accent,
+                                maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -1276,6 +1305,72 @@ fun ReviewGateScreen(
                         selectedCoverPath = localPath
                     },
                     onDismiss = { showPhotoSearchSheet = false },
+                )
+            }
+
+            if (showCaptionDialog && onRegenerateWithCaption != null) {
+                AlertDialog(
+                    onDismissRequest = { showCaptionDialog = false },
+                    containerColor = colors.surface,
+                    title = {
+                        Text(
+                            text = stringResource(R.string.review_update_caption_title),
+                            style = typography.sectionHeading,
+                            color = colors.ink,
+                        )
+                    },
+                    text = {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = sizes.freeTextIngredientsMinHeight)
+                                .clip(shapes.button)
+                                .background(colors.background)
+                                .border(sizes.borderThin, colors.blockBorder, shapes.button)
+                                .padding(spacing.sm),
+                            contentAlignment = Alignment.TopStart,
+                        ) {
+                            if (videoCaptionDraft.isEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.media_import_caption_hint),
+                                    style = typography.body,
+                                    color = colors.inkMuted,
+                                )
+                            }
+                            BasicTextField(
+                                value = videoCaptionDraft,
+                                onValueChange = { videoCaptionDraft = it },
+                                textStyle = typography.body.copy(color = colors.ink),
+                                cursorBrush = SolidColor(colors.accent),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(
+                            enabled = videoCaptionDraft.isNotBlank(),
+                            onClick = {
+                                val caption = videoCaptionDraft.trim()
+                                showCaptionDialog = false
+                                onRegenerateWithCaption(caption)
+                            },
+                        ) {
+                            Text(
+                                text = stringResource(R.string.review_regenerate_with_caption),
+                                style = typography.button,
+                                color = colors.accent,
+                            )
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showCaptionDialog = false }) {
+                            Text(
+                                text = stringResource(R.string.action_cancel),
+                                style = typography.button,
+                                color = colors.inkMuted,
+                            )
+                        }
+                    },
                 )
             }
 

@@ -19,6 +19,80 @@ object ShoppingListMerger : DomainPolicy {
     private const val ML_PER_LITER = 1000.0
     private const val TSP_PER_TBSP = 3.0
     private const val TSP_PER_CUP = 48.0
+    private const val GRAMS_PER_TSP = 5.0
+    private const val ML_PER_TSP = 5.0
+
+    private val canonicalSynonymDisplayMap: List<Pair<Set<String>, String>> = listOf(
+        setOf("яйця", "яйце", "курячі яйця", "яйця курячі", "куряче яйце", "яйце куряче") to "Яйця",
+        setOf("цибуля", "цибуля ріпчаста", "ріпчаста цибуля", "цибулина") to "Цибуля ріпчаста",
+        setOf("вершкове масло", "масло вершкове", "масло") to "Вершкове масло",
+        setOf("перець", "чорний перець", "перець чорний", "перець чорний мелений", "чорний мелений перець", "мелений чорний перець") to "Перець чорний мелений",
+        setOf("кукурудза", "кукурудза консервована", "консервована кукурудза", "солодка кукурудза") to "Кукурудза консервована",
+        setOf("горошок", "зелений горошок", "горошок зелений", "горошок консервований", "консервований горошок") to "Горошок консервований",
+        setOf("олія", "соняшникова олія", "олія соняшникова", "рослинна олія", "олія рослинна") to "Олія соняшникова",
+        setOf("сіль", "сіль кухонна", "кухонна сіль", "морська сіль", "дрібна сіль") to "Сіль",
+    ).map { (aliases, display) ->
+        aliases.map { UkrainianSearchNormalizer.normalize(it) }.toSet() to display
+    }
+
+    private val averageItemWeightGramsTable: List<Pair<String, Double>> = listOf(
+        "картопл" to 125.0,
+        "potato" to 125.0,
+        "цибул" to 100.0,
+        "onion" to 100.0,
+        "моркв" to 100.0,
+        "carrot" to 100.0,
+        "помідор" to 120.0,
+        "томат" to 120.0,
+        "tomato" to 120.0,
+        "огірок" to 100.0,
+        "огірк" to 100.0,
+        "cucumber" to 100.0,
+        "яблук" to 150.0,
+        "apple" to 150.0,
+        "лимон" to 110.0,
+        "lemon" to 110.0,
+        "перець болгар" to 150.0,
+        "буряк" to 160.0,
+        "кабач" to 220.0,
+        "куряче філе" to 220.0,
+        "часник" to 5.0,
+    )
+
+    fun canonicalizeIngredientName(rawName: String): Pair<String, String> {
+        val trimmed = rawName.trim()
+        val norm = UkrainianSearchNormalizer.normalize(trimmed)
+        if (norm.isBlank()) return "" to ""
+        for ((aliases, canonicalDisplay) in canonicalSynonymDisplayMap) {
+            if (norm in aliases) {
+                return UkrainianSearchNormalizer.normalize(canonicalDisplay) to canonicalDisplay
+            }
+        }
+        return norm to SmartUnitSuggestionPolicy.capitalizeFirst(trimmed)
+    }
+
+    fun averageItemWeightGrams(normalizedName: String): Double? {
+        val norm = UkrainianSearchNormalizer.normalize(normalizedName)
+        return averageItemWeightGramsTable.firstOrNull { (prefix, _) ->
+            norm.contains(UkrainianSearchNormalizer.normalize(prefix))
+        }?.second
+    }
+
+    fun pluralizeUkrainianJar(amount: Double?, customUnit: String?): String? {
+        val unit = customUnit?.trim() ?: return null
+        val norm = UkrainianSearchNormalizer.normalize(unit)
+        if (norm !in setOf("банка", "банки", "банок")) return unit
+        if (amount == null) return "банка"
+        val intVal = kotlin.math.round(amount).toInt().coerceAtLeast(1)
+        val mod100 = intVal % 100
+        val mod10 = intVal % 10
+        return when {
+            mod100 in 11..14 -> "банок"
+            mod10 == 1 -> "банка"
+            mod10 in 2..4 -> "банки"
+            else -> "банок"
+        }
+    }
 
     private val skippedHouseholdStaples: Set<String> = setOf(
         "вода",
@@ -97,27 +171,119 @@ object ShoppingListMerger : DomainPolicy {
             }
         }
 
-        return buckets.values.mapIndexed { index, acc ->
+        val consolidated = consolidateCrossUnitBuckets(buckets)
+
+        return consolidated.mapIndexed { index, acc ->
+            val storeReady = normalizeStapleMicroMeasures(acc)
             val (displayAmount, displayMax, displayUnit) = resolveDisplayMeasurement(
-                family = acc.family,
-                baseAmount = acc.baseAmount,
-                baseAmountMax = acc.baseAmountMax,
+                family = storeReady.family,
+                baseAmount = storeReady.baseAmount,
+                baseAmountMax = storeReady.baseAmountMax,
             )
+            val finalCustomUnit = pluralizeUkrainianJar(displayAmount, storeReady.customUnitLabel)
             ShoppingItem(
-                id = "${scope.name.lowercase()}_${scopeId}_${index}_${acc.normalizedName}",
+                id = "${scope.name.lowercase()}_${scopeId}_${index}_${storeReady.normalizedName}",
                 scope = scope,
                 scopeId = scopeId,
-                name = acc.displayName,
-                normalizedName = acc.normalizedName,
+                name = storeReady.displayName,
+                normalizedName = storeReady.normalizedName,
                 amount = displayAmount,
                 amountMax = displayMax,
                 unit = displayUnit,
-                customUnit = acc.customUnitLabel,
+                customUnit = finalCustomUnit,
                 formattedAmount = PortionScaler.formatAmount(displayAmount, displayMax, displayUnit),
-                note = acc.notes.takeIf { it.isNotEmpty() }?.joinToString("; "),
-                sourceRecipeIds = acc.sourceRecipeIds.toSet(),
+                note = storeReady.notes.takeIf { it.isNotEmpty() }?.joinToString("; "),
+                sourceRecipeIds = storeReady.sourceRecipeIds.toSet(),
                 isChecked = false,
             )
+        }
+    }
+
+    private fun consolidateCrossUnitBuckets(
+        buckets: Map<MergeKey, Accumulator>,
+    ): List<Accumulator> {
+        val byName = linkedMapOf<String, MutableList<Accumulator>>()
+        for (acc in buckets.values) {
+            byName.getOrPut(acc.normalizedName) { mutableListOf() } += acc
+        }
+
+        val result = mutableListOf<Accumulator>()
+        for ((normName, list) in byName) {
+            val weightAcc = list.firstOrNull { it.family == UnitFamily.WeightGrams }
+            val volumeAcc = list.firstOrNull { it.family == UnitFamily.VolumeMilliliters }
+            val spoonAcc = list.firstOrNull { it.family == UnitFamily.VolumeTeaspoons }
+            val piecesAcc = list.firstOrNull { it.family == UnitFamily.Pieces }
+
+            // 1. Merge spoons (tsp/tbsp) into WeightGrams or VolumeMilliliters when both exist
+            if (spoonAcc != null && spoonAcc.baseAmount != null) {
+                if (weightAcc != null) {
+                    weightAcc.baseAmount = (weightAcc.baseAmount ?: 0.0) + (spoonAcc.baseAmount!! * GRAMS_PER_TSP)
+                    weightAcc.sourceRecipeIds += spoonAcc.sourceRecipeIds
+                    weightAcc.notes += spoonAcc.notes
+                    list.remove(spoonAcc)
+                } else if (volumeAcc != null) {
+                    volumeAcc.baseAmount = (volumeAcc.baseAmount ?: 0.0) + (spoonAcc.baseAmount!! * ML_PER_TSP)
+                    volumeAcc.sourceRecipeIds += spoonAcc.sourceRecipeIds
+                    volumeAcc.notes += spoonAcc.notes
+                    list.remove(spoonAcc)
+                }
+            }
+
+            // 2. Merge pieces (шт) into WeightGrams using average item weight table
+            if (piecesAcc != null && piecesAcc.baseAmount != null && weightAcc != null) {
+                val avgGrams = averageItemWeightGrams(normName)
+                if (avgGrams != null) {
+                    weightAcc.baseAmount = (weightAcc.baseAmount ?: 0.0) + (piecesAcc.baseAmount!! * avgGrams)
+                    weightAcc.sourceRecipeIds += piecesAcc.sourceRecipeIds
+                    weightAcc.notes += piecesAcc.notes
+                    list.remove(piecesAcc)
+                }
+            }
+
+            // 3. Deduplicate staple micro-measures (e.g., pinch + to_taste for Salt/Pepper)
+            val pinchOrTaste = list.filter { it.family == UnitFamily.Pinch || it.family == UnitFamily.ToTaste }
+            if (pinchOrTaste.size > 1) {
+                val primary = pinchOrTaste.first()
+                pinchOrTaste.drop(1).forEach { extra ->
+                    primary.sourceRecipeIds += extra.sourceRecipeIds
+                    primary.notes += extra.notes
+                    list.remove(extra)
+                }
+            }
+
+            result += list
+        }
+        return result
+    }
+
+    private fun normalizeStapleMicroMeasures(acc: Accumulator): Accumulator {
+        val norm = acc.normalizedName
+        val isMicro = acc.family == UnitFamily.Pinch ||
+            acc.family == UnitFamily.ToTaste ||
+            (acc.family == UnitFamily.VolumeTeaspoons && (acc.baseAmount ?: 0.0) <= 3.0)
+
+        if (!isMicro) return acc
+
+        return when {
+            norm == "сіль" || norm == "salt" -> acc.copy(
+                family = UnitFamily.Custom("за потребою"),
+                baseAmount = null,
+                baseAmountMax = null,
+                customUnitLabel = "за потребою",
+            )
+            norm.contains("перец") || norm.contains("pepper") -> acc.copy(
+                family = UnitFamily.Custom("уп"),
+                baseAmount = 1.0,
+                baseAmountMax = null,
+                customUnitLabel = "уп",
+            )
+            SmartUnitSuggestionPolicy.isFryingOilOrFat(acc.displayName) -> acc.copy(
+                family = UnitFamily.Custom("для смаження"),
+                baseAmount = null,
+                baseAmountMax = null,
+                customUnitLabel = "для смаження",
+            )
+            else -> acc
         }
     }
 
@@ -126,15 +292,17 @@ object ShoppingListMerger : DomainPolicy {
         ingredient: Ingredient,
         recipeId: RecipeId,
     ) {
-        val normalizedName = ingredient.normalizedName.ifBlank {
-            IngredientParser.normalizeIngredientName(ingredient.name)
+        val (canonicalNorm, canonicalDisplay) = canonicalizeIngredientName(ingredient.name)
+        val normalizedName = canonicalNorm.ifBlank {
+            ingredient.normalizedName.ifBlank { IngredientParser.normalizeIngredientName(ingredient.name) }
         }
+        val displayName = canonicalDisplay.ifBlank { SmartUnitSuggestionPolicy.capitalizeFirst(ingredient.name) }
         val family = resolveUnitFamily(ingredient.unit, ingredient.customUnit)
         val key = MergeKey(normalizedName = normalizedName, family = family)
 
         val acc = buckets.getOrPut(key) {
             Accumulator(
-                displayName = ingredient.name.trim(),
+                displayName = displayName,
                 normalizedName = normalizedName,
                 family = family,
                 customUnitLabel = ingredient.customUnit?.trim()?.takeIf { it.isNotEmpty() },

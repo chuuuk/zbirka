@@ -29,13 +29,30 @@ class Patch124FeaturesTest {
     fun `AiModelConfig builds fallback chain, classifies errors, caches working model, and round-trips JSON`() {
         AiModelConfig.clearSessionWorkingModel()
         AiModelConfig.setFallbackModels(
-            listOf(AiModelConfig.FALLBACK_GEMINI_MODEL_1, AiModelConfig.FALLBACK_GEMINI_MODEL_2),
+            listOf(AiModelConfig.FALLBACK_GEMINI_MODEL_1),
         )
 
         val chain = AiModelConfig.buildModelChain(AiModelConfig.DEFAULT_GEMINI_MODEL)
         assertEquals(AiModelConfig.DEFAULT_GEMINI_MODEL, chain[0])
         assertEquals(AiModelConfig.FALLBACK_GEMINI_MODEL_1, chain[1])
-        assertEquals(AiModelConfig.FALLBACK_GEMINI_MODEL_2, chain[2])
+        assertFalse("Non-existent gemini-3.0-flash must never be in model chain", "gemini-3.0-flash" in chain)
+
+        val providerOrder = AiModelConfig.buildProviderFallbackChain(
+            activeProvider = ua.zbirka.app.domain.model.AiProvider.GEMINI,
+            configuredProviders = setOf(
+                ua.zbirka.app.domain.model.AiProvider.GROQ,
+                ua.zbirka.app.domain.model.AiProvider.OPENROUTER,
+                ua.zbirka.app.domain.model.AiProvider.GEMINI,
+            ),
+        )
+        assertEquals(
+            listOf(
+                ua.zbirka.app.domain.model.AiProvider.GEMINI,
+                ua.zbirka.app.domain.model.AiProvider.OPENROUTER,
+                ua.zbirka.app.domain.model.AiProvider.GROQ,
+            ),
+            providerOrder,
+        )
 
         assertTrue(AiModelConfig.isRetryableError(GeminiHttpException(503, "Unavailable")))
         assertTrue(AiModelConfig.isRetryableError(GeminiHttpException(429, "Rate limit")))

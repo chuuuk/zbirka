@@ -30,7 +30,10 @@ class Patch127FeaturesTest {
         assertEquals(listOf("мл", "склянка"), aiUnits)
 
         val oilUnits = SmartUnitSuggestionPolicy.suggestUnitsForIngredient("Оливкова олія")
-        assertEquals(listOf("для смаження", "мл", "ст. л.", "ч. л.", "г"), oilUnits)
+        assertEquals(listOf("для смаження", "для змащування", "ст. л.", "ч. л.", "мл", "г"), oilUnits)
+
+        val cannedUnits = SmartUnitSuggestionPolicy.suggestUnitsForIngredient("Кукурудза консервована")
+        assertEquals(listOf("банка", "уп", "г", "ст. л."), cannedUnits)
 
         val liquidUnits = SmartUnitSuggestionPolicy.suggestUnitsForIngredient("Вода")
         assertEquals(listOf("мл", "л", "ст. л.", "ч. л."), liquidUnits)
@@ -45,13 +48,22 @@ class Patch127FeaturesTest {
         assertEquals("для смаження", fryingQty.customUnit)
 
         val spiceUnits = SmartUnitSuggestionPolicy.suggestUnitsForIngredient("Чорний перець")
-        assertEquals(listOf("дрібка", "ч. л.", "пучок", "за смаком"), spiceUnits)
+        assertEquals(listOf("за смаком", "дрібка", "ч. л.", "г"), spiceUnits)
 
         val countableUnits = SmartUnitSuggestionPolicy.suggestUnitsForIngredient("Яйце куряче")
         assertEquals(listOf("шт", "зубчик", "г"), countableUnits)
 
         val dryUnits = SmartUnitSuggestionPolicy.suggestUnitsForIngredient("Куряче філе")
-        assertEquals(listOf("г", "кг", "ст. л."), dryUnits)
+        assertEquals(listOf("г", "кг", "ст. л.", "ч. л.", "шт"), dryUnits)
+
+        // Zero-quantity protection: 0.4 pcs must never format as "0"
+        val halfPcs = PortionScaler.formatAmount(0.5, null, MeasurementUnit.PCS)
+        assertFalse("0.5 pcs must never round down to 0", halfPcs == "0")
+
+        // Ukrainian jar pluralization
+        assertEquals("банка", ShoppingListMerger.pluralizeUkrainianJar(1.0, "банка"))
+        assertEquals("банки", ShoppingListMerger.pluralizeUkrainianJar(2.0, "банка"))
+        assertEquals("банок", ShoppingListMerger.pluralizeUkrainianJar(5.0, "банка"))
     }
 
     @Test

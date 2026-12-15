@@ -14,6 +14,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -26,15 +28,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -46,6 +50,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -113,6 +118,7 @@ fun MenuDishDetailSheet(
     onDismiss: () -> Unit,
     onRenameDish: (newTitle: String) -> Unit,
     onUpdateIngredients: (List<Ingredient>) -> Unit,
+    onUpdateDishMeta: ((isPortionedOverride: Boolean?, servingsOverride: Int?) -> Unit)? = null,
     onOpenLinkedRecipe: ((Recipe) -> Unit)?,
     onAddDishToGlobalShoppingList: ((dishTitle: String, ingredients: List<Ingredient>) -> Unit)? = null,
     onGenerateDishIngredients: (suspend (dishName: String, guests: Int) -> Result<List<Ingredient>>)?,
@@ -126,7 +132,19 @@ fun MenuDishDetailSheet(
     val haptic = LocalHapticFeedback.current
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val effectiveGuests = (dish.servingsOverride ?: guestCount).coerceAtLeast(1)
+    var isPortionedDraft by remember(dish.recipeId) {
+        mutableStateOf(
+            dish.isPortionedOverride ?: MenuDishLinkPolicy.isPortionedDish(
+                dish = dish,
+                recipesById = linkedRecipe?.let { mapOf(it.id to it) }.orEmpty(),
+            ),
+        )
+    }
+    var portionCountDraft by remember(dish.recipeId) {
+        mutableStateOf((dish.servingsOverride ?: guestCount).coerceAtLeast(1))
+    }
+    var freeTextIngredientsDraft by remember(dish.recipeId) { mutableStateOf("") }
+    val effectiveGuests = if (isPortionedDraft) portionCountDraft.coerceAtLeast(1) else guestCount.coerceAtLeast(1)
 
     val resolvedInitialIngredients = remember(dish.recipeId, dish.ingredients, linkedRecipe, effectiveGuests) {
         val base = if (dish.ingredients.isNotEmpty()) {
@@ -257,17 +275,6 @@ fun MenuDishDetailSheet(
         newIngQty = ""
     }
 
-    val pulseTransition = rememberInfiniteTransition(label = "dish_ai_pulse")
-    val pulseScale by pulseTransition.animateFloat(
-        initialValue = 0.92f,
-        targetValue = 1.12f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 550, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "dish_ai_scale",
-    )
-
     val guestsText = pluralStringResource(R.plurals.menu_guests_genitive_plural, effectiveGuests, effectiveGuests)
     val ingredientsCountText = pluralStringResource(
         R.plurals.dish_ingredients_count_plural,
@@ -284,6 +291,7 @@ fun MenuDishDetailSheet(
         shape = shapes.sheetMediumTop,
         containerColor = colors.surface,
         contentColor = colors.ink,
+        contentWindowInsets = { WindowInsets.ime },
         dragHandle = {
             Box(
                 modifier = Modifier
@@ -303,8 +311,8 @@ fun MenuDishDetailSheet(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.75f)
-                .imePadding()
+                .fillMaxHeight(0.78f)
+                .windowInsetsPadding(WindowInsets.ime)
                 .navigationBarsPadding(),
         ) {
             Column(
@@ -339,7 +347,8 @@ fun MenuDishDetailSheet(
                             BasicTextField(
                                 value = titleDraft,
                                 onValueChange = { titleDraft = it },
-                                singleLine = true,
+                                singleLine = false,
+                                maxLines = 2,
                                 textStyle = typography.sectionHeading.copy(color = colors.ink),
                                 cursorBrush = SolidColor(colors.accent),
                                 keyboardOptions = KeyboardOptions(
@@ -415,7 +424,7 @@ fun MenuDishDetailSheet(
                     )
                 }
 
-                // Dish-level AI Strawberry Autofill Pill Button
+                // Dish-level AI Strawberry Autofill Pill Button (two-layer floating + orbiting sparkles when loading)
                 if (onGenerateDishIngredients != null) {
                     Box(
                         modifier = Modifier
@@ -427,7 +436,6 @@ fun MenuDishDetailSheet(
                                 if (!hasApiKey) {
                                     aiErrorText = null
                                     showAiOverwriteChoice = false
-                                    // Surface clear missing-key hint inline
                                     aiErrorText = "NO_KEY"
                                 } else if (liveIngredients.isNotEmpty()) {
                                     showAiOverwriteChoice = !showAiOverwriteChoice
@@ -438,17 +446,116 @@ fun MenuDishDetailSheet(
                             .padding(horizontal = spacing.sm, vertical = spacing.xs),
                         contentAlignment = Alignment.Center,
                     ) {
+                        SparkleStrawberryIcon(
+                            tint = colors.accent,
+                            size = sizes.iconLg,
+                            isLoading = isAiLoading,
+                        )
+                    }
+                }
+            }
+
+            // Shared vs Portioned dish toggle & compact count stepper
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(shapes.chip)
+                        .background(if (!isPortionedDraft) colors.accent else colors.background)
+                        .border(
+                            sizes.borderThin,
+                            if (!isPortionedDraft) colors.accent else colors.cardBorder,
+                            shapes.chip,
+                        )
+                        .clickable {
+                            isPortionedDraft = false
+                            onUpdateDishMeta?.invoke(false, null)
+                        }
+                        .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                ) {
+                    Text(
+                        text = stringResource(R.string.menu_dish_type_shared),
+                        style = typography.caption,
+                        color = if (!isPortionedDraft) colors.onAccent else colors.inkMuted,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(shapes.chip)
+                        .background(if (isPortionedDraft) colors.accent else colors.background)
+                        .border(
+                            sizes.borderThin,
+                            if (isPortionedDraft) colors.accent else colors.cardBorder,
+                            shapes.chip,
+                        )
+                        .clickable {
+                            isPortionedDraft = true
+                            onUpdateDishMeta?.invoke(true, portionCountDraft)
+                        }
+                        .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                ) {
+                    Text(
+                        text = stringResource(R.string.menu_dish_type_portioned),
+                        style = typography.caption,
+                        color = if (isPortionedDraft) colors.onAccent else colors.inkMuted,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+                if (isPortionedDraft) {
+                    Row(
+                        modifier = Modifier
+                            .clip(shapes.chip)
+                            .background(colors.background)
+                            .border(sizes.borderThin, colors.cardBorder, shapes.chip)
+                            .padding(horizontal = spacing.xs, vertical = spacing.xxs),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    ) {
                         Box(
-                            modifier = Modifier.graphicsLayer {
-                                if (isAiLoading) {
-                                    scaleX = pulseScale
-                                    scaleY = pulseScale
-                                }
-                            },
+                            modifier = Modifier
+                                .size(sizes.iconMd)
+                                .clip(CircleShape)
+                                .clickable(enabled = portionCountDraft > 1) {
+                                    portionCountDraft = (portionCountDraft - 1).coerceAtLeast(1)
+                                    onUpdateDishMeta?.invoke(true, portionCountDraft)
+                                },
+                            contentAlignment = Alignment.Center,
                         ) {
-                            SparkleStrawberryIcon(
-                                tint = colors.accent,
-                                size = sizes.iconLg,
+                            Icon(
+                                imageVector = Icons.Rounded.Remove,
+                                contentDescription = null,
+                                tint = if (portionCountDraft > 1) colors.ink else colors.inkMuted,
+                                modifier = Modifier.size(sizes.iconSm),
+                            )
+                        }
+                        Text(
+                            text = "×$portionCountDraft",
+                            style = typography.chip,
+                            color = colors.ink,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(sizes.iconMd)
+                                .clip(CircleShape)
+                                .clickable {
+                                    portionCountDraft = (portionCountDraft + 1).coerceAtMost(99)
+                                    onUpdateDishMeta?.invoke(true, portionCountDraft)
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = null,
+                                tint = colors.ink,
+                                modifier = Modifier.size(sizes.iconSm),
                             )
                         }
                     }
@@ -637,19 +744,90 @@ fun MenuDishDetailSheet(
                 verticalArrangement = Arrangement.spacedBy(spacing.sm),
             ) {
                 if (liveIngredients.isEmpty()) {
+                    // Interactive free-text ingredient description field with bottom-right blue AI strawberry button
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(min = sizes.freeTextIngredientsMinHeight)
                             .clip(shapes.button)
                             .background(colors.background)
                             .border(sizes.borderThin, colors.cardBorder, shapes.button)
                             .padding(spacing.md),
                     ) {
-                        Text(
-                            text = stringResource(R.string.menu_dish_ingredients_empty, effectiveGuests),
-                            style = typography.body,
-                            color = colors.inkMuted,
+                        if (freeTextIngredientsDraft.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.menu_dish_free_text_placeholder),
+                                style = typography.body,
+                                color = colors.inkMuted,
+                            )
+                        }
+                        BasicTextField(
+                            value = freeTextIngredientsDraft,
+                            onValueChange = { freeTextIngredientsDraft = it },
+                            textStyle = typography.body.copy(color = colors.ink),
+                            cursorBrush = SolidColor(colors.accent),
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Sentences,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(end = sizes.iconControl, bottom = spacing.sm)
+                                .bringIntoViewWithChipsOnFocus {
+                                    scope.launch { runCatching { sheetState.expand() } }
+                                },
                         )
+
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = freeTextIngredientsDraft.trim().length >= 3 && onGenerateDishIngredients != null,
+                            enter = scaleIn() + fadeIn(),
+                            exit = scaleOut() + fadeOut(),
+                            modifier = Modifier.align(Alignment.BottomEnd),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(sizes.iconControl)
+                                    .clip(CircleShape)
+                                    .background(colors.accent)
+                                    .clickable(enabled = !isAiLoading) {
+                                        val generator = onGenerateDishIngredients ?: return@clickable
+                                        val rawDesc = freeTextIngredientsDraft.trim()
+                                        if (!hasApiKey) {
+                                            aiErrorText = "NO_KEY"
+                                            return@clickable
+                                        }
+                                        scope.launch {
+                                            isAiLoading = true
+                                            aiErrorText = null
+                                            val activeName = titleDraft.trim().ifBlank { dishTitle }
+                                            val combinedPrompt = "$activeName. User ingredients description: $rawDesc"
+                                            generator(combinedPrompt, effectiveGuests)
+                                                .onSuccess { generated ->
+                                                    val normalized = generated.map { ing ->
+                                                        val sanitized = UnitTokenNormalizer.sanitizeIngredient(ing)
+                                                        sanitized.copy(
+                                                            id = sanitized.id.ifBlank { UUID.randomUUID().toString() },
+                                                            name = SmartUnitSuggestionPolicy.capitalizeFirst(sanitized.name),
+                                                        )
+                                                    }
+                                                    liveIngredients = normalized
+                                                    freeTextIngredientsDraft = ""
+                                                    onUpdateIngredients(normalized)
+                                                }
+                                                .onFailure { err ->
+                                                    aiErrorText = err.message
+                                                }
+                                            isAiLoading = false
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                SparkleStrawberryIcon(
+                                    tint = colors.onAccent,
+                                    size = sizes.iconMd,
+                                    isLoading = isAiLoading,
+                                )
+                            }
+                        }
                     }
                 } else {
                     // Single unified Shopping-List-style rounded card (20.dp) with thin horizontal dividers
@@ -998,7 +1176,11 @@ fun MenuDishDetailSheet(
                                     imeAction = ImeAction.Done,
                                 ),
                                 keyboardActions = KeyboardActions(onDone = { addQuickIngredient() }),
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .bringIntoViewWithChipsOnFocus {
+                                        scope.launch { runCatching { sheetState.expand() } }
+                                    },
                             )
                         }
 
@@ -1029,7 +1211,11 @@ fun MenuDishDetailSheet(
                                 cursorBrush = SolidColor(colors.accent),
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                                 keyboardActions = KeyboardActions(onDone = { addQuickIngredient() }),
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .bringIntoViewWithChipsOnFocus {
+                                        scope.launch { runCatching { sheetState.expand() } }
+                                    },
                             )
                         }
 

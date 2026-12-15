@@ -92,6 +92,9 @@ data class ZbirkaSizes(
     val tooltipDashLength: Dp = 4.dp,
     val tooltipDashGap: Dp = 3.dp,
     val tooltipStrokeWidth: Dp = 1.5.dp,
+    val strawberryFloatAmplitude: Dp = 1.5.dp,
+    val imeBringIntoViewExtraBottom: Dp = 72.dp,
+    val freeTextIngredientsMinHeight: Dp = 112.dp,
 )
 
 @Immutable

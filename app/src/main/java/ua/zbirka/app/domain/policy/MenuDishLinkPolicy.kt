@@ -187,16 +187,73 @@ object MenuDishLinkPolicy : DomainPolicy {
         }
     }
 
+    private val portionedDishHints = listOf(
+        "по-француз", "стейк", "котлет", "бургер", "бутерброд", "брускет", "тарталет",
+        "жульєн", "жульен", "канапе", "шашлик", "відбивн", "голубц", "сирник", "млинц",
+        "налисник", "вареник", "пельмен", "еклер", "тістечк", "мафін", "кекс", "круасан",
+        "steak", "cutlet", "burger", "sandwich", "bruschetta", "tartlet", "julienne",
+        "canape", "skewer", "schnitzel", "pancake", "muffin", "cupcake", "eclair",
+    )
+
+    private val sharedDishHints = listOf(
+        "салат", "олів", "шуб", "цезар", "вінегрет", "грецьк", "картопл", "пюре",
+        "гарнір", "рис", "гречк", "курка ціл", "качка", "індичк", "пиріг", "торт",
+        "холодец", "борщ", "суп", "узвар", "компот", "морс", "нарізк",
+        "salad", "olivier", "potato", "mash", "side", "whole chicken", "duck", "pie", "cake", "soup",
+    )
+
+    /**
+     * Classifies a dish as Portioned/Individual (shows ×N count badge) vs Shared Table Dish
+     * (hides ×N badge while still scaling ingredients proportionally with guest count).
+     */
+    fun isPortionedDish(
+        dish: MenuDish,
+        recipesById: Map<RecipeId, Recipe>,
+    ): Boolean {
+        dish.isPortionedOverride?.let { return it }
+        val title = resolveDishTitle(dish, recipesById)
+        val norm = UkrainianSearchNormalizer.normalize(title)
+        if (norm.isBlank()) return false
+        if (portionedDishHints.any { norm.contains(UkrainianSearchNormalizer.normalize(it)) }) return true
+        if (sharedDishHints.any { norm.contains(UkrainianSearchNormalizer.normalize(it)) }) return false
+        return false
+    }
+
     fun buildContextualMenuTip(
         menu: Menu,
         recipesById: Map<RecipeId, Recipe>,
         isUkrainian: Boolean,
-    ): String {
+    ): String = buildContextualMenuTips(menu, recipesById, isUkrainian).first()
+
+    /**
+     * Generates a rich, context-aware list of rotating tips tailored to the menu's actual
+     * dishes, categories, event date, and guest count (rotated every 75s on MenuDetailScreen).
+     */
+    fun buildContextualMenuTips(
+        menu: Menu,
+        recipesById: Map<RecipeId, Recipe>,
+        isUkrainian: Boolean,
+    ): List<String> {
         val titles = menu.allDishes.mapNotNull { dish ->
             resolveDishTitle(dish, recipesById).takeIf { it.isNotBlank() }
         }
         val normAll = titles.joinToString(" ") { UkrainianSearchNormalizer.normalize(it) }
+        val tips = mutableListOf<String>()
 
+        // 1. Crouton / crispy salads -> dress right before serving
+        val croutonSalad = titles.firstOrNull { t ->
+            val n = UkrainianSearchNormalizer.normalize(t)
+            n.contains("цезар") || n.contains("сухар") || n.contains("caesar") || n.contains("crouton")
+        }
+        if (croutonSalad != null) {
+            tips += if (isUkrainian) {
+                "Заправляй «$croutonSalad» і додавай сухарики просто перед подачею, щоб листя й хруст залишились ідеальними."
+            } else {
+                "Dress “$croutonSalad” and add croutons right before serving so everything stays crisp."
+            }
+        }
+
+        // 2. Make-ahead salads / layered cakes
         val makeAheadDish = titles.firstOrNull { t ->
             val n = UkrainianSearchNormalizer.normalize(t)
             n.contains("олів") || n.contains("шуб") || n.contains("холод") || n.contains("тіраміс") ||
@@ -204,34 +261,76 @@ object MenuDishLinkPolicy : DomainPolicy {
                 n.contains("olivier") || n.contains("tiramisu") || n.contains("cheesecake")
         }
         if (makeAheadDish != null) {
-            return if (isUkrainian) {
-                "$makeAheadDish смачніше, якщо зробити за день. Почни з нього!"
+            tips += if (isUkrainian) {
+                "$makeAheadDish смачніше, якщо зробити за день — страва встигне настоятися. Почни з неї!"
             } else {
                 "$makeAheadDish tastes even better made a day ahead. Start with it!"
             }
         }
 
-        if (normAll.contains("узвар") || normAll.contains("компот") || normAll.contains("морс") || normAll.contains("вино") || normAll.contains("punch")) {
-            return if (isUkrainian) {
-                "Постав напої охолоджуватися заздалегідь, щоб перед подачею не поспішати."
+        // 3. Sandwiches / bruschetta / tartlets -> assemble shortly before guests arrive
+        if (normAll.contains("бутерброд") || normAll.contains("брускет") || normAll.contains("тарталет") ||
+            normAll.contains("канапе") || normAll.contains("sandwich") || normAll.contains("bruschetta")
+        ) {
+            tips += if (isUkrainian) {
+                "Збирай бутерброди й брускети за 15–20 хвилин до приходу гостей, щоб хліб не розмок."
+            } else {
+                "Assemble sandwiches and bruschetta 15–20 minutes before guests arrive so the bread stays crisp."
+            }
+        }
+
+        // 4. Meat-heavy menu + event date -> thaw a day ahead / suggest fresh veg or drinks
+        val hasMeat = normAll.contains("м'яс") || normAll.contains("мяс") || normAll.contains("свинин") ||
+            normAll.contains("курк") || normAll.contains("качк") || normAll.contains("стейк") ||
+            normAll.contains("шашлик") || normAll.contains("котлет") || normAll.contains("запеч") ||
+            normAll.contains("pork") || normAll.contains("chicken") || normAll.contains("beef") || normAll.contains("steak")
+        if (hasMeat && !menu.eventDateIso.isNullOrBlank()) {
+            tips += if (isUkrainian) {
+                "Переклади м’ясо з морозилки в холодильник за добу до свята (${menu.eventDateIso}) — так воно розморозиться рівномірно."
+            } else {
+                "Move meat from the freezer to the fridge a day before the event (${menu.eventDateIso}) for even thawing."
+            }
+        } else if (hasMeat) {
+            tips += if (isUkrainian) {
+                "Замаринуй м’ясо з вечора — так основна страва вийде значно соковитішою."
+            } else {
+                "Marinate the main meat dish the night before for deeper flavor and juicier texture."
+            }
+        }
+
+        // 5. Missing drinks or fresh greens on meat-heavy menu
+        val hasDrinks = menu.courses.any { isDrinksCourse(it) && it.dishes.isNotEmpty() }
+        if (hasMeat && !hasDrinks) {
+            tips += if (isUkrainian) {
+                "Меню ситне й м’ясне — не забудь додати легкі напої або свіжу овочеву нарізку для балансу."
+            } else {
+                "This is a hearty meat-focused menu — consider adding refreshing drinks or fresh vegetables for balance."
+            }
+        } else if (hasDrinks) {
+            tips += if (isUkrainian) {
+                "Постав напої охолоджуватися заздалегідь, щоб перед подачею не шукати лід."
             } else {
                 "Chill your drinks well in advance so everything is ready before guests arrive."
             }
         }
 
-        if (normAll.contains("запеч") || normAll.contains("курк") || normAll.contains("качк") || normAll.contains("roast") || normAll.contains("bake")) {
-            return if (isUkrainian) {
-                "Замаринуй основну страву з вечора — так вона вийде ще соковитішою."
+        // 6. Larger guest count tip
+        if (menu.guestCount >= 6) {
+            tips += if (isUkrainian) {
+                "На ${menu.guestCount} гостей зручно підготувати всю нарізку та соуси заздалегідь у контейнерах — кухня залишиться чистою."
             } else {
-                "Marinate the main roast the night before for deeper flavor and juicier texture."
+                "For ${menu.guestCount} guests, prep chopping and sauces ahead in containers to keep cooking stress-free."
             }
         }
 
-        return if (isUkrainian) {
+        // 7. Always include a calm general fallback tip so rotation always has variety
+        tips += if (isUkrainian) {
             "Підготуй закуски й нарізку заздалегідь — тоді основні страви вдадуться без метушні."
         } else {
             "Prep starters and chopping ahead of time so the main courses stay stress-free."
         }
+
+        return tips.distinct()
     }
 
     private fun tokenize(normalized: String): List<String> =

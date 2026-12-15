@@ -490,6 +490,8 @@ class GeminiAiImportClient : AiImportClient {
             $ukrainianGrammarPass
             Convert imperial/US units (oz, lb, fl oz, cups, pt, qt, °F) into metric units (g, kg, ml, l, °C). Keep tsp, tbsp, pcs, pinch, to_taste only when idiomatic. In Ukrainian, ALWAYS write "дрібка" (never "щіпка") when referring to a pinch.
             For cooking oil, butter, or an oil+butter mix used for frying, pan-searing, or greasing WITHOUT an explicit quantity in the source recipe, NEVER assign "to_taste"; set amount = null and unit = "для смаження" (in Ukrainian) or "for frying" (in English). For deep-frying or oil submersion (e.g., 175–180 °C), infer a realistic metric volume in "ml" (e.g., 400–800 ml). Whenever an explicit oil/butter quantity (e.g. "2 ст. л." or "30 г") is stated in the source text, ALWAYS preserve that exact measurement.
+            NEVER round fractional quantities below 1 down to 0 (NEVER output amount = 0 or "0 pcs" / "0 шт" for lemon, onion, garlic, etc.). Preserve halves and fractions like 0.5 ("0.5 шт") or express small portions in realistic culinary units (e.g. "30 г", "2 скибочки").
+            USER CAPTION PRIORITY FOR VIDEO/PHOTO IMPORTS: When a user-provided text caption or description accompanies a video or photo, treat exact weights, ingredient lists, and steps from that text caption as TOP PRIORITY, using the video frames and audio to supplement cooking techniques, missing context, and select the best cover frame.
             STRICT ANTI-HALLUCINATION RULE:
             First classify whether the input genuinely contains a food recipe/cooking content ("RECIPE"), a multi-dish occasion/restaurant menu ("MENU"), or is NOT a recipe/cooking content ("NOT_A_RECIPE").
             If the input (photo, video, link, voice transcript, or text) is NOT a recipe, NOT cooking content, and NOT a food menu (e.g., random objects, selfies, landscapes, memes, unreadable blur, gibberish, or unrelated text), DO NOT invent, guess, or hallucinate fake ingredients, steps, or dishes. Return contentKind = "NOT_A_RECIPE", title = "", ingredients = [], steps = [].
@@ -1433,7 +1435,7 @@ class GeminiAiImportClient : AiImportClient {
             fallbacks = fallbackModels,
             provider = provider,
         )
-        val transientBackoffsMs = listOf(0L, 1_000L, 2_200L)
+        val transientBackoffsMs = listOf(0L, 1_000L)
         var lastError: Throwable? = null
 
         for ((modelIdx, modelName) in modelChain.withIndex()) {
@@ -1458,8 +1460,8 @@ class GeminiAiImportClient : AiImportClient {
                 }
                 val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
-                    connectTimeout = 20_000
-                    readTimeout = readTimeoutMs
+                    connectTimeout = 12_000
+                    readTimeout = readTimeoutMs.coerceAtMost(15_000)
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                     when (provider) {
@@ -1745,10 +1747,15 @@ class AiImportRepositoryImpl(
 
     override suspend fun importRecipe(input: AiImportInput): Result<ReviewDraft> {
         val settings = settingsRepository.observeSettings().first()
-        val provider = settings.aiProvider
-        val customBaseUrl = settings.aiCustomBaseUrl
-        val fallbacks = settings.aiFallbackModels.ifEmpty { AiModelConfig.getFallbackModels() }
         val targetLang = resolveTargetLanguageTag(settings.language)
+        val configuredProviders = AiProvider.entries.filter { secretStore.hasApiKey(it) }.toSet()
+        val providerChain = AiModelConfig.buildProviderFallbackChain(
+            activeProvider = settings.aiProvider,
+            configuredProviders = configuredProviders,
+        )
+        if (providerChain.isEmpty()) {
+            return Result.failure(IllegalStateException("API key is not configured."))
+        }
 
         if (input is AiImportInput.Url) {
             val extracted = webExtractor.fetchAndExtract(input.url)
@@ -1762,69 +1769,116 @@ class AiImportRepositoryImpl(
                     ),
                 )
             }
-            val apiKey = secretStore.readApiKey(provider)
-                ?: return Result.failure(IllegalStateException("API key is not configured."))
             val captionText = (value as? WebExtractionResult.CaptionPreview)?.extractedText ?: input.url
-            return geminiClient.generateStructuredRecipe(
-                apiKey = apiKey,
-                modelName = settings.aiModelName,
-                sourceType = SourceType.LINK,
-                promptText = captionText,
-                targetLanguageTag = targetLang,
-                sourceUrl = input.url,
-                sourceSummary = (value as? WebExtractionResult.CaptionPreview)?.pageTitle ?: input.url,
-                provider = provider,
-                customBaseUrl = customBaseUrl,
-                fallbackModels = fallbacks,
-            ).map { it.reviewDraft }
+            val sourceTitle = (value as? WebExtractionResult.CaptionPreview)?.pageTitle ?: input.url
+            return runAcrossProviders(settings, providerChain) { prov, apiKey, model, fallbacks, baseUrl ->
+                geminiClient.generateStructuredRecipe(
+                    apiKey = apiKey,
+                    modelName = model,
+                    sourceType = SourceType.LINK,
+                    promptText = captionText,
+                    targetLanguageTag = targetLang,
+                    sourceUrl = input.url,
+                    sourceSummary = sourceTitle,
+                    provider = prov,
+                    customBaseUrl = baseUrl,
+                    fallbackModels = fallbacks,
+                ).map { it.reviewDraft }
+            }
         }
 
-        val apiKey = secretStore.readApiKey(provider)
-            ?: return Result.failure(IllegalStateException("API key is not configured."))
+        return runAcrossProviders(settings, providerChain) { prov, apiKey, model, fallbacks, baseUrl ->
+            when (input) {
+                is AiImportInput.RawText -> geminiClient.generateStructuredRecipe(
+                    apiKey = apiKey,
+                    modelName = model,
+                    sourceType = if (input.sourceUrl != null) SourceType.LINK else SourceType.TEXT,
+                    promptText = input.text,
+                    targetLanguageTag = targetLang,
+                    sourceUrl = input.sourceUrl,
+                    sourceSummary = input.sourceUrl,
+                    provider = prov,
+                    customBaseUrl = baseUrl,
+                    fallbackModels = fallbacks,
+                ).map { it.reviewDraft }
 
-        return when (input) {
-            is AiImportInput.RawText -> geminiClient.generateStructuredRecipe(
-                apiKey = apiKey,
-                modelName = settings.aiModelName,
-                sourceType = if (input.sourceUrl != null) SourceType.LINK else SourceType.TEXT,
-                promptText = input.text,
-                targetLanguageTag = targetLang,
-                sourceUrl = input.sourceUrl,
-                sourceSummary = input.sourceUrl,
-                provider = provider,
-                customBaseUrl = customBaseUrl,
-                fallbackModels = fallbacks,
-            ).map { it.reviewDraft }
+                is AiImportInput.PhotoPaths -> geminiClient.generateStructuredRecipe(
+                    apiKey = apiKey,
+                    modelName = model,
+                    sourceType = SourceType.PHOTO,
+                    promptText = input.captionHint?.takeIf { it.isNotBlank() }
+                        ?.let { "USER CAPTION (TOP PRIORITY):\n$it\n\nExtract the complete recipe combining this caption with the attached photos." }
+                        ?: "Extract the recipe from these photos.",
+                    targetLanguageTag = targetLang,
+                    imageFiles = input.imagePaths.map { File(it) },
+                    sourceSummary = null,
+                    provider = prov,
+                    customBaseUrl = baseUrl,
+                    fallbackModels = fallbacks,
+                ).map { it.reviewDraft }
 
-            is AiImportInput.PhotoPaths -> geminiClient.generateStructuredRecipe(
-                apiKey = apiKey,
-                modelName = settings.aiModelName,
-                sourceType = SourceType.PHOTO,
-                promptText = input.captionHint ?: "Extract the recipe from these photos.",
-                targetLanguageTag = targetLang,
-                imageFiles = input.imagePaths.map { File(it) },
-                sourceSummary = null,
-                provider = provider,
-                customBaseUrl = customBaseUrl,
-                fallbackModels = fallbacks,
-            ).map { it.reviewDraft }
+                is AiImportInput.VideoPath -> geminiClient.generateStructuredRecipe(
+                    apiKey = apiKey,
+                    modelName = model,
+                    sourceType = SourceType.VIDEO,
+                    promptText = input.captionHint?.takeIf { it.isNotBlank() }
+                        ?.let { "USER CAPTION (TOP PRIORITY):\n$it\n\nExtract the complete recipe giving top priority to exact weights, ingredients, and steps in the caption while using the video frames/audio for cooking techniques and cover selection." }
+                        ?: "Extract the recipe from this cooking video.",
+                    targetLanguageTag = targetLang,
+                    videoFile = File(input.videoPath),
+                    fallbackFrameFiles = input.fallbackFramePaths.map { File(it) },
+                    sourceSummary = File(input.videoPath).name,
+                    provider = prov,
+                    customBaseUrl = baseUrl,
+                    fallbackModels = fallbacks,
+                ).map { it.reviewDraft }
 
-            is AiImportInput.VideoPath -> geminiClient.generateStructuredRecipe(
-                apiKey = apiKey,
-                modelName = settings.aiModelName,
-                sourceType = SourceType.VIDEO,
-                promptText = input.captionHint ?: "Extract the recipe from this cooking video.",
-                targetLanguageTag = targetLang,
-                videoFile = File(input.videoPath),
-                fallbackFrameFiles = input.fallbackFramePaths.map { File(it) },
-                sourceSummary = File(input.videoPath).name,
-                provider = provider,
-                customBaseUrl = customBaseUrl,
-                fallbackModels = fallbacks,
-            ).map { it.reviewDraft }
-
-            is AiImportInput.Url -> error("Handled above")
+                is AiImportInput.Url -> error("Handled above")
+            }
         }
+    }
+
+    private suspend fun <T> runAcrossProviders(
+        settings: ua.zbirka.app.domain.model.AppSettings,
+        providerChain: List<AiProvider>,
+        block: suspend (provider: AiProvider, apiKey: String, primaryModel: String, fallbackModels: List<String>, customBaseUrl: String) -> Result<T>,
+    ): Result<T> {
+        var lastFailure: Throwable = IllegalStateException("API key is not configured.")
+        for ((idx, prov) in providerChain.withIndex()) {
+            val apiKey = secretStore.readApiKey(prov) ?: continue
+            val isPrimary = prov == settings.aiProvider
+            val profile = settings.profileFor(prov)
+            val primaryModel = AiModelConfig.sanitizeModelName(
+                if (isPrimary) settings.aiModelName else profile.primaryModel,
+                prov,
+            )
+            val fallbacks = (if (isPrimary) settings.aiFallbackModels else profile.fallbackModels)
+                .ifEmpty { prov.defaultFallbackModels }
+            val customBaseUrl = if (isPrimary) settings.aiCustomBaseUrl else profile.customBaseUrl
+
+            if (idx > 0) {
+                AppEventLogger.log(
+                    "AI",
+                    "Cross-provider fallback -> trying ${prov.id}/$primaryModel (provider ${idx + 1}/${providerChain.size})",
+                )
+            }
+            val result = block(prov, apiKey, primaryModel, fallbacks, customBaseUrl)
+            if (result.isSuccess) return result
+
+            val err = result.exceptionOrNull()!!
+            lastFailure = err
+            if (err is NotARecipeException) {
+                return Result.failure(err)
+            }
+            val hasNext = idx < providerChain.lastIndex
+            if (hasNext) {
+                AppEventLogger.log(
+                    "AI",
+                    "Provider ${prov.id}/$primaryModel failed (${err.message}); passing request to next configured provider ${providerChain[idx + 1].id}",
+                )
+            }
+        }
+        return Result.failure(lastFailure)
     }
 
     private fun resolveTargetLanguageTag(locale: AppLocale): String {

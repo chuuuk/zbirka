@@ -135,8 +135,21 @@ object PortionScaler : DomainPolicy {
     }
 
     private fun formatSingleNumber(value: Double, unit: MeasurementUnit?): String {
+        if (value <= 0.0) return ""
         if (unit == MeasurementUnit.PCS) {
-            return round(value).toLong().toString()
+            if (value < 1.0) {
+                val snapped = snapToFriendlyFraction(value)
+                friendlyFractions.firstOrNull { abs(it.first - snapped) <= 0.04 }?.let { return it.second }
+                return String.format(java.util.Locale.US, "%.2f", snapped.coerceAtLeast(0.25))
+                    .trimEnd('0')
+                    .trimEnd('.')
+            }
+            val whole = floor(value)
+            val frac = value - whole
+            if (abs(frac - 0.5) <= 0.12) {
+                return "${whole.toLong()} ½"
+            }
+            return round(value).toLong().coerceAtLeast(1L).toString()
         }
 
         val nearestWhole = round(value)

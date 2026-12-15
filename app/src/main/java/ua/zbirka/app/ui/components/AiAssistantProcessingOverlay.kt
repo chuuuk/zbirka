@@ -36,13 +36,13 @@ import ua.zbirka.app.R
 import ua.zbirka.app.ui.theme.ZbirkaMotion
 import ua.zbirka.app.ui.theme.ZbirkaTheme
 
-private const val LOADING_PHRASE_INTERVAL_MS = 2_800L
+private const val LOADING_DOT_STEP_MS = 850L
 
 /**
- * Clean, frameless assistant processing overlay featuring the animated strawberry mascot
- * (with no circular halo/border) and rotating short localized status phrases every ~2.2s
- * centered with safe 24dp horizontal padding and word wrapping directly over a smooth
- * theme-harmonized gradient backdrop. Rendered BELOW the top notification banner.
+ * Clean, frameless assistant processing overlay featuring the two-layer floating
+ * strawberry mascot (with orbiting sparkles) and a calm progressive-dot loading copy
+ * rhythm (~850 ms per dot step, ~3.4 s per stage, holding calmly on "Refining recipe details"
+ * instead of looping "Almost ready"). Rendered BELOW the top notification banner.
  */
 @Composable
 fun AiAssistantProcessingOverlay(
@@ -55,26 +55,45 @@ fun AiAssistantProcessingOverlay(
     val spacing = ZbirkaTheme.spacing
     val sizes = ZbirkaTheme.sizes
 
-    val rotatingPhrases = listOf(
-        stringResource(R.string.ai_loading_phrase_1),
-        stringResource(R.string.ai_loading_phrase_2),
-        stringResource(R.string.ai_loading_phrase_3),
-        stringResource(R.string.ai_loading_phrase_4),
-        stringResource(R.string.ai_loading_phrase_5),
+    val mainStages = listOf(
+        stringResource(R.string.ai_loading_stage_1),
+        stringResource(R.string.ai_loading_stage_2),
+        stringResource(R.string.ai_loading_stage_3),
+        stringResource(R.string.ai_loading_stage_4),
     )
+    val refiningStage = stringResource(R.string.ai_loading_stage_refining)
 
-    var phraseIndex by remember { mutableIntStateOf(0) }
+    var stageIndex by remember { mutableIntStateOf(0) }
+    var dotCount by remember { mutableIntStateOf(0) }
+
     LaunchedEffect(visible) {
         if (!visible) {
-            phraseIndex = 0
+            stageIndex = 0
+            dotCount = 0
             return@LaunchedEffect
         }
-        phraseIndex = 0
+        stageIndex = 0
+        dotCount = 0
+        // Progress calmly through main stages: "", ".", "..", "..." (~850 ms per step = ~3.4 s each)
+        for (stage in mainStages.indices) {
+            stageIndex = stage
+            for (dots in 0..3) {
+                dotCount = dots
+                delay(LOADING_DOT_STEP_MS)
+            }
+        }
+        // Hold calmly on refining status cycling ".", "..", "..." until AI responds
+        stageIndex = mainStages.size
+        var refiningDots = 1
         while (visible) {
-            delay(LOADING_PHRASE_INTERVAL_MS)
-            phraseIndex = (phraseIndex + 1) % rotatingPhrases.size
+            dotCount = refiningDots
+            delay(LOADING_DOT_STEP_MS)
+            refiningDots = if (refiningDots >= 3) 1 else refiningDots + 1
         }
     }
+
+    val currentBasePhrase = if (stageIndex < mainStages.size) mainStages[stageIndex] else refiningStage
+    val currentDots = ".".repeat(dotCount.coerceIn(0, 3))
 
     AnimatedVisibility(
         visible = visible,
@@ -115,15 +134,15 @@ fun AiAssistantProcessingOverlay(
                 )
                 Spacer(modifier = Modifier.height(spacing.xs))
                 AnimatedContent(
-                    targetState = rotatingPhrases[phraseIndex],
+                    targetState = currentBasePhrase,
                     transitionSpec = {
                         fadeIn(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing)) togetherWith
                             fadeOut(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing))
                     },
                     label = "ai_loading_rotating_phrase",
-                ) { phrase ->
+                ) { basePhrase ->
                     Text(
-                        text = phrase,
+                        text = "$basePhrase$currentDots",
                         style = typography.sectionHeading,
                         color = colors.ink,
                         textAlign = TextAlign.Center,

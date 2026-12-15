@@ -87,7 +87,7 @@ enum class AiProvider(
         displayName = "Google Gemini",
         defaultBaseUrl = "https://generativelanguage.googleapis.com",
         defaultPrimaryModel = "gemini-3.5-flash-lite",
-        defaultFallbackModels = listOf("gemini-3.5-flash", "gemini-3.0-flash"),
+        defaultFallbackModels = listOf("gemini-3.5-flash"),
         supportsFilesApi = true,
     ),
     OPENROUTER(

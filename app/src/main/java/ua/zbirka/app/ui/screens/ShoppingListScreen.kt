@@ -6,6 +6,11 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,9 +44,11 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -88,6 +95,8 @@ fun ShoppingListScreen(
 
     var copiedFeedback by remember { mutableStateOf(false) }
     var newItemRaw by remember { mutableStateOf("") }
+    var showClearCheckedConfirm by remember { mutableStateOf(false) }
+    var showClearAllConfirm by remember { mutableStateOf(false) }
 
     val unitLabels = mapOf(
         MeasurementUnit.G to stringResource(R.string.unit_g),
@@ -271,26 +280,35 @@ fun ShoppingListScreen(
                         }
                     }
 
-                    // Clear checked / Clear all controls
+                    // Animated Clear checked (N) / Clear all controls with confirmation dialogs
                     if (items.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(spacing.sm))
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (checkedCount > 0) {
+                            AnimatedVisibility(
+                                visible = checkedCount > 0,
+                                enter = fadeIn() + expandHorizontally(),
+                                exit = fadeOut() + shrinkHorizontally(),
+                            ) {
                                 Box(
                                     modifier = Modifier
                                         .clip(shapes.chip)
-                                        .background(colors.surface)
-                                        .border(sizes.borderThin, colors.outline, shapes.chip)
-                                        .clickable(onClick = onClearChecked)
+                                        .background(colors.mascotButtonBackground)
+                                        .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
+                                        .clickable { showClearCheckedConfirm = true }
                                         .padding(horizontal = spacing.md, vertical = spacing.xs),
                                 ) {
                                     Text(
-                                        text = stringResource(R.string.shopping_clear_checked),
+                                        text = stringResource(R.string.shopping_delete_checked_count, checkedCount),
                                         style = typography.chip,
-                                        color = colors.ink,
+                                        color = colors.accent,
+                                        maxLines = 1,
+                                        softWrap = false,
                                     )
                                 }
                             }
@@ -299,13 +317,15 @@ fun ShoppingListScreen(
                                     .clip(shapes.chip)
                                     .background(colors.surface)
                                     .border(sizes.borderThin, colors.outline, shapes.chip)
-                                    .clickable(onClick = onClearAll)
+                                    .clickable { showClearAllConfirm = true }
                                     .padding(horizontal = spacing.md, vertical = spacing.xs),
                             ) {
                                 Text(
                                     text = stringResource(R.string.shopping_clear_all),
                                     style = typography.chip,
                                     color = colors.inkMuted,
+                                    maxLines = 1,
+                                    softWrap = false,
                                 )
                             }
                         }
@@ -589,6 +609,94 @@ fun ShoppingListScreen(
                     }
                 }
             }
+
+            if (showClearCheckedConfirm) {
+                AlertDialog(
+                    onDismissRequest = { showClearCheckedConfirm = false },
+                    containerColor = colors.surface,
+                    title = {
+                        Text(
+                            text = stringResource(R.string.shopping_delete_checked_confirm_title),
+                            style = typography.sectionHeading,
+                            color = colors.ink,
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = stringResource(R.string.shopping_delete_checked_confirm_body, checkedCount),
+                            style = typography.body,
+                            color = colors.inkMuted,
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                showClearCheckedConfirm = false
+                                onClearChecked()
+                            },
+                        ) {
+                            Text(
+                                text = stringResource(R.string.action_delete),
+                                style = typography.button,
+                                color = colors.accent,
+                            )
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showClearCheckedConfirm = false }) {
+                            Text(
+                                text = stringResource(R.string.shopping_keep_action),
+                                style = typography.button,
+                                color = colors.inkMuted,
+                            )
+                        }
+                    },
+                )
+            }
+
+            if (showClearAllConfirm) {
+                AlertDialog(
+                    onDismissRequest = { showClearAllConfirm = false },
+                    containerColor = colors.surface,
+                    title = {
+                        Text(
+                            text = stringResource(R.string.shopping_clear_all_confirm_title),
+                            style = typography.sectionHeading,
+                            color = colors.ink,
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = stringResource(R.string.shopping_clear_all_confirm_body, items.size),
+                            style = typography.body,
+                            color = colors.inkMuted,
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                showClearAllConfirm = false
+                                onClearAll()
+                            },
+                        ) {
+                            Text(
+                                text = stringResource(R.string.action_delete),
+                                style = typography.button,
+                                color = colors.accent,
+                            )
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showClearAllConfirm = false }) {
+                            Text(
+                                text = stringResource(R.string.shopping_keep_action),
+                                style = typography.button,
+                                color = colors.inkMuted,
+                            )
+                        }
+                    },
+                )
+            }
         }
     }
 }
@@ -605,7 +713,9 @@ private fun formatShoppingItemQuantity(
         return unitLabels[MeasurementUnit.TO_TASTE].orEmpty()
     }
     val unitText = when (effectiveUnit) {
-        MeasurementUnit.CUSTOM -> effectiveCustom.orEmpty()
+        MeasurementUnit.CUSTOM -> ua.zbirka.app.domain.policy.ShoppingListMerger
+            .pluralizeUkrainianJar(item.amount, effectiveCustom)
+            .orEmpty()
         null -> ""
         else -> unitLabels[effectiveUnit].orEmpty()
     }

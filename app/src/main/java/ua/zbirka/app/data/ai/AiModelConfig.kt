@@ -95,7 +95,6 @@ data class AiConfigBundle(
     val primaryModel: String = AiModelConfig.DEFAULT_GEMINI_MODEL,
     val fallbackModels: List<String> = listOf(
         AiModelConfig.FALLBACK_GEMINI_MODEL_1,
-        AiModelConfig.FALLBACK_GEMINI_MODEL_2,
     ),
     val apiKey: String? = null,
     val apiKeys: List<String> = emptyList(),
@@ -123,12 +122,12 @@ data class AiConfigBundle(
 object AiModelConfig {
     const val DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
     const val FALLBACK_GEMINI_MODEL_1 = "gemini-3.5-flash"
-    const val FALLBACK_GEMINI_MODEL_2 = "gemini-3.0-flash"
     const val FALLBACK_GEMINI_MODEL = FALLBACK_GEMINI_MODEL_1
 
     private val disallowedLegacyPrefixes = listOf(
         "gemini-2.5-",
         "gemini-1.5-",
+        "gemini-3.0-flash",
     )
 
     private val retryableStatusCodes = setOf(429, 502, 503, 504)
@@ -175,7 +174,6 @@ object AiModelConfig {
     @Volatile
     private var customFallbackModels: List<String> = listOf(
         FALLBACK_GEMINI_MODEL_1,
-        FALLBACK_GEMINI_MODEL_2,
     )
 
     fun getSessionWorkingModel(provider: AiProvider = AiProvider.GEMINI): String? =
@@ -202,7 +200,7 @@ object AiModelConfig {
         customFallbackModels = if (cleaned.isNotEmpty()) {
             cleaned
         } else {
-            provider.defaultFallbackModels.ifEmpty { listOf(FALLBACK_GEMINI_MODEL_1, FALLBACK_GEMINI_MODEL_2) }
+            provider.defaultFallbackModels.ifEmpty { listOf(FALLBACK_GEMINI_MODEL_1) }
         }
         clearSessionWorkingModel()
     }
@@ -235,7 +233,8 @@ object AiModelConfig {
     }
 
     /**
-     * Builds the ordered model fallback chain (`sessionCached -> primary -> fallback1 -> fallback2`).
+     * Builds the ordered model fallback chain (`sessionCached -> primary -> fallback1`).
+     * Never injects non-existent legacy models such as `gemini-3.0-flash`.
      */
     fun buildModelChain(
         primaryModel: String,
@@ -250,12 +249,38 @@ object AiModelConfig {
             fallbacks.map { it.trim() }.filter { it.isNotBlank() }.forEach { add(sanitizeModelName(it, provider)) }
             if (provider == AiProvider.GEMINI) {
                 add(FALLBACK_GEMINI_MODEL_1)
-                add(FALLBACK_GEMINI_MODEL_2)
                 add(DEFAULT_GEMINI_MODEL)
             } else {
                 provider.defaultFallbackModels.forEach { add(it) }
             }
         }.distinct()
+    }
+
+    /**
+     * Builds the ordered cross-provider fallback chain starting with the user's active provider,
+     * followed by all other configured providers in priority order (`OpenRouter` -> `Groq` -> others).
+     */
+    fun buildProviderFallbackChain(
+        activeProvider: AiProvider,
+        configuredProviders: Set<AiProvider>,
+    ): List<AiProvider> {
+        val priorityOrder = listOf(
+            AiProvider.GEMINI,
+            AiProvider.OPENROUTER,
+            AiProvider.GROQ,
+            AiProvider.MISTRAL,
+            AiProvider.OPENAI,
+            AiProvider.ANTHROPIC,
+            AiProvider.CUSTOM,
+        )
+        return buildList {
+            if (activeProvider in configuredProviders) add(activeProvider)
+            priorityOrder.forEach { candidate ->
+                if (candidate in configuredProviders && candidate != activeProvider) {
+                    add(candidate)
+                }
+            }
+        }
     }
 
     /**
@@ -348,7 +373,7 @@ object AiModelConfig {
             .map { sanitizeModelName(it, prov) }
             .distinct()
             .ifEmpty {
-                if (prov == AiProvider.GEMINI) listOf(FALLBACK_GEMINI_MODEL_1, FALLBACK_GEMINI_MODEL_2)
+                if (prov == AiProvider.GEMINI) listOf(FALLBACK_GEMINI_MODEL_1)
                 else prov.defaultFallbackModels
             }
         val cleanApiKey = decoded.apiKey?.trim()?.takeIf { it.isNotEmpty() }
@@ -434,7 +459,7 @@ object AiModelConfig {
                     .map { sanitizeModelName(it, prov) }
                     .distinct()
                     .ifEmpty {
-                        if (prov == AiProvider.GEMINI) listOf(FALLBACK_GEMINI_MODEL_1, FALLBACK_GEMINI_MODEL_2)
+                        if (prov == AiProvider.GEMINI) listOf(FALLBACK_GEMINI_MODEL_1)
                         else prov.defaultFallbackModels
                     }
                 val cleanKey = entry.apiKey?.trim()?.takeIf { it.isNotEmpty() }

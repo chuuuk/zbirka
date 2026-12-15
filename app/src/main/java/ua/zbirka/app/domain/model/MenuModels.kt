@@ -7,6 +7,7 @@ data class MenuDish(
     val note: String? = null,
     val isCooked: Boolean = false,
     val ingredients: List<Ingredient> = emptyList(),
+    val isPortionedOverride: Boolean? = null,
 )
 
 data class MenuCourse(

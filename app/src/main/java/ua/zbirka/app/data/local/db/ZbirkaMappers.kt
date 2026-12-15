@@ -334,13 +334,21 @@ object ZbirkaMappers {
                 sortOrder = if (course.order > 0) course.order else courseIdx + 1,
             )
             course.dishes.forEachIndexed { dishIdx, dish ->
+                val rawNote = dish.note
+                    ?.removePrefix("[[P1]]")
+                    ?.removePrefix("[[P0]]")
+                val encodedNote = when (dish.isPortionedOverride) {
+                    true -> "[[P1]]${rawNote.orEmpty()}"
+                    false -> "[[P0]]${rawNote.orEmpty()}"
+                    null -> rawNote
+                }
                 dishes += MenuDishEntity(
                     id = "${courseId}_dish_${dishIdx}_${dish.recipeId.value}",
                     courseId = courseId,
                     recipeId = dish.recipeId.value,
                     sortOrder = if (dish.order > 0) dish.order else dishIdx + 1,
                     servingsOverride = dish.servingsOverride,
-                    note = dish.note,
+                    note = encodedNote,
                     isCooked = dish.isCooked,
                     ingredientsJson = encodeDishIngredients(dish.ingredients),
                 )
@@ -371,13 +379,24 @@ object ZbirkaMappers {
                         dishes = c.dishes
                             .sortedBy { it.sortOrder }
                             .map { d ->
+                                val rawNote = d.note
+                                val parsedOverride = when {
+                                    rawNote?.startsWith("[[P1]]") == true -> true
+                                    rawNote?.startsWith("[[P0]]") == true -> false
+                                    else -> null
+                                }
+                                val cleanNote = rawNote
+                                    ?.removePrefix("[[P1]]")
+                                    ?.removePrefix("[[P0]]")
+                                    ?.ifEmpty { null }
                                 MenuDish(
                                     recipeId = RecipeId(d.recipeId),
                                     order = d.sortOrder,
                                     servingsOverride = d.servingsOverride,
-                                    note = d.note,
+                                    note = cleanNote,
                                     isCooked = d.isCooked,
                                     ingredients = decodeDishIngredients(d.ingredientsJson),
+                                    isPortionedOverride = parsedOverride,
                                 )
                             },
                     )

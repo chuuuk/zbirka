@@ -2,11 +2,17 @@ package ua.zbirka.app.ui.components
 
 import android.provider.Settings
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.platform.LocalDensity
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -86,18 +92,23 @@ fun StrawberryMascot(
     val shakePx: Float
     val tiltDegrees: Float
     val breathScale: Float
+    val orbitAngleDeg: Float
+    val sparkleAlpha: Float
+    val floatAmpPx = with(LocalDensity.current) { sizes.strawberryFloatAmplitude.toPx() }
 
     if (reducedMotion) {
         bobPx = 0f
         shakePx = 0f
         tiltDegrees = 0f
         breathScale = 1f
+        orbitAngleDeg = 0f
+        sparkleAlpha = 0.85f
     } else {
         val transition = rememberInfiniteTransition(label = "strawberry_mascot_$mood")
 
         val animBob by transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 0f,
+            initialValue = if (mood == StrawberryMascotMood.THINKING) -floatAmpPx else 0f,
+            targetValue = if (mood == StrawberryMascotMood.THINKING) floatAmpPx else 0f,
             animationSpec = infiniteRepeatable(
                 animation = when (mood) {
                     StrawberryMascotMood.WELCOME -> keyframes {
@@ -114,14 +125,10 @@ fun StrawberryMascot(
                         0f at 1500 using FastOutSlowInEasing
                         0f at 3400
                     }
-                    StrawberryMascotMood.THINKING -> keyframes {
-                        durationMillis = 2400
-                        0f at 0 using FastOutSlowInEasing
-                        -2.8f at 750 using FastOutSlowInEasing
-                        1.2f at 1500 using FastOutSlowInEasing
-                        0f at 2100 using FastOutSlowInEasing
-                        0f at 2400
-                    }
+                    StrawberryMascotMood.THINKING -> tween(
+                        durationMillis = 1200,
+                        easing = FastOutSlowInEasing,
+                    )
                     StrawberryMascotMood.CELEBRATE -> keyframes {
                         durationMillis = 2600
                         0f at 0 using FastOutSlowInEasing
@@ -144,9 +151,29 @@ fun StrawberryMascot(
                         0f at 2400
                     }
                 },
-                repeatMode = RepeatMode.Restart,
+                repeatMode = if (mood == StrawberryMascotMood.THINKING) RepeatMode.Reverse else RepeatMode.Restart,
             ),
             label = "mascot_bob",
+        )
+
+        val animOrbit by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "mascot_sparkle_orbit",
+        )
+
+        val animSparkleAlpha by transition.animateFloat(
+            initialValue = 0.55f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "mascot_sparkle_alpha",
         )
 
         val animShakeX by transition.animateFloat(
@@ -198,12 +225,12 @@ fun StrawberryMascot(
                         0f at 3400
                     }
                     StrawberryMascotMood.THINKING -> keyframes {
-                        durationMillis = 2400
+                        durationMillis = 2600
                         0f at 0 using FastOutSlowInEasing
-                        -4.6f at 680 using FastOutSlowInEasing
-                        4.6f at 1480 using FastOutSlowInEasing
-                        0f at 2150 using FastOutSlowInEasing
-                        0f at 2400
+                        -5.0f at 700 using FastOutSlowInEasing
+                        5.0f at 1600 using FastOutSlowInEasing
+                        0f at 2400 using FastOutSlowInEasing
+                        0f at 2600
                     }
                     StrawberryMascotMood.CELEBRATE -> keyframes {
                         durationMillis = 2600
@@ -289,7 +316,9 @@ fun StrawberryMascot(
         bobPx = animBob
         shakePx = animShakeX
         tiltDegrees = animTilt
-        breathScale = animScale
+        breathScale = if (mood == StrawberryMascotMood.THINKING) 1f else animScale
+        orbitAngleDeg = animOrbit
+        sparkleAlpha = animSparkleAlpha
     }
 
     val tintColor = if (useThemeAccent) {
@@ -344,20 +373,114 @@ fun StrawberryMascot(
                     scaleY = baseArtZoom * breathScale
                 },
         )
+        // Layer 2 for THINKING: two surrounding 4-point sparkles orbiting 360° smoothly
+        if (mood == StrawberryMascotMood.THINKING) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val cx = this.size.width / 2f
+                val cy = this.size.height / 2f
+                val orbitRadius = this.size.minDimension * 0.40f
+                val rad1 = (orbitAngleDeg - 45f) * PI / 180.0
+                val rad2 = (orbitAngleDeg + 135f) * PI / 180.0
+
+                fun drawFourPointSparkle(x: Float, y: Float, radius: Float, alpha: Float) {
+                    val inner = radius * 0.28f
+                    val path = Path().apply {
+                        moveTo(x, y - radius)
+                        quadraticTo(x + inner, y - inner, x + radius, y)
+                        quadraticTo(x + inner, y + inner, x, y + radius)
+                        quadraticTo(x - inner, y + inner, x - radius, y)
+                        quadraticTo(x - inner, y - inner, x, y - radius)
+                        close()
+                    }
+                    drawPath(path = path, color = tintColor.copy(alpha = alpha))
+                }
+
+                drawFourPointSparkle(
+                    x = cx + (orbitRadius * cos(rad1)).toFloat(),
+                    y = cy + (orbitRadius * sin(rad1)).toFloat(),
+                    radius = this.size.minDimension * 0.11f,
+                    alpha = sparkleAlpha,
+                )
+                drawFourPointSparkle(
+                    x = cx + (orbitRadius * cos(rad2)).toFloat(),
+                    y = cy + (orbitRadius * sin(rad2)).toFloat(),
+                    radius = this.size.minDimension * 0.085f,
+                    alpha = (1.55f - sparkleAlpha).coerceIn(0.45f, 1f),
+                )
+            }
+        }
     }
 }
 
 /**
  * Dedicated sparkle-strawberry AI icon variant combining the exact original strawberry
  * mascot silhouette with delicate 4-point sparkles around its top-right and bottom-left.
- * Adapts cleanly to light, dark, and accent-tinted buttons.
+ * When [isLoading] is true, runs a two-layer animation: center strawberry performs a gentle
+ * weightless float/bob (±1.5dp, -5°..+5° rotation, NO scale pulse) while the two sparkles
+ * smoothly orbit 360° over 2000ms with subtle alpha shimmer.
  */
 @Composable
 fun SparkleStrawberryIcon(
     tint: Color = ZbirkaTheme.colors.accent,
     size: Dp = ZbirkaTheme.sizes.iconLg,
+    isLoading: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val floatAmpPx = with(LocalDensity.current) { ZbirkaTheme.sizes.strawberryFloatAmplitude.toPx() }
+    val floatY: Float
+    val floatRot: Float
+    val orbitDeg: Float
+    val shimmerAlpha: Float
+
+    if (isLoading) {
+        val inf = rememberInfiniteTransition(label = "sparkle_strawberry_loading")
+        val animY by inf.animateFloat(
+            initialValue = -floatAmpPx,
+            targetValue = floatAmpPx,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "strawberry_float_y",
+        )
+        val animRot by inf.animateFloat(
+            initialValue = -5f,
+            targetValue = 5f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1400, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "strawberry_float_rot",
+        )
+        val animOrbit by inf.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "strawberry_sparkle_orbit",
+        )
+        val animAlpha by inf.animateFloat(
+            initialValue = 0.55f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "strawberry_sparkle_alpha",
+        )
+        floatY = animY
+        floatRot = animRot
+        orbitDeg = animOrbit
+        shimmerAlpha = animAlpha
+    } else {
+        floatY = 0f
+        floatRot = 0f
+        orbitDeg = 0f
+        shimmerAlpha = 1f
+    }
+
     Box(
         modifier = modifier.size(size),
         contentAlignment = Alignment.Center,
@@ -370,6 +493,8 @@ fun SparkleStrawberryIcon(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
+                    translationY = floatY
+                    rotationZ = floatRot
                     scaleX = 1.24f
                     scaleY = 1.24f
                 },
@@ -378,7 +503,7 @@ fun SparkleStrawberryIcon(
             val w = this.size.width
             val h = this.size.height
 
-            fun drawFourPointSparkle(cx: Float, cy: Float, radius: Float) {
+            fun drawFourPointSparkle(cx: Float, cy: Float, radius: Float, alpha: Float) {
                 val inner = radius * 0.28f
                 val path = Path().apply {
                     moveTo(cx, cy - radius)
@@ -388,12 +513,32 @@ fun SparkleStrawberryIcon(
                     quadraticTo(cx - inner, cy - inner, cx, cy - radius)
                     close()
                 }
-                drawPath(path = path, color = tint)
+                drawPath(path = path, color = tint.copy(alpha = alpha))
             }
 
-            // Two crisp 4-point AI sparkles framing the exact strawberry mascot
-            drawFourPointSparkle(cx = w * 0.84f, cy = h * 0.18f, radius = w * 0.16f)
-            drawFourPointSparkle(cx = w * 0.16f, cy = h * 0.80f, radius = w * 0.11f)
+            if (isLoading) {
+                val cx = w / 2f
+                val cy = h / 2f
+                val orbitR = this.size.minDimension * 0.42f
+                val rad1 = (orbitDeg - 45f) * PI / 180.0
+                val rad2 = (orbitDeg + 135f) * PI / 180.0
+                drawFourPointSparkle(
+                    cx = cx + (orbitR * cos(rad1)).toFloat(),
+                    cy = cy + (orbitR * sin(rad1)).toFloat(),
+                    radius = w * 0.15f,
+                    alpha = shimmerAlpha,
+                )
+                drawFourPointSparkle(
+                    cx = cx + (orbitR * cos(rad2)).toFloat(),
+                    cy = cy + (orbitR * sin(rad2)).toFloat(),
+                    radius = w * 0.11f,
+                    alpha = (1.55f - shimmerAlpha).coerceIn(0.45f, 1f),
+                )
+            } else {
+                // Two crisp 4-point AI sparkles framing the exact strawberry mascot
+                drawFourPointSparkle(cx = w * 0.84f, cy = h * 0.18f, radius = w * 0.16f, alpha = 1f)
+                drawFourPointSparkle(cx = w * 0.16f, cy = h * 0.80f, radius = w * 0.11f, alpha = 1f)
+            }
         }
     }
 }

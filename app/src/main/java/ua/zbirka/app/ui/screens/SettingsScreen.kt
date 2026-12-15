@@ -1366,12 +1366,14 @@ fun SettingsScreen(
                                 style = typography.cardTitle,
                                 color = colors.ink,
                             )
+                            val recipesPluralText = pluralStringResource(
+                                R.plurals.library_recipes_count_plural,
+                                recipeCount,
+                                recipeCount,
+                            )
+                            val menusWord = stringResource(R.string.tab_menus).lowercase()
                             Text(
-                                text = stringResource(
-                                    R.string.settings_library_hub_subtitle,
-                                    recipeCount,
-                                    activeMenusCount,
-                                ),
+                                text = "$recipesPluralText · $activeMenusCount $menusWord",
                                 style = typography.caption,
                                 color = colors.inkMuted,
                                 maxLines = 1,
@@ -1394,7 +1396,25 @@ fun SettingsScreen(
                             fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)),
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(spacing.md)) {
-                            HorizontalDivider(thickness = sizes.borderThin, color = colors.blockBorder)
+                            androidx.compose.foundation.Canvas(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(sizes.borderThin),
+                            ) {
+                                drawLine(
+                                    color = colors.outlineStrong.copy(alpha = 0.45f),
+                                    start = androidx.compose.ui.geometry.Offset(0f, size.height / 2f),
+                                    end = androidx.compose.ui.geometry.Offset(size.width, size.height / 2f),
+                                    strokeWidth = sizes.borderThin.toPx(),
+                                    pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(
+                                        floatArrayOf(
+                                            sizes.dashedBorderDashLength.toPx(),
+                                            sizes.dashedBorderGapLength.toPx(),
+                                        ),
+                                        0f,
+                                    ),
+                                )
+                            }
 
                             // 1. Export backup
                             Row(

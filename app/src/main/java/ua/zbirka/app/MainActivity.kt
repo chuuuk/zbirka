@@ -407,6 +407,7 @@ private fun ZbirkaAppRoot(
     var activeAiImportKind by remember { mutableStateOf(AiImportKind.LINK) }
     var savedConfirmationTitle by remember { mutableStateOf<String?>(null) }
     var pendingDuplicateDraft by remember { mutableStateOf<Pair<RecipeDraft, DuplicateRecipeMatch>?>(null) }
+    var pendingMediaCaptionImport by remember { mutableStateOf<Pair<Boolean, List<Uri>>?>(null) }
     var aiErrorMessage by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(savedConfirmationTitle) {
@@ -769,9 +770,52 @@ private fun ZbirkaAppRoot(
         }
     }
 
-    fun processPhotoUris(uris: List<Uri>) {
+    suspend fun <T> runAcrossConfiguredProviders(
+        block: suspend (
+            provider: ua.zbirka.app.domain.model.AiProvider,
+            apiKey: String,
+            primaryModel: String,
+            fallbackModels: List<String>,
+            customBaseUrl: String,
+        ) -> Result<T>,
+    ): Result<T> {
+        val providerChain = AiModelConfig.buildProviderFallbackChain(
+            activeProvider = settings.aiProvider,
+            configuredProviders = configuredProviders,
+        )
+        if (providerChain.isEmpty()) {
+            return Result.failure(IllegalStateException(localizedContext.getString(R.string.settings_ai_key_missing)))
+        }
+        var lastErr: Throwable = IllegalStateException(localizedContext.getString(R.string.settings_ai_key_missing))
+        for ((idx, prov) in providerChain.withIndex()) {
+            val key = container.secretStore.readApiKey(prov) ?: continue
+            val isPrimary = prov == settings.aiProvider
+            val profile = settings.profileFor(prov)
+            val model = AiModelConfig.sanitizeModelName(
+                if (isPrimary) settings.aiModelName else profile.primaryModel,
+                prov,
+            )
+            val fallbacks = (if (isPrimary) activeFallbacks else profile.fallbackModels)
+                .ifEmpty { prov.defaultFallbackModels }
+            val baseUrl = if (isPrimary) settings.aiCustomBaseUrl else profile.customBaseUrl
+            if (idx > 0) {
+                AppEventLogger.log("AI", "Cross-provider fallback -> switching to ${prov.id}/$model")
+            }
+            val res = block(prov, key, model, fallbacks, baseUrl)
+            if (res.isSuccess) return res
+            val err = res.exceptionOrNull()!!
+            lastErr = err
+            if (err is ua.zbirka.app.domain.model.NotARecipeException) return Result.failure(err)
+            if (idx < providerChain.lastIndex) {
+                AppEventLogger.log("AI", "Provider ${prov.id}/$model failed (${err.message}); falling back to ${providerChain[idx + 1].id}")
+            }
+        }
+        return Result.failure(lastErr)
+    }
+
+    fun processPhotoUris(uris: List<Uri>, captionHint: String? = null) {
         if (uris.isEmpty()) return
-        lastFailedInput = { processPhotoUris(uris) }
+        lastFailedInput = { processPhotoUris(uris, captionHint) }
         if (!container.networkChecker.isOnline()) {
             aiErrorMessage = localizedContext.getString(R.string.offline_ai_unavailable)
             return
@@ -780,8 +824,7 @@ private fun ZbirkaAppRoot(
             activeAiImportKind = AiImportKind.PHOTO
             isProcessingAi = true
             aiErrorMessage = null
-            val apiKey = container.secretStore.readApiKey(settings.aiProvider)
-            if (apiKey == null) {
+            if (configuredProviders.isEmpty()) {
                 isProcessingAi = false
                 aiErrorMessage = localizedContext.getString(R.string.settings_ai_key_missing)
                 return@launch
@@ -789,18 +832,23 @@ private fun ZbirkaAppRoot(
             val tempFiles = uris.take(GeminiAiImportClient.MAX_PHOTOS)
                 .mapNotNull { copyUriToTempFile(it, "ai_photo", "jpg") }
             val photoSummary = localizedContext.getString(R.string.import_photos_summary, tempFiles.size)
-            val result = container.geminiAiImportClient.generateStructuredRecipe(
-                apiKey = apiKey,
-                modelName = settings.aiModelName,
-                sourceType = SourceType.PHOTO,
-                promptText = "Extract the recipe from these photos.",
-                targetLanguageTag = activeLanguageTag,
-                imageFiles = tempFiles,
-                sourceSummary = photoSummary,
-                provider = settings.aiProvider,
-                customBaseUrl = settings.aiCustomBaseUrl,
-                fallbackModels = activeFallbacks,
-            )
+            val effectivePrompt = captionHint?.trim()?.takeIf { it.isNotEmpty() }
+                ?.let { "USER CAPTION (TOP PRIORITY):\n$it\n\nExtract the complete recipe combining this caption with the attached photos." }
+                ?: "Extract the recipe from these photos."
+            val result = runAcrossConfiguredProviders { prov, key, model, fallbacks, baseUrl ->
+                container.geminiAiImportClient.generateStructuredRecipe(
+                    apiKey = key,
+                    modelName = model,
+                    sourceType = SourceType.PHOTO,
+                    promptText = effectivePrompt,
+                    targetLanguageTag = activeLanguageTag,
+                    imageFiles = tempFiles,
+                    sourceSummary = photoSummary,
+                    provider = prov,
+                    customBaseUrl = baseUrl,
+                    fallbackModels = fallbacks,
+                )
+            }
             isProcessingAi = false
             result.onSuccess { parsed ->
                 if (parsed.isDetectedMenu && parsed.detectedMenuPlan != null) {
@@ -851,9 +899,9 @@ private fun ZbirkaAppRoot(
         }
     }
 
-    fun processVideoUri(uri: Uri) {
-        lastFailedInput = { processVideoUri(uri) }
-        AppEventLogger.log("LINK", "Start Video import from local URI")
+    fun processVideoUri(uri: Uri, captionHint: String? = null) {
+        lastFailedInput = { processVideoUri(uri, captionHint) }
+        AppEventLogger.log("LINK", "Start Video import from local URI (hasCaption=${!captionHint.isNullOrBlank()})")
         if (!container.networkChecker.isOnline()) {
             AppEventLogger.log("LINK", "Aborted Video import: device is offline")
             aiErrorMessage = localizedContext.getString(R.string.offline_ai_unavailable)
@@ -873,7 +921,7 @@ private fun ZbirkaAppRoot(
                     return@launch
                 }
                 val sizeKb = (tempFile.length() / 1024L).coerceAtLeast(1L)
-                AppEventLogger.log("LINK", "Video copied for Gemini upload (${sizeKb} KB)")
+                AppEventLogger.log("LINK", "Video copied for AI analysis (${sizeKb} KB)")
                 val candidateFrames = container.mediaStorage.extractVideoCandidateFrames(tempFile, maxFrames = 7)
                 val extractedCoverPath = candidateFrames.lastOrNull()
                     ?: container.mediaStorage.extractVideoCoverFrame(tempFile).getOrNull()
@@ -888,6 +936,7 @@ private fun ZbirkaAppRoot(
                 val result = container.aiImportRepository.importRecipe(
                     AiImportInput.VideoPath(
                         videoPath = tempFile.absolutePath,
+                        captionHint = captionHint?.trim()?.takeIf { it.isNotEmpty() },
                         fallbackFramePaths = absoluteFallbackFrames,
                     ),
                 )
@@ -990,13 +1039,13 @@ private fun ZbirkaAppRoot(
     val photoImportPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetMultipleContents(),
     ) { uris ->
-        if (uris.isNotEmpty()) processPhotoUris(uris)
+        if (uris.isNotEmpty()) pendingMediaCaptionImport = false to uris
     }
 
     val videoImportPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent(),
     ) { uri ->
-        if (uri != null) processVideoUri(uri)
+        if (uri != null) pendingMediaCaptionImport = true to listOf(uri)
     }
 
     var pendingCameraPhotoUri by remember { mutableStateOf<Uri?>(null) }
@@ -1007,7 +1056,7 @@ private fun ZbirkaAppRoot(
         val capturedUri = pendingCameraPhotoUri
         pendingCameraPhotoUri = null
         if (success && capturedUri != null) {
-            processPhotoUris(listOf(capturedUri))
+            pendingMediaCaptionImport = false to listOf(capturedUri)
         }
     }
 
@@ -1045,9 +1094,9 @@ private fun ZbirkaAppRoot(
         if (uri != null) {
             val mime = baseContext.contentResolver.getType(uri).orEmpty()
             if (mime.startsWith("video/", ignoreCase = true)) {
-                processVideoUri(uri)
+                pendingMediaCaptionImport = true to listOf(uri)
             } else {
-                processPhotoUris(listOf(uri))
+                pendingMediaCaptionImport = false to listOf(uri)
             }
         }
     }
@@ -1072,8 +1121,8 @@ private fun ZbirkaAppRoot(
         when (payload) {
             is SharedIntakePayload.Url -> processLinkOrTextInput(payload.url)
             is SharedIntakePayload.Text -> processLinkOrTextInput(payload.text)
-            is SharedIntakePayload.Images -> processPhotoUris(payload.uriStrings.map(Uri::parse))
-            is SharedIntakePayload.Video -> processVideoUri(Uri.parse(payload.uriString))
+            is SharedIntakePayload.Images -> pendingMediaCaptionImport = false to payload.uriStrings.map(Uri::parse)
+            is SharedIntakePayload.Video -> pendingMediaCaptionImport = true to listOf(Uri.parse(payload.uriString))
         }
     }
 
@@ -1940,6 +1989,71 @@ private fun ZbirkaAppRoot(
                                         mediaStorage = container.mediaStorage,
                                     )
                                 },
+                                onRegenerateWithCaption = if (
+                                    route.reviewDraft.draft.sourceType == SourceType.VIDEO ||
+                                    route.reviewDraft.draft.sourceType == SourceType.PHOTO ||
+                                    route.candidateCoverPaths.isNotEmpty()
+                                ) {
+                                    { newCaption ->
+                                        scope.launch {
+                                            activeAiImportKind = if (route.reviewDraft.draft.sourceType == SourceType.VIDEO) {
+                                                AiImportKind.VIDEO
+                                            } else {
+                                                AiImportKind.PHOTO
+                                            }
+                                            isProcessingAi = true
+                                            val frameFiles = buildList {
+                                                route.candidateCoverPaths.forEach { rel ->
+                                                    File(baseContext.filesDir, rel.trim().removePrefix("/"))
+                                                        .takeIf { it.exists() }
+                                                        ?.let { add(it) }
+                                                }
+                                                route.reviewDraft.draft.coverImagePath?.let { rel ->
+                                                    File(baseContext.filesDir, rel.trim().removePrefix("/"))
+                                                        .takeIf { it.exists() }
+                                                        ?.let { add(it) }
+                                                }
+                                            }.distinctBy { it.absolutePath }.take(GeminiAiImportClient.MAX_PHOTOS)
+                                            val regenPrompt = "USER CAPTION (TOP PRIORITY):\n$newCaption\n\n" +
+                                                "Regenerate the complete recipe giving top priority to exact weights, ingredients, and steps from this caption while using the attached frames for cooking techniques and cover selection."
+                                            val regenRes = runAcrossConfiguredProviders { prov, key, model, fallbacks, baseUrl ->
+                                                container.geminiAiImportClient.generateStructuredRecipe(
+                                                    apiKey = key,
+                                                    modelName = model,
+                                                    sourceType = route.reviewDraft.draft.sourceType,
+                                                    promptText = regenPrompt,
+                                                    targetLanguageTag = activeLanguageTag,
+                                                    imageFiles = frameFiles,
+                                                    sourceSummary = route.reviewDraft.sourceSummary,
+                                                    provider = prov,
+                                                    customBaseUrl = baseUrl,
+                                                    fallbackModels = fallbacks,
+                                                )
+                                            }
+                                            isProcessingAi = false
+                                            regenRes.onSuccess { parsed ->
+                                                val preservedCover = editorCoverImagePath
+                                                    ?: route.reviewDraft.draft.coverImagePath
+                                                    ?: route.candidateCoverPaths.lastOrNull()
+                                                val updatedReview = parsed.reviewDraft.copy(
+                                                    draft = parsed.reviewDraft.draft.copy(coverImagePath = preservedCover),
+                                                )
+                                                backStack = backStack.pop().push(
+                                                    ZbirkaRoute.ReviewGate(
+                                                        reviewDraft = updatedReview,
+                                                        candidateCoverPaths = route.candidateCoverPaths,
+                                                        existingRecipeId = route.existingRecipeId,
+                                                    ),
+                                                )
+                                            }.onFailure { err ->
+                                                AppEventLogger.logException("AI", "Caption regeneration failed", err)
+                                                handleImportFailure(err)
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
                                 onCancel = {
                                     editorCoverImagePath = null
                                     coverExplicitlyRemoved = false
@@ -2550,24 +2664,25 @@ private fun ZbirkaAppRoot(
                                 isUkrainian = activeLanguageTag.startsWith("uk"),
                                 hasApiKey = hasApiKey,
                                 onGenerateDishIngredients = { dishName, guests ->
-                                    val apiKey = container.secretStore.readApiKey(settings.aiProvider)
-                                    if (apiKey.isNullOrBlank()) {
+                                    if (configuredProviders.isEmpty()) {
                                         Result.failure(
                                             IllegalStateException(
                                                 localizedContext.getString(R.string.menu_dish_ai_no_key),
                                             ),
                                         )
                                     } else {
-                                        container.geminiAiImportClient.generateDishIngredients(
-                                            apiKey = apiKey,
-                                            modelName = settings.aiModelName,
-                                            dishName = dishName,
-                                            guestCount = guests,
-                                            targetLanguageTag = activeLanguageTag,
-                                            provider = settings.aiProvider,
-                                            customBaseUrl = settings.aiCustomBaseUrl,
-                                            fallbackModels = activeFallbacks,
-                                        ).fold(
+                                        runAcrossConfiguredProviders { prov, key, model, fallbacks, baseUrl ->
+                                            container.geminiAiImportClient.generateDishIngredients(
+                                                apiKey = key,
+                                                modelName = model,
+                                                dishName = dishName,
+                                                guestCount = guests,
+                                                targetLanguageTag = activeLanguageTag,
+                                                provider = prov,
+                                                customBaseUrl = baseUrl,
+                                                fallbackModels = fallbacks,
+                                            )
+                                        }.fold(
                                             onSuccess = { Result.success(it) },
                                             onFailure = { err ->
                                                 Result.failure(
@@ -2671,24 +2786,25 @@ private fun ZbirkaAppRoot(
                                     isUkrainian = activeLanguageTag.startsWith("uk"),
                                     hasApiKey = hasApiKey,
                                     onGenerateDishIngredients = { dishName, guests ->
-                                        val apiKey = container.secretStore.readApiKey(settings.aiProvider)
-                                        if (apiKey.isNullOrBlank()) {
+                                        if (configuredProviders.isEmpty()) {
                                             Result.failure(
                                                 IllegalStateException(
                                                     localizedContext.getString(R.string.menu_dish_ai_no_key),
                                                 ),
                                             )
                                         } else {
-                                            container.geminiAiImportClient.generateDishIngredients(
-                                                apiKey = apiKey,
-                                                modelName = settings.aiModelName,
-                                                dishName = dishName,
-                                                guestCount = guests,
-                                                targetLanguageTag = activeLanguageTag,
-                                                provider = settings.aiProvider,
-                                                customBaseUrl = settings.aiCustomBaseUrl,
-                                                fallbackModels = activeFallbacks,
-                                            ).fold(
+                                            runAcrossConfiguredProviders { prov, key, model, fallbacks, baseUrl ->
+                                                container.geminiAiImportClient.generateDishIngredients(
+                                                    apiKey = key,
+                                                    modelName = model,
+                                                    dishName = dishName,
+                                                    guestCount = guests,
+                                                    targetLanguageTag = activeLanguageTag,
+                                                    provider = prov,
+                                                    customBaseUrl = baseUrl,
+                                                    fallbackModels = fallbacks,
+                                                )
+                                            }.fold(
                                                 onSuccess = { Result.success(it) },
                                                 onFailure = { err ->
                                                     Result.failure(
@@ -3664,6 +3780,25 @@ private fun ZbirkaAppRoot(
                                 }
                             }
                         },
+                    )
+                }
+
+                // Intermediate caption sheet for Video & Photo imports (optional TikTok/Reels/Shorts caption)
+                val pendingMedia = pendingMediaCaptionImport
+                if (pendingMedia != null) {
+                    val (isVideoImport, mediaUris) = pendingMedia
+                    ua.zbirka.app.ui.components.MediaImportCaptionSheet(
+                        isVideo = isVideoImport,
+                        mediaUris = mediaUris,
+                        onRecognize = { caption ->
+                            pendingMediaCaptionImport = null
+                            if (isVideoImport) {
+                                mediaUris.firstOrNull()?.let { processVideoUri(it, caption) }
+                            } else {
+                                processPhotoUris(mediaUris, caption)
+                            }
+                        },
+                        onDismiss = { pendingMediaCaptionImport = null },
                     )
                 }
 
