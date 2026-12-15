@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -58,6 +60,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ua.zbirka.app.R
@@ -97,10 +100,10 @@ fun CoverPhotoSearchSheet(
     var downloadingId by remember { mutableStateOf<String?>(null) }
     var hasSearchedOnce by remember { mutableStateOf(false) }
 
-    fun triggerSearch(targetQuery: String) {
+    fun triggerSearch(targetQuery: String, hideKeyboard: Boolean = false) {
         val clean = targetQuery.trim()
-        if (clean.isEmpty()) return
-        keyboardController?.hide()
+        if (clean.length < 2) return
+        if (hideKeyboard) keyboardController?.hide()
         scope.launch {
             isSearching = true
             searchError = null
@@ -115,10 +118,17 @@ fun CoverPhotoSearchSheet(
         }
     }
 
-    LaunchedEffect(initialQuery) {
-        if (initialQuery.isNotBlank()) {
-            triggerSearch(initialQuery)
+    // Live debounced auto-search (450ms) whenever the user types >= 2 characters
+    LaunchedEffect(query) {
+        val clean = query.trim()
+        if (clean.length >= 2) {
+            delay(450L)
+            triggerSearch(clean, hideKeyboard = false)
         }
+    }
+
+    val suggestionChips = remember(initialQuery) {
+        WebImageSearchClient.buildSuggestionChips(initialQuery)
     }
 
     ModalBottomSheet(
@@ -198,8 +208,10 @@ fun CoverPhotoSearchSheet(
                             textStyle = typography.body.copy(color = colors.ink),
                             cursorBrush = SolidColor(colors.accent),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = { triggerSearch(query) }),
-                            modifier = Modifier.fillMaxWidth(),
+                            keyboardActions = KeyboardActions(onSearch = { triggerSearch(query, hideKeyboard = true) }),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
                         )
                     }
                     if (query.isNotEmpty()) {
@@ -225,7 +237,7 @@ fun CoverPhotoSearchSheet(
                         .size(sizes.searchBarHeight)
                         .clip(shapes.button)
                         .background(if (query.isNotBlank() && !isSearching) colors.accent else colors.surfaceMuted)
-                        .clickable(enabled = query.isNotBlank() && !isSearching) { triggerSearch(query) },
+                        .clickable(enabled = query.isNotBlank() && !isSearching) { triggerSearch(query, hideKeyboard = true) },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -234,6 +246,42 @@ fun CoverPhotoSearchSheet(
                         tint = if (query.isNotBlank() && !isSearching) colors.onAccent else colors.inkMuted,
                         modifier = Modifier.size(sizes.iconMd),
                     )
+                }
+            }
+
+            // Quick tappable query suggestion chips
+            if (suggestionChips.size > 1) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                ) {
+                    suggestionChips.forEach { chip ->
+                        val active = query.trim().equals(chip, ignoreCase = true)
+                        Box(
+                            modifier = Modifier
+                                .clip(shapes.chip)
+                                .background(if (active) colors.accent else colors.background)
+                                .border(
+                                    sizes.borderThin,
+                                    if (active) colors.accent else colors.cardBorder,
+                                    shapes.chip,
+                                )
+                                .clickable {
+                                    query = chip
+                                    triggerSearch(chip, hideKeyboard = true)
+                                }
+                                .padding(horizontal = spacing.sm, vertical = spacing.xxs),
+                        ) {
+                            Text(
+                                text = chip,
+                                style = typography.caption,
+                                color = if (active) colors.onAccent else colors.ink,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
             }
 

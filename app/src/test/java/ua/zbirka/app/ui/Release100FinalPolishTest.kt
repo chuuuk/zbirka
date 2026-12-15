@@ -70,8 +70,8 @@ class Release100FinalPolishTest {
     @Test
     fun release100VersionAboutCopyDomainPurityAndTokenDisciplineHold() {
         val gradleKts = File("build.gradle.kts").readText()
-        assertTrue(gradleKts.contains("""val appVersionName = "1.3.1""""))
-        assertTrue(gradleKts.contains("val appVersionCode = 23"))
+        assertTrue(gradleKts.contains("""val appVersionName = "1.3.2""""))
+        assertTrue(gradleKts.contains("val appVersionCode = 24"))
 
         val ukXml = File("src/main/res/values-uk/strings.xml").readText()
         val enXml = File("src/main/res/values/strings.xml").readText()

@@ -185,6 +185,52 @@ object IngredientParser : DomainPolicy {
         "mushrooms" to "mushroom",
     )
 
+    data class ParsedQuantity(
+        val amount: Double? = null,
+        val amountMax: Double? = null,
+        val unit: MeasurementUnit? = null,
+        val customUnit: String? = null,
+    )
+
+    /**
+     * Parses a standalone quantity/unit string (e.g. "200 г", "1шт", "1.5ст.л.", "для смаження", "за смаком")
+     * WITHOUT touching or re-parsing the ingredient name — preventing space-deletion merging bugs.
+     */
+    fun parseQuantityOnly(rawQty: String): ParsedQuantity {
+        val clean = rawQty.trim()
+        if (clean.isEmpty()) return ParsedQuantity()
+        val lower = clean.lowercase()
+        if (UnitTokenNormalizer.isToTasteToken(lower)) {
+            return ParsedQuantity(unit = MeasurementUnit.TO_TASTE)
+        }
+        if (lower == "для смаження" || lower == "for frying") {
+            return ParsedQuantity(unit = MeasurementUnit.CUSTOM, customUnit = clean)
+        }
+        // Match optional leading number (even without space before unit, e.g. "1шт", "200г", "1.5ст.л.")
+        val compactRegex = Regex("^(\\d+(?:[.,]\\d+)?)(?:\\s*[–—-]\\s*(\\d+(?:[.,]\\d+)?))?\\s*(.*)$")
+        val match = compactRegex.find(clean)
+        if (match != null) {
+            val amount = match.groupValues[1].replace(',', '.').toDoubleOrNull()
+            val amountMax = match.groupValues[2].takeIf { it.isNotBlank() }?.replace(',', '.')?.toDoubleOrNull()
+            val unitPart = match.groupValues[3].trim()
+            if (unitPart.isEmpty()) {
+                return ParsedQuantity(amount = amount, amountMax = amountMax)
+            }
+            val canonical = UnitTokenNormalizer.resolveUnitToken(unitPart)
+            return if (canonical != null) {
+                ParsedQuantity(amount = amount, amountMax = amountMax, unit = canonical)
+            } else {
+                ParsedQuantity(amount = amount, amountMax = amountMax, unit = MeasurementUnit.CUSTOM, customUnit = unitPart)
+            }
+        }
+        val canonicalUnitOnly = UnitTokenNormalizer.resolveUnitToken(clean)
+        return if (canonicalUnitOnly != null) {
+            ParsedQuantity(unit = canonicalUnitOnly)
+        } else {
+            ParsedQuantity(unit = MeasurementUnit.CUSTOM, customUnit = clean)
+        }
+    }
+
     fun parse(rawLine: String, id: String = ""): Ingredient {
         val original = rawLine.trim()
         if (original.isEmpty()) {

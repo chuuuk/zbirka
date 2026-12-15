@@ -3,6 +3,8 @@ package ua.zbirka.app.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -13,11 +15,14 @@ import androidx.compose.animation.slideOutVertically
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,11 +65,13 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -76,6 +83,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
@@ -117,6 +125,7 @@ import ua.zbirka.app.ui.components.SparkleStrawberryIcon
 import ua.zbirka.app.ui.components.StrawberryMascot
 import ua.zbirka.app.ui.components.StrawberryMascotMood
 import ua.zbirka.app.ui.components.TitleOnlyAiHelperSheet
+import ua.zbirka.app.ui.components.UnsavedChangesSheet
 import ua.zbirka.app.ui.components.ZbirkaNotificationBanner
 import ua.zbirka.app.ui.components.ZbirkaScreenSurface
 import ua.zbirka.app.ui.components.difficultyLabel
@@ -256,8 +265,10 @@ fun ManualRecipeEditorScreen(
         mutableStateOf(coverImagePath ?: initialDraft?.coverImagePath)
     }
     var showCoverCropDialog by remember { mutableStateOf(false) }
+    var showDeleteCoverConfirm by remember { mutableStateOf(false) }
     var showPhotoSearchSheet by remember { mutableStateOf(false) }
     var showTitleOnlyAiSheet by remember { mutableStateOf(false) }
+    var showUnsavedChangesSheet by remember { mutableStateOf(false) }
     var editingIngredientIdx by remember(draftId) { mutableStateOf<Int?>(null) }
     var editIngredientName by remember { mutableStateOf("") }
     var editIngredientQty by remember { mutableStateOf("") }
@@ -408,10 +419,10 @@ fun ManualRecipeEditorScreen(
         description.isBlank() &&
         activeCoverImagePath == null &&
         plainRecipeText.isBlank()
-    val shouldPersistDraft = hasActualChanges && validation.shouldAutoSave && !isTitleOnlyEntry
+    val shouldPersistDraft = !isEditingExistingRecipe && hasActualChanges && validation.shouldAutoSave && !isTitleOnlyEntry
 
-    // Automatic local draft autosave only when the user actually modified fields beyond a bare title
-    LaunchedEffect(currentSnapshot, isTitleOnlyEntry) {
+    // Never silently spawn a draft when editing an existing recipe; auto-save only new non-title-only drafts
+    LaunchedEffect(currentSnapshot, shouldPersistDraft) {
         if (shouldPersistDraft) {
             onAutoSaveDraft(currentDraft)
         }
@@ -422,14 +433,21 @@ fun ManualRecipeEditorScreen(
             showTitleOnlyAiSheet = true
             return
         }
-        if (shouldPersistDraft) {
-            onAutoSaveDraft(buildCurrentDraft())
+        if (hasActualChanges) {
+            showUnsavedChangesSheet = true
+            return
         }
         onBack()
     }
 
-    BackHandler(enabled = !showTitleOnlyAiSheet && !showPhotoSearchSheet) {
+    BackHandler(enabled = !showTitleOnlyAiSheet && !showPhotoSearchSheet && !showUnsavedChangesSheet) {
         handleEditorBack()
+    }
+
+    val editorContextForOil = LocalContext.current
+    val isUkForOil = remember(editorContextForOil) {
+        val lang = editorContextForOil.resources.configuration.locales.get(0)?.language.orEmpty()
+        lang.isBlank() || lang.equals("uk", ignoreCase = true)
     }
 
     fun commitInlineIngredientEdit(index: Int) {
@@ -438,19 +456,24 @@ fun ManualRecipeEditorScreen(
         if (cleanName.isNotEmpty()) {
             val cleanQty = editIngredientQty.trim()
             val updated = if (cleanQty.isBlank()) {
+                val isOil = ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy.isFryingOilOrFat(cleanName)
                 existing.copy(
                     name = cleanName,
                     normalizedName = IngredientParser.normalizeIngredientName(cleanName),
                     amount = null,
                     amountMax = null,
-                    unit = ua.zbirka.app.domain.model.MeasurementUnit.TO_TASTE,
-                    customUnit = null,
+                    unit = if (isOil) ua.zbirka.app.domain.model.MeasurementUnit.CUSTOM else ua.zbirka.app.domain.model.MeasurementUnit.TO_TASTE,
+                    customUnit = if (isOil) (if (isUkForOil) "для смаження" else "for frying") else null,
                 )
             } else {
-                val parsed = IngredientParser.parse("$cleanName $cleanQty", id = existing.id)
-                parsed.copy(
+                val parsedQty = IngredientParser.parseQuantityOnly(cleanQty)
+                existing.copy(
                     name = cleanName,
                     normalizedName = IngredientParser.normalizeIngredientName(cleanName),
+                    amount = parsedQty.amount,
+                    amountMax = parsedQty.amountMax,
+                    unit = parsedQty.unit,
+                    customUnit = parsedQty.customUnit,
                     suggestedUnits = existing.suggestedUnits,
                 )
             }
@@ -559,7 +582,9 @@ fun ManualRecipeEditorScreen(
                     }
                 }
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
                     verticalArrangement = Arrangement.spacedBy(spacing.xs),
                 ) {
                     Text(
@@ -582,8 +607,7 @@ fun ManualRecipeEditorScreen(
                                     .background(colors.surfaceMuted)
                                     .border(sizes.borderThin, colors.blockBorder, shapes.chip)
                                     .clickable {
-                                        activeCoverImagePath = null
-                                        onRemoveCoverPhoto()
+                                        showDeleteCoverConfirm = true
                                     }
                                     .padding(horizontal = spacing.sm, vertical = spacing.xxs),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -660,7 +684,13 @@ fun ManualRecipeEditorScreen(
                         }
                     }
 
-                    if (coverPreviewBitmap != null) {
+                    AnimatedVisibility(
+                        visible = coverPreviewBitmap != null,
+                        enter = fadeIn() + expandVertically(spring(stiffness = Spring.StiffnessMediumLow)),
+                        exit = fadeOut() + shrinkVertically(spring(stiffness = Spring.StiffnessMediumLow)),
+                    ) {
+                        val bmp = coverPreviewBitmap
+                        if (bmp != null) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -670,7 +700,7 @@ fun ManualRecipeEditorScreen(
                                 .clickable { showCoverCropDialog = true },
                         ) {
                             Image(
-                                bitmap = coverPreviewBitmap.asImageBitmap(),
+                                bitmap = bmp.asImageBitmap(),
                                 contentDescription = stringResource(R.string.editor_cover_change),
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize(),
@@ -702,6 +732,7 @@ fun ManualRecipeEditorScreen(
                                     softWrap = false,
                                 )
                             }
+                        }
                         }
                     }
 
@@ -1540,6 +1571,75 @@ fun ManualRecipeEditorScreen(
                     onDismiss = { showTitleOnlyAiSheet = false },
                 )
             }
+
+            if (showUnsavedChangesSheet) {
+                UnsavedChangesSheet(
+                    bodyText = stringResource(R.string.unsaved_changes_recipe_body),
+                    canSaveDirectly = validation.isValidToSave,
+                    onSave = {
+                        showUnsavedChangesSheet = false
+                        onSaveDraftToLibrary(buildCurrentDraft(includeDefaultServings = true))
+                    },
+                    onSaveDraft = {
+                        showUnsavedChangesSheet = false
+                        onAutoSaveDraft(buildCurrentDraft())
+                        onBack()
+                    },
+                    onDiscard = {
+                        showUnsavedChangesSheet = false
+                        if (!isEditingExistingRecipe && initialDraft == null) {
+                            onDiscardDraft(draftId)
+                        }
+                        onBack()
+                    },
+                    onDismiss = { showUnsavedChangesSheet = false },
+                )
+            }
+
+            if (showDeleteCoverConfirm) {
+                AlertDialog(
+                    onDismissRequest = { showDeleteCoverConfirm = false },
+                    containerColor = colors.surface,
+                    title = {
+                        Text(
+                            text = stringResource(R.string.cover_delete_confirm_title),
+                            style = typography.sectionHeading,
+                            color = colors.ink,
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = stringResource(R.string.cover_delete_confirm_body),
+                            style = typography.body,
+                            color = colors.inkMuted,
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                showDeleteCoverConfirm = false
+                                activeCoverImagePath = null
+                                onRemoveCoverPhoto()
+                            },
+                        ) {
+                            Text(
+                                text = stringResource(R.string.action_delete),
+                                style = typography.button,
+                                color = colors.favorite,
+                            )
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showDeleteCoverConfirm = false }) {
+                            Text(
+                                text = stringResource(R.string.cover_delete_keep),
+                                style = typography.button,
+                                color = colors.ink,
+                            )
+                        }
+                    },
+                )
+            }
         }
     }
 }
@@ -1608,6 +1708,7 @@ private fun FieldHeading(text: String) {
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SimpleInputBox(
     value: String,
@@ -1623,10 +1724,13 @@ private fun SimpleInputBox(
     val spacing = ZbirkaTheme.spacing
     val sizes = ZbirkaTheme.sizes
     val shapes = ZbirkaTheme.shapes
+    val bringIntoViewRequester = remember { BringIntoViewRequester() }
+    val coroutineScope = rememberCoroutineScope()
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .bringIntoViewRequester(bringIntoViewRequester)
             .then(
                 if (singleLine) Modifier.height(sizes.searchBarHeight)
                 else Modifier.heightIn(min = minHeight ?: sizes.menuNotesMinHeight),
@@ -1649,7 +1753,16 @@ private fun SimpleInputBox(
             cursorBrush = SolidColor(colors.accent),
             keyboardOptions = if (onDone != null) KeyboardOptions(imeAction = ImeAction.Done) else KeyboardOptions.Default,
             keyboardActions = if (onDone != null) KeyboardActions(onDone = { onDone() }) else KeyboardActions.Default,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged { focusState ->
+                    if (focusState.isFocused) {
+                        coroutineScope.launch {
+                            kotlinx.coroutines.delay(160L)
+                            bringIntoViewRequester.bringIntoView()
+                        }
+                    }
+                },
         )
     }
 }

@@ -12,11 +12,22 @@ import ua.zbirka.app.domain.model.MeasurementUnit
  */
 object SmartUnitSuggestionPolicy : DomainPolicy {
 
-    private val liquidKeywords = listOf(
-        "молок", "вод", "олі", "соус", "сік", "сок", "бульйон", "оцет", "вершк",
-        "кефір", "йогурт", "вин", "сироп", "конья", "ром", "пив", "квас", "узвар",
-        "milk", "water", "oil", "sauce", "juice", "broth", "stock", "vinegar", "cream", "wine",
+    private val fryingOilAndFatKeywords = listOf(
+        "олі", "соняшников", "оливков", "вершкове масло", "масло", "смалец", "топлене масло",
+        "oil", "butter", "ghee", "lard",
     )
+
+    private val liquidKeywords = listOf(
+        "молок", "вод", "соус", "сік", "сок", "бульйон", "оцет", "вершк",
+        "кефір", "йогурт", "вин", "сироп", "конья", "ром", "пив", "квас", "узвар",
+        "milk", "water", "sauce", "juice", "broth", "stock", "vinegar", "cream", "wine",
+    )
+
+    fun isFryingOilOrFat(ingredientName: String): Boolean {
+        val norm = UkrainianSearchNormalizer.normalize(ingredientName)
+        if (norm.isEmpty()) return false
+        return fryingOilAndFatKeywords.any { norm.contains(UkrainianSearchNormalizer.normalize(it)) }
+    }
 
     private val spiceAndHerbKeywords = listOf(
         "сіль", "сол", "перец", "перц", "паприк", "шафран", "кориц", "кріп", "кроп",
@@ -97,6 +108,9 @@ object SmartUnitSuggestionPolicy : DomainPolicy {
 
         val norm = UkrainianSearchNormalizer.normalize(ingredientName)
         if (norm.isNotEmpty()) {
+            if (isFryingOilOrFat(ingredientName)) {
+                return if (isUkrainian) listOf("для смаження", "мл", "ст. л.", "ч. л.", "г") else listOf("for frying", "ml", "tbsp", "tsp", "g")
+            }
             if (liquidKeywords.any { norm.contains(UkrainianSearchNormalizer.normalize(it)) }) {
                 return if (isUkrainian) listOf("мл", "л", "ст. л.", "ч. л.") else listOf("ml", "l", "tbsp", "tsp")
             }

@@ -10,7 +10,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,7 +44,6 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -99,6 +97,7 @@ import ua.zbirka.app.ui.components.MenuDishDetailSheet
 import ua.zbirka.app.ui.components.StrawberryMascot
 import ua.zbirka.app.ui.components.StrawberryMascotMood
 import ua.zbirka.app.ui.components.TitleOnlyAiHelperSheet
+import ua.zbirka.app.ui.components.UnsavedChangesSheet
 import ua.zbirka.app.ui.components.ZbirkaScreenSurface
 import ua.zbirka.app.ui.theme.ZbirkaTheme
 import java.util.UUID
@@ -262,7 +261,55 @@ fun MenuEditorScreen(
     var draggingDishKey by remember { mutableStateOf<String?>(null) }
     var activeDishSheetTarget by remember { mutableStateOf<Pair<String, RecipeId>?>(null) }
     var showTitleOnlyAiSheet by remember { mutableStateOf(false) }
+    var showUnsavedChangesSheet by remember { mutableStateOf(false) }
     val editorScrollState = rememberScrollState()
+
+    fun buildCoursesSignature(list: List<MenuCourse>): String = list.joinToString("|") { c ->
+        val dishSig = c.dishes.sortedBy { it.order }.joinToString(",") { d ->
+            val ingSig = d.ingredients.joinToString(";") { "${it.name}:${it.amount}:${it.unit}:${it.customUnit}" }
+            val resolvedTitle = MenuDishLinkPolicy.resolveDishTitle(d, recipesById)
+            val resolvedQty = MenuDishLinkPolicy.resolveQuantityLabel(d, guestCount)
+            "${d.recipeId.value}:$resolvedTitle:${d.servingsOverride}:$resolvedQty:$ingSig"
+        }
+        "${c.title.trim()}=[$dishSig]"
+    }
+
+    val initialTitle = remember(existingMenu?.id) { existingMenu?.title.orEmpty().trim() }
+    val initialDate = remember(existingMenu?.id) { existingMenu?.eventDateIso.orEmpty().trim() }
+    val initialGuests = remember(existingMenu?.id) { existingMenu?.guestCount ?: 4 }
+    val initialNotes = remember(existingMenu?.id) { existingMenu?.notes.orEmpty().trim() }
+    val initialCoursesSig = remember(existingMenu?.id) { buildCoursesSignature(courses) }
+
+    val isDirty = title.trim() != initialTitle ||
+        eventDateIso.trim() != initialDate ||
+        guestCount != initialGuests ||
+        notes.trim() != initialNotes ||
+        buildCoursesSignature(courses) != initialCoursesSig
+
+    fun resolveStandardCourseTitle(rawCourseTitle: String, dishTitle: String): String {
+        val normCourse = UkrainianSearchNormalizer.normalize(rawCourseTitle)
+        val normDish = UkrainianSearchNormalizer.normalize(dishTitle)
+        val drinksHints = listOf("напо", "drink", "beverag", "компот", "узвар", "вино", "шампан", "сік", "сок", "чай", "кава", "лимонад", "коктейл", "глінтвейн", "морс", "вода")
+        val dessertsHints = listOf("десерт", "солод", "dessert", "sweet", "торт", "пиріг", "пирог", "тістеч", "печив", "кекс", "чізкейк", "чизкейк", "морозив", "сирник", "штрудель", "тирам", "мус", "панакот", "цукерк", "еклер")
+        val startersHints = listOf("закуск", "салат", "starter", "appetizer", "salad", "брускет", "канап", "тарталет", "рулет", "нарізк", "паштет", "олів", "шуба", "вінегрет", "цезар", "грецьк", "холодець", "ікра", "оселедець")
+        val genericCourseHints = listOf("святков", "меню", "страви", "інше", "other", "general", "festive", "holiday", "dishes", "all")
+
+        // First check explicit standard course title if it's not generic
+        val isGenericCourse = normCourse.isBlank() || genericCourseHints.any { normCourse.contains(it) }
+        if (!isGenericCourse) {
+            if (drinksHints.any { normCourse.contains(it) }) return defaultDrinks
+            if (dessertsHints.any { normCourse.contains(it) }) return defaultDesserts
+            if (startersHints.any { normCourse.contains(it) }) return defaultStarters
+            if (normCourse.contains("основн") || normCourse.contains("гаряч") || normCourse.contains("main") || normCourse.contains("суп") || normCourse.contains("гарнір")) {
+                return defaultMains
+            }
+        }
+        // Fallback: classify by dish title
+        if (drinksHints.any { normDish.contains(it) }) return defaultDrinks
+        if (dessertsHints.any { normDish.contains(it) }) return defaultDesserts
+        if (startersHints.any { normDish.contains(it) }) return defaultStarters
+        return defaultMains
+    }
 
     fun applyAiPlan(plan: GeminiMenuPlanDto) {
         val planTitle = plan.title?.trim().orEmpty()
@@ -273,30 +320,48 @@ fun MenuEditorScreen(
         if (!plan.eventDateIso.isNullOrBlank() && eventDateIso.isBlank()) {
             eventDateIso = plan.eventDateIso.trim()
         }
-        val mappedCourses = plan.courses.mapIndexed { cIdx, dto ->
-            val dishes = dto.resolvedDishes().mapIndexedNotNull { dIdx, dishDto ->
+
+        val existingNormalizedTitles = courses
+            .flatMap { it.dishes }
+            .map { UkrainianSearchNormalizer.normalize(MenuDishLinkPolicy.resolveDishTitle(it, recipesById)) }
+            .filter { it.isNotBlank() }
+            .toMutableSet()
+
+        val bucketedDishes = linkedMapOf<String, MutableList<MenuDish>>()
+        plan.courses.forEach { dto ->
+            dto.resolvedDishes().forEach { dishDto ->
                 val cleanName = dishDto.title.trim()
-                if (cleanName.isEmpty()) return@mapIndexedNotNull null
+                if (cleanName.isEmpty()) return@forEach
+                val normName = UkrainianSearchNormalizer.normalize(cleanName)
+                if (normName.isNotBlank() && !existingNormalizedTitles.add(normName)) {
+                    return@forEach
+                }
+                val targetCourseTitle = resolveStandardCourseTitle(dto.title, cleanName)
+                val list = bucketedDishes.getOrPut(targetCourseTitle) { mutableListOf() }
                 val matched = MenuDishLinkPolicy.findBestMatchingRecipe(cleanName, realRecipes)
-                if (matched != null) {
-                    MenuDish(recipeId = matched.id, order = dIdx + 1, servingsOverride = guestCount)
+                val dish = if (matched != null) {
+                    MenuDish(recipeId = matched.id, order = list.size + 1, servingsOverride = guestCount)
                 } else {
                     MenuDishLinkPolicy.createUnlinkedDish(
                         title = cleanName,
-                        order = dIdx + 1,
+                        order = list.size + 1,
                         servingsOverride = guestCount,
                         quantityLabel = dishDto.portionHint,
                     )
                 }
+                list += dish
             }
-            MenuCourse(
-                id = UUID.randomUUID().toString(),
-                title = dto.title.trim().ifBlank { defaultMains },
-                order = cIdx + 1,
-                dishes = dishes,
-            )
         }
-        if (mappedCourses.isNotEmpty()) {
+
+        if (bucketedDishes.isNotEmpty()) {
+            val mappedCourses = bucketedDishes.entries.mapIndexed { cIdx, (courseTitle, dishes) ->
+                MenuCourse(
+                    id = UUID.randomUUID().toString(),
+                    title = courseTitle,
+                    order = cIdx + 1,
+                    dishes = dishes,
+                )
+            }
             courses = MenuCourseDeduplicator.deduplicate(courses + mappedCourses)
         }
     }
@@ -330,13 +395,19 @@ fun MenuEditorScreen(
             showTitleOnlyAiSheet = true
             return
         }
-        if (!isEditingSaved && hasExtraDetails) {
-            onAutoSaveDraft(buildMenuSnapshot(isDraft = true))
+        if (isDirty) {
+            showUnsavedChangesSheet = true
+            return
         }
         onBack()
     }
 
-    BackHandler(enabled = pickerCourseId == null && activeDishSheetTarget == null && !showTitleOnlyAiSheet) { handleBack() }
+    BackHandler(
+        enabled = pickerCourseId == null &&
+            activeDishSheetTarget == null &&
+            !showTitleOnlyAiSheet &&
+            !showUnsavedChangesSheet,
+    ) { handleBack() }
 
     val quickOccasions = listOf(
         stringResource(R.string.menu_occasion_christmas),
@@ -679,105 +750,93 @@ fun MenuEditorScreen(
                                 .padding(spacing.md),
                             verticalArrangement = Arrangement.spacedBy(spacing.sm),
                         ) {
-                            // Course header + drag handle (⋮⋮) & delete control
+                            // Course header (long-press drag to reorder, delete icon on right, no ⋮⋮ icon)
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .pointerInput(course.id, courses.size) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = {
+                                                if (courses.size <= 1) return@detectDragGesturesAfterLongPress
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                draggingCourseId = course.id
+                                                courseDragOffsetY = 0f
+                                            },
+                                            onDragEnd = {
+                                                draggingCourseId = null
+                                                courseDragOffsetY = 0f
+                                            },
+                                            onDragCancel = {
+                                                draggingCourseId = null
+                                                courseDragOffsetY = 0f
+                                            },
+                                            onDrag = { change, dragAmount ->
+                                                if (courses.size <= 1) return@detectDragGesturesAfterLongPress
+                                                change.consume()
+                                                courseDragOffsetY += dragAmount.y
+                                                while (courseDragOffsetY > 0f) {
+                                                    val idxNow = courses.indexOfFirst { it.id == course.id }
+                                                    if (idxNow == -1 || idxNow >= courses.lastIndex) break
+                                                    val nextCourse = courses[idxNow + 1]
+                                                    val nextH = (courseHeightsPx[nextCourse.id] ?: 180).toFloat() + courseSpacingPx
+                                                    if (courseDragOffsetY > nextH * 0.45f) {
+                                                        val mutable = courses.toMutableList()
+                                                        val moved = mutable.removeAt(idxNow)
+                                                        mutable.add(idxNow + 1, moved)
+                                                        courses = mutable.mapIndexed { i, c -> c.copy(order = i + 1) }
+                                                        courseDragOffsetY -= nextH
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    } else {
+                                                        break
+                                                    }
+                                                }
+                                                while (courseDragOffsetY < 0f) {
+                                                    val idxNow = courses.indexOfFirst { it.id == course.id }
+                                                    if (idxNow <= 0) break
+                                                    val prevCourse = courses[idxNow - 1]
+                                                    val prevH = (courseHeightsPx[prevCourse.id] ?: 180).toFloat() + courseSpacingPx
+                                                    if (courseDragOffsetY < -prevH * 0.45f) {
+                                                        val mutable = courses.toMutableList()
+                                                        val moved = mutable.removeAt(idxNow)
+                                                        mutable.add(idxNow - 1, moved)
+                                                        courses = mutable.mapIndexed { i, c -> c.copy(order = i + 1) }
+                                                        courseDragOffsetY += prevH
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    } else {
+                                                        break
+                                                    }
+                                                }
+                                            },
+                                        )
+                                    },
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
                                     text = course.title,
                                     style = typography.sectionHeading,
-                                    color = colors.ink,
+                                    color = if (isDraggingThisCourse) colors.accent else colors.ink,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    if (courses.size > 1) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(sizes.stepBadge)
-                                                .clip(CircleShape)
-                                                .pointerInput(course.id) {
-                                                    detectVerticalDragGestures(
-                                                        onDragStart = {
-                                                            draggingCourseId = course.id
-                                                            courseDragOffsetY = 0f
-                                                        },
-                                                        onDragEnd = {
-                                                            draggingCourseId = null
-                                                            courseDragOffsetY = 0f
-                                                        },
-                                                        onDragCancel = {
-                                                            draggingCourseId = null
-                                                            courseDragOffsetY = 0f
-                                                        },
-                                                        onVerticalDrag = { change, dragAmount ->
-                                                            change.consume()
-                                                            courseDragOffsetY += dragAmount
-                                                            while (courseDragOffsetY > 0f) {
-                                                                val idxNow = courses.indexOfFirst { it.id == course.id }
-                                                                if (idxNow == -1 || idxNow >= courses.lastIndex) break
-                                                                val nextCourse = courses[idxNow + 1]
-                                                                val nextH = (courseHeightsPx[nextCourse.id] ?: 180).toFloat() + courseSpacingPx
-                                                                if (courseDragOffsetY > nextH * 0.45f) {
-                                                                    val mutable = courses.toMutableList()
-                                                                    val moved = mutable.removeAt(idxNow)
-                                                                    mutable.add(idxNow + 1, moved)
-                                                                    courses = mutable.mapIndexed { i, c -> c.copy(order = i + 1) }
-                                                                    courseDragOffsetY -= nextH
-                                                                } else {
-                                                                    break
-                                                                }
-                                                            }
-                                                            while (courseDragOffsetY < 0f) {
-                                                                val idxNow = courses.indexOfFirst { it.id == course.id }
-                                                                if (idxNow <= 0) break
-                                                                val prevCourse = courses[idxNow - 1]
-                                                                val prevH = (courseHeightsPx[prevCourse.id] ?: 180).toFloat() + courseSpacingPx
-                                                                if (courseDragOffsetY < -prevH * 0.45f) {
-                                                                    val mutable = courses.toMutableList()
-                                                                    val moved = mutable.removeAt(idxNow)
-                                                                    mutable.add(idxNow - 1, moved)
-                                                                    courses = mutable.mapIndexed { i, c -> c.copy(order = i + 1) }
-                                                                    courseDragOffsetY += prevH
-                                                                } else {
-                                                                    break
-                                                                }
-                                                            }
-                                                        },
-                                                    )
-                                                },
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.DragIndicator,
-                                                contentDescription = null,
-                                                tint = if (isDraggingThisCourse) colors.accent else colors.inkMuted,
-                                                modifier = Modifier.size(sizes.iconMd),
-                                            )
-                                        }
-                                        Box(
-                                            modifier = Modifier
-                                                .size(sizes.stepBadge)
-                                                .clip(CircleShape)
-                                                .clickable {
-                                                    courses = courses.filterNot { it.id == course.id }
-                                                        .mapIndexed { i, c -> c.copy(order = i + 1) }
-                                                },
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.DeleteOutline,
-                                                contentDescription = stringResource(R.string.action_delete),
-                                                tint = colors.inkMuted,
-                                                modifier = Modifier.size(sizes.iconSm),
-                                            )
-                                        }
+                                if (courses.size > 1) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(sizes.stepBadge)
+                                            .clip(CircleShape)
+                                            .clickable {
+                                                courses = courses.filterNot { it.id == course.id }
+                                                    .mapIndexed { i, c -> c.copy(order = i + 1) }
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.DeleteOutline,
+                                            contentDescription = stringResource(R.string.action_delete),
+                                            tint = colors.inkMuted,
+                                            modifier = Modifier.size(sizes.iconSm),
+                                        )
                                     }
                                 }
                             }
@@ -1281,6 +1340,31 @@ fun MenuEditorScreen(
                         onGenerateDishIngredients = onGenerateDishIngredients,
                     )
                 }
+            }
+
+            // 3-action Unsaved Changes Sheet when exiting with edits
+            if (showUnsavedChangesSheet) {
+                UnsavedChangesSheet(
+                    bodyText = stringResource(R.string.unsaved_changes_menu_body),
+                    canSaveDirectly = title.isNotBlank(),
+                    onSave = {
+                        showUnsavedChangesSheet = false
+                        onSave(buildMenuSnapshot(isDraft = false))
+                    },
+                    onSaveDraft = {
+                        showUnsavedChangesSheet = false
+                        onAutoSaveDraft(buildMenuSnapshot(isDraft = true))
+                        onBack()
+                    },
+                    onDiscard = {
+                        showUnsavedChangesSheet = false
+                        if (existingMenu?.isDraft == true) {
+                            onDiscardDraft()
+                        }
+                        onBack()
+                    },
+                    onDismiss = { showUnsavedChangesSheet = false },
+                )
             }
 
             // Gentle AI Strawberry suggestion sheet when exiting a title-only menu

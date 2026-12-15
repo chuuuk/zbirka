@@ -39,18 +39,24 @@ class WebImageSearchClient {
             val cleanQuery = query.trim()
             if (cleanQuery.isEmpty()) return@runCatching emptyList()
 
-            val openverseResults = runCatching { searchOpenverse(cleanQuery) }.getOrDefault(emptyList())
-            val wikimediaResults = if (openverseResults.size < 6) {
-                runCatching { searchWikimediaCommons(cleanQuery) }.getOrDefault(emptyList())
-            } else {
-                emptyList()
+            val cascadeQueries = buildCascadeQueries(cleanQuery)
+            val collected = linkedMapOf<String, WebImageCandidate>()
+
+            for (q in cascadeQueries) {
+                if (collected.size >= 12) break
+                val ov = runCatching { searchOpenverse(q) }.getOrDefault(emptyList())
+                ov.forEach { collected.putIfAbsent(it.thumbnailUrl, it) }
+                if (collected.size < 6) {
+                    val wm = runCatching { searchWikimediaCommons(q) }.getOrDefault(emptyList())
+                    wm.forEach { collected.putIfAbsent(it.thumbnailUrl, it) }
+                }
+                if (collected.size >= 3 && q == cascadeQueries.first()) {
+                    break
+                }
             }
 
-            val combined = (openverseResults + wikimediaResults)
-                .distinctBy { it.thumbnailUrl }
-                .take(18)
-
-            AppEventLogger.log("COVER_SEARCH", "Found ${combined.size} photos for '$cleanQuery'")
+            val combined = collected.values.take(18)
+            AppEventLogger.log("COVER_SEARCH", "Found ${combined.size} photos for '$cleanQuery' (cascade=${cascadeQueries.joinToString(" -> ")})")
             combined
         }
     }
@@ -142,8 +148,8 @@ class WebImageSearchClient {
     private fun httpGetText(endpoint: String): String {
         val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
-            connectTimeout = 12_000
-            readTimeout = 15_000
+            connectTimeout = 3_500
+            readTimeout = 4_500
             instanceFollowRedirects = true
             setRequestProperty("User-Agent", USER_AGENT)
             setRequestProperty("Accept", "application/json")
@@ -158,6 +164,80 @@ class WebImageSearchClient {
     }
 
     companion object {
-        const val USER_AGENT = "ZbirkaRecipeApp/1.3.1 (Android; offline-first recipe library)"
+        const val USER_AGENT = "ZbirkaRecipeApp/1.3.2 (Android; offline-first recipe library)"
+
+        private val noiseWords = setOf(
+            "домашня", "домашній", "домашнє", "домашні", "смачний", "смачна", "смачне",
+            "простий", "проста", "просте", "швидкий", "швидка", "швидке", "класичний",
+            "класична", "класичне", "рецепт", "на", "з", "із", "в", "у", "по", "від",
+            "для", "та", "і", "окропі", "воді", "молоці", "духовці", "сковорідці",
+            "homemade", "easy", "quick", "classic", "best", "recipe", "with", "in", "on",
+        )
+
+        private val culinaryTranslations = mapOf(
+            "піта" to "pita bread",
+            "борщ" to "borscht soup",
+            "сирники" to "syrnyky pancakes",
+            "вареники" to "varenyky dumplings",
+            "пельмені" to "dumplings",
+            "млинці" to "crepes pancakes",
+            "оладки" to "pancakes",
+            "олів'є" to "olivier salad",
+            "олівє" to "olivier salad",
+            "паста" to "pasta dish",
+            "піца" to "pizza",
+            "салат" to "fresh salad",
+            "суп" to "soup bowl",
+            "торт" to "cake slice",
+            "тірамісу" to "tiramisu dessert",
+            "різотто" to "risotto",
+            "котлети" to "meat cutlets",
+            "курка" to "roast chicken",
+            "курячі" to "crispy chicken",
+            "тендери" to "chicken tenders",
+            "шашлик" to "shashlik grill",
+            "деруни" to "potato pancakes",
+            "голубці" to "stuffed cabbage rolls",
+            "плов" to "pilaf rice",
+            "шакшука" to "shakshuka",
+            "чизкейк" to "cheesecake",
+            "чізкейк" to "cheesecake",
+            "брауні" to "chocolate brownie",
+            "круасан" to "croissant",
+            "омлет" to "omelette",
+            "лазанья" to "lasagna",
+            "рамен" to "ramen noodles",
+            "суші" to "sushi",
+            "бургер" to "burger",
+            "стейк" to "steak",
+            "хліб" to "artisan bread",
+            "пиріг" to "pie",
+            "печиво" to "cookies",
+        )
+
+        fun buildCascadeQueries(rawQuery: String): List<String> {
+            val clean = rawQuery.trim()
+            if (clean.isEmpty()) return emptyList()
+            val tokens = clean.lowercase()
+                .split(Regex("[^\\p{L}\\p{Nd}'’]+"))
+                .filter { it.length >= 2 }
+            val meaningful = tokens.filterNot { it in noiseWords }
+            val coreWord = meaningful.firstOrNull() ?: tokens.firstOrNull()
+            val translated = meaningful.firstNotNullOfOrNull { tok ->
+                culinaryTranslations[tok] ?: culinaryTranslations.entries.firstOrNull { (k, _) ->
+                    tok.startsWith(k) || k.startsWith(tok)
+                }?.value
+            }
+            return buildList {
+                add(clean)
+                if (meaningful.size >= 2) add(meaningful.take(2).joinToString(" "))
+                if (coreWord != null && !coreWord.equals(clean, ignoreCase = true)) add(coreWord)
+                if (translated != null) add(translated)
+            }.distinctBy { it.lowercase() }
+        }
+
+        fun buildSuggestionChips(rawTitle: String): List<String> {
+            return buildCascadeQueries(rawTitle).take(4)
+        }
     }
 }

@@ -11,6 +11,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -21,19 +25,25 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -49,6 +59,10 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lock
@@ -73,6 +87,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -92,10 +107,15 @@ import ua.zbirka.app.domain.model.AiProvider
 import ua.zbirka.app.domain.model.AppLocale
 import ua.zbirka.app.domain.model.AppReleaseInfo
 import ua.zbirka.app.domain.model.AppSettings
+import ua.zbirka.app.domain.model.Menu
+import ua.zbirka.app.domain.model.MenuId
+import ua.zbirka.app.domain.model.Recipe
+import ua.zbirka.app.domain.model.RecipeId
 import ua.zbirka.app.domain.model.ThemeModePreference
 import ua.zbirka.app.domain.model.UpdateCheckResult
 import ua.zbirka.app.domain.repository.BackupExportResult
 import ua.zbirka.app.domain.repository.BackupRestoreSummary
+import ua.zbirka.app.ui.components.LibraryBulkDeleteSheet
 import ua.zbirka.app.ui.components.ZbirkaScreenSurface
 import ua.zbirka.app.ui.theme.ZbirkaAccent
 import ua.zbirka.app.ui.theme.ZbirkaMotion
@@ -146,6 +166,8 @@ private enum class EngineeringTab {
 fun SettingsScreen(
     settings: AppSettings,
     recipeCount: Int,
+    allRecipes: List<Recipe> = emptyList(),
+    allMenus: List<Menu> = emptyList(),
     hasApiKey: Boolean,
     maskedApiKeyHint: String? = null,
     configuredProviders: Set<AiProvider> = if (hasApiKey) setOf(settings.aiProvider) else emptySet(),
@@ -155,6 +177,8 @@ fun SettingsScreen(
     onUpdateAccent: (AccentPreference) -> Unit,
     onUpdateLanguage: (AppLocale) -> Unit,
     onUpdateAlwaysShowReview: (Boolean) -> Unit,
+    onDeleteSelectedItems: (recipeIds: Set<RecipeId>, menuIds: Set<MenuId>) -> Unit = { _, _ -> },
+    onClearEntireLibrary: () -> Unit = {},
     onSaveApiKey: (String) -> Unit = {},
     onSaveAiConfig: (
         provider: AiProvider,
@@ -214,6 +238,24 @@ fun SettingsScreen(
     val shapes = ZbirkaTheme.shapes
 
     var aiSpoilerExpanded by remember { mutableStateOf(false) }
+    var libraryHubExpanded by remember { mutableStateOf(false) }
+    var showBulkDeleteSheet by remember { mutableStateOf(false) }
+    var showCleanEmptyConfirm by remember { mutableStateOf(false) }
+    var resetLibraryStep by remember { mutableStateOf(0) }
+    val activeMenusCount = remember(allMenus) { allMenus.count { !it.isDraft } }
+    val emptyRecipeIds = remember(allRecipes) {
+        allRecipes
+            .filter { r -> r.allIngredients.isEmpty() && r.steps.isEmpty() }
+            .map { it.id }
+            .toSet()
+    }
+    val emptyMenuIds = remember(allMenus) {
+        allMenus
+            .filter { m -> !m.isDraft && m.allDishes.isEmpty() }
+            .map { it.id }
+            .toSet()
+    }
+    val totalEmptyCount = emptyRecipeIds.size + emptyMenuIds.size
     var selectedProvider by remember { mutableStateOf(settings.aiProvider) }
     val selectedSavedProfile = settings.profileFor(selectedProvider)
     var primaryModelInput by remember(selectedProvider, selectedSavedProfile.primaryModel) {
@@ -394,6 +436,7 @@ fun SettingsScreen(
                     .fillMaxSize()
                     .statusBarsPadding()
                     .navigationBarsPadding()
+                    .imePadding()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = spacing.screenHorizontal, vertical = spacing.sm),
             ) {
@@ -486,14 +529,28 @@ fun SettingsScreen(
                                         animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
                                         label = "theme_tile_ink",
                                     )
+                                    val pressSource = remember { MutableInteractionSource() }
+                                    val isPressed by pressSource.collectIsPressedAsState()
+                                    val pressScale by animateFloatAsState(
+                                        targetValue = if (isPressed) 0.97f else 1f,
+                                        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                                        label = "theme_tile_scale",
+                                    )
                                     Row(
                                         modifier = Modifier
                                             .weight(1f)
+                                            .graphicsLayer {
+                                                scaleX = pressScale
+                                                scaleY = pressScale
+                                            }
                                             .heightIn(min = sizes.minTouchTarget)
                                             .clip(shapes.iconControl)
                                             .background(tileBg)
                                             .border(sizes.borderThin, tileBorder, shapes.iconControl)
-                                            .clickable { onUpdateThemeMode(mode) }
+                                            .clickable(
+                                                interactionSource = pressSource,
+                                                indication = null,
+                                            ) { onUpdateThemeMode(mode) }
                                             .padding(horizontal = spacing.sm),
                                         horizontalArrangement = Arrangement.Center,
                                         verticalAlignment = Alignment.CenterVertically,
@@ -609,43 +666,61 @@ fun SettingsScreen(
                             }
                         }
                     } else {
-                        Row(
+                        val selectedIdx = languageOptions.indexOfFirst { it.first == settings.language }.coerceAtLeast(0)
+                        BoxWithConstraints(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .height(sizes.segmentedHeight)
                                 .clip(shapes.button)
                                 .background(colors.surfaceMuted)
                                 .padding(spacing.xxs),
                         ) {
-                            languageOptions.forEach { (locale, label, weightValue) ->
-                                val selected = settings.language == locale
-                                val langBg by animateColorAsState(
-                                    targetValue = if (selected) colors.accent else colors.surfaceMuted,
-                                    animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
-                                    label = "lang_pill_bg",
-                                )
-                                val langInk by animateColorAsState(
-                                    targetValue = if (selected) colors.onAccent else colors.ink,
-                                    animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
-                                    label = "lang_pill_ink",
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .weight(weightValue)
-                                        .heightIn(min = sizes.minTouchTarget)
-                                        .clip(shapes.iconControl)
-                                        .background(langBg)
-                                        .clickable { onUpdateLanguage(locale) }
-                                        .padding(horizontal = spacing.xxs, vertical = spacing.xs),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = label,
-                                        style = typography.chip,
-                                        color = langInk,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
+                            val slotWidth = maxWidth / languageOptions.size
+                            val indicatorOffset by animateDpAsState(
+                                targetValue = slotWidth * selectedIdx,
+                                animationSpec = spring(
+                                    dampingRatio = 0.85f,
+                                    stiffness = Spring.StiffnessMediumLow,
+                                ),
+                                label = "lang_slider_offset",
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .offset(x = indicatorOffset)
+                                    .width(slotWidth)
+                                    .fillMaxHeight()
+                                    .clip(shapes.iconControl)
+                                    .background(colors.accent),
+                            )
+                            Row(modifier = Modifier.fillMaxSize()) {
+                                languageOptions.forEach { (locale, label, _) ->
+                                    val selected = settings.language == locale
+                                    val langInk by animateColorAsState(
+                                        targetValue = if (selected) colors.onAccent else colors.ink,
+                                        animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
+                                        label = "lang_pill_ink",
                                     )
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight()
+                                            .clip(shapes.iconControl)
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null,
+                                            ) { onUpdateLanguage(locale) }
+                                            .padding(horizontal = spacing.xxs),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = typography.chip,
+                                            color = langInk,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1249,44 +1324,36 @@ fun SettingsScreen(
                 }
 
                 Spacer(modifier = Modifier.height(spacing.lg))
-                Text(
-                    text = stringResource(R.string.settings_section_backup),
-                    style = typography.overline,
-                    color = colors.inkMuted,
-                )
-                Spacer(modifier = Modifier.height(spacing.xs))
 
+                // Unified expandable "Бібліотека та копії" Hub (Backup/Restore + Multi-Select Delete + Clean Empty + Reset)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(shapes.card)
                         .background(colors.surface)
                         .border(sizes.borderThin, colors.cardBorder, shapes.card)
+                        .animateContentSize(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing))
                         .padding(spacing.md),
                     verticalArrangement = Arrangement.spacedBy(spacing.md),
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable {
-                                val fileName = "zbirka-backup-${LocalDate.now()}.json"
-                                runCatching { exportBackupLauncher.launch(fileName) }
-                                    .onFailure { err ->
-                                        AppEventLogger.logException("BACKUP", "CreateDocument launcher failed", err)
-                                        backupStatusMessage = context.getString(R.string.settings_backup_error_msg)
-                                    }
-                            },
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { libraryHubExpanded = !libraryHubExpanded },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(
                             modifier = Modifier
                                 .size(sizes.minTouchTarget)
                                 .clip(shapes.iconControl)
-                                .background(colors.surfaceMuted),
+                                .background(colors.cardTints.lavenderSoft),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Backup,
+                                imageVector = Icons.Rounded.FolderCopy,
                                 contentDescription = null,
                                 tint = colors.accent,
                                 modifier = Modifier.size(sizes.iconSm),
@@ -1295,85 +1362,241 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.width(spacing.sm))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = stringResource(R.string.settings_backup_export),
+                                text = stringResource(R.string.settings_library_hub_title),
                                 style = typography.cardTitle,
                                 color = colors.ink,
                             )
                             Text(
-                                text = stringResource(R.string.settings_backup_export_sub),
-                                style = typography.caption,
-                                color = colors.inkMuted,
-                            )
-                        }
-                    }
-
-                    androidx.compose.foundation.Canvas(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(sizes.borderThin),
-                    ) {
-                        drawLine(
-                            color = colors.blockBorder,
-                            start = androidx.compose.ui.geometry.Offset(0f, size.height / 2f),
-                            end = androidx.compose.ui.geometry.Offset(size.width, size.height / 2f),
-                            strokeWidth = size.height,
-                            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(
-                                floatArrayOf(
-                                    sizes.dashedBorderDashLength.toPx(),
-                                    sizes.dashedBorderGapLength.toPx(),
+                                text = stringResource(
+                                    R.string.settings_library_hub_subtitle,
+                                    recipeCount,
+                                    activeMenusCount,
                                 ),
-                                0f,
-                            ),
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                runCatching { importBackupLauncher.launch(arrayOf("application/json", "text/*", "*/*")) }
-                                    .onFailure { err ->
-                                        AppEventLogger.logException("BACKUP", "OpenDocument launcher failed", err)
-                                        backupStatusMessage = context.getString(R.string.settings_backup_error_msg)
-                                    }
-                            },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(sizes.minTouchTarget)
-                                .clip(shapes.iconControl)
-                                .background(colors.surfaceMuted),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Restore,
-                                contentDescription = null,
-                                tint = colors.ink,
-                                modifier = Modifier.size(sizes.iconSm),
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(spacing.sm))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.settings_backup_restore),
-                                style = typography.cardTitle,
-                                color = colors.ink,
-                            )
-                            Text(
-                                text = stringResource(R.string.settings_backup_restore_sub),
                                 style = typography.caption,
                                 color = colors.inkMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
+                        Icon(
+                            imageVector = if (libraryHubExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = colors.inkMuted,
+                            modifier = Modifier.size(sizes.iconMd),
+                        )
                     }
 
-                    backupStatusMessage?.let { status ->
-                        Text(
-                            text = status,
-                            style = typography.caption,
-                            color = colors.accent,
-                        )
+                    AnimatedVisibility(
+                        visible = libraryHubExpanded,
+                        enter = expandVertically(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing)) +
+                            fadeIn(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing)),
+                        exit = shrinkVertically(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)) +
+                            fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(spacing.md)) {
+                            HorizontalDivider(thickness = sizes.borderThin, color = colors.blockBorder)
+
+                            // 1. Export backup
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        val fileName = "zbirka-backup-${LocalDate.now()}.json"
+                                        runCatching { exportBackupLauncher.launch(fileName) }
+                                            .onFailure { err ->
+                                                AppEventLogger.logException("BACKUP", "CreateDocument launcher failed", err)
+                                                backupStatusMessage = context.getString(R.string.settings_backup_error_msg)
+                                            }
+                                    },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(sizes.minTouchTarget)
+                                        .clip(shapes.iconControl)
+                                        .background(colors.surfaceMuted),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Backup,
+                                        contentDescription = null,
+                                        tint = colors.accent,
+                                        modifier = Modifier.size(sizes.iconSm),
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(spacing.sm))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.settings_backup_export),
+                                        style = typography.cardTitle,
+                                        color = colors.ink,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.settings_backup_export_sub),
+                                        style = typography.caption,
+                                        color = colors.inkMuted,
+                                    )
+                                }
+                            }
+
+                            // 2. Restore from backup
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        runCatching { importBackupLauncher.launch(arrayOf("application/json", "text/*", "*/*")) }
+                                            .onFailure { err ->
+                                                AppEventLogger.logException("BACKUP", "OpenDocument launcher failed", err)
+                                                backupStatusMessage = context.getString(R.string.settings_backup_error_msg)
+                                            }
+                                    },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(sizes.minTouchTarget)
+                                        .clip(shapes.iconControl)
+                                        .background(colors.surfaceMuted),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Restore,
+                                        contentDescription = null,
+                                        tint = colors.ink,
+                                        modifier = Modifier.size(sizes.iconSm),
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(spacing.sm))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.settings_backup_restore),
+                                        style = typography.cardTitle,
+                                        color = colors.ink,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.settings_backup_restore_sub),
+                                        style = typography.caption,
+                                        color = colors.inkMuted,
+                                    )
+                                }
+                            }
+
+                            HorizontalDivider(thickness = sizes.borderThin, color = colors.blockBorder)
+
+                            // 3. Selective Multi-Select Deletion
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { showBulkDeleteSheet = true },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(sizes.minTouchTarget)
+                                        .clip(shapes.iconControl)
+                                        .background(colors.surfaceMuted),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Checklist,
+                                        contentDescription = null,
+                                        tint = colors.accent,
+                                        modifier = Modifier.size(sizes.iconSm),
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(spacing.sm))
+                                Text(
+                                    text = stringResource(R.string.settings_library_select_delete),
+                                    style = typography.cardTitle,
+                                    color = colors.ink,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+
+                            // 4. One-Tap Empty Items Cleanup
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        if (totalEmptyCount > 0) {
+                                            showCleanEmptyConfirm = true
+                                        } else {
+                                            backupStatusMessage = context.getString(R.string.settings_library_clean_empty_none)
+                                        }
+                                    },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(sizes.minTouchTarget)
+                                        .clip(shapes.iconControl)
+                                        .background(colors.surfaceMuted),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CleaningServices,
+                                        contentDescription = null,
+                                        tint = colors.ink,
+                                        modifier = Modifier.size(sizes.iconSm),
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(spacing.sm))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.settings_library_clean_empty),
+                                        style = typography.cardTitle,
+                                        color = colors.ink,
+                                    )
+                                    if (totalEmptyCount > 0) {
+                                        Text(
+                                            text = stringResource(R.string.settings_library_clean_empty_found, totalEmptyCount),
+                                            style = typography.caption,
+                                            color = colors.accent,
+                                        )
+                                    }
+                                }
+                            }
+
+                            // 5. Full Library Reset (2-step confirmation)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(enabled = recipeCount > 0 || activeMenusCount > 0) {
+                                        resetLibraryStep = 1
+                                    },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(sizes.minTouchTarget)
+                                        .clip(shapes.iconControl)
+                                        .background(colors.surfaceMuted),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteForever,
+                                        contentDescription = null,
+                                        tint = colors.favorite,
+                                        modifier = Modifier.size(sizes.iconSm),
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(spacing.sm))
+                                Text(
+                                    text = stringResource(R.string.settings_library_reset_all),
+                                    style = typography.cardTitle,
+                                    color = if (recipeCount > 0 || activeMenusCount > 0) colors.favorite else colors.inkMuted,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+
+                            backupStatusMessage?.let { status ->
+                                Text(
+                                    text = status,
+                                    style = typography.caption,
+                                    color = colors.accent,
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -1594,6 +1817,151 @@ fun SettingsScreen(
                     },
                     dismissButton = {
                         TextButton(onClick = { pendingRestoreJson = null }) {
+                            Text(
+                                text = stringResource(R.string.action_cancel),
+                                style = typography.button,
+                                color = colors.ink,
+                            )
+                        }
+                    },
+                )
+            }
+
+            if (showBulkDeleteSheet) {
+                LibraryBulkDeleteSheet(
+                    recipes = allRecipes,
+                    menus = allMenus,
+                    onConfirmDelete = { rIds, mIds ->
+                        val deletedTotal = rIds.size + mIds.size
+                        onDeleteSelectedItems(rIds, mIds)
+                        backupStatusMessage = context.getString(R.string.settings_library_deleted_count, deletedTotal)
+                    },
+                    onDismiss = { showBulkDeleteSheet = false },
+                )
+            }
+
+            if (showCleanEmptyConfirm) {
+                AlertDialog(
+                    onDismissRequest = { showCleanEmptyConfirm = false },
+                    containerColor = colors.surface,
+                    title = {
+                        Text(
+                            text = stringResource(R.string.settings_library_clean_empty),
+                            style = typography.sectionHeading,
+                            color = colors.ink,
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = stringResource(R.string.settings_library_clean_empty_found, totalEmptyCount),
+                            style = typography.body,
+                            color = colors.inkMuted,
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                showCleanEmptyConfirm = false
+                                val removed = totalEmptyCount
+                                onDeleteSelectedItems(emptyRecipeIds, emptyMenuIds)
+                                backupStatusMessage = context.getString(R.string.settings_library_clean_empty_done, removed)
+                            },
+                        ) {
+                            Text(
+                                text = stringResource(R.string.action_delete),
+                                style = typography.button,
+                                color = colors.accent,
+                            )
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showCleanEmptyConfirm = false }) {
+                            Text(
+                                text = stringResource(R.string.action_cancel),
+                                style = typography.button,
+                                color = colors.ink,
+                            )
+                        }
+                    },
+                )
+            }
+
+            if (resetLibraryStep == 1) {
+                AlertDialog(
+                    onDismissRequest = { resetLibraryStep = 0 },
+                    containerColor = colors.surface,
+                    title = {
+                        Text(
+                            text = stringResource(R.string.settings_library_reset_step1_title),
+                            style = typography.sectionHeading,
+                            color = colors.ink,
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = stringResource(R.string.settings_library_reset_step1_body),
+                            style = typography.body,
+                            color = colors.inkMuted,
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { resetLibraryStep = 2 }) {
+                            Text(
+                                text = stringResource(R.string.action_delete),
+                                style = typography.button,
+                                color = colors.favorite,
+                            )
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { resetLibraryStep = 0 }) {
+                            Text(
+                                text = stringResource(R.string.action_cancel),
+                                style = typography.button,
+                                color = colors.ink,
+                            )
+                        }
+                    },
+                )
+            } else if (resetLibraryStep == 2) {
+                AlertDialog(
+                    onDismissRequest = { resetLibraryStep = 0 },
+                    containerColor = colors.surface,
+                    title = {
+                        Text(
+                            text = stringResource(R.string.settings_library_reset_step2_title),
+                            style = typography.sectionHeading,
+                            color = colors.favorite,
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = stringResource(
+                                R.string.settings_library_reset_step2_body,
+                                recipeCount,
+                                activeMenusCount,
+                            ),
+                            style = typography.body,
+                            color = colors.inkMuted,
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                resetLibraryStep = 0
+                                onClearEntireLibrary()
+                                backupStatusMessage = context.getString(R.string.settings_library_reset_done)
+                            },
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_library_reset_all),
+                                style = typography.button,
+                                color = colors.favorite,
+                            )
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { resetLibraryStep = 0 }) {
                             Text(
                                 text = stringResource(R.string.action_cancel),
                                 style = typography.button,

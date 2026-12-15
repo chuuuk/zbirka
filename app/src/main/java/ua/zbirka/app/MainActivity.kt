@@ -1956,6 +1956,8 @@ private fun ZbirkaAppRoot(
                             SettingsScreen(
                                 settings = settings,
                                 recipeCount = visibleLibraryRecipes.size,
+                                allRecipes = visibleLibraryRecipes,
+                                allMenus = allMenus.filterNot { it.isDraft },
                                 hasApiKey = hasApiKey,
                                 maskedApiKeyHint = maskedApiKeyHint,
                                 configuredProviders = configuredProviders,
@@ -2138,6 +2140,38 @@ private fun ZbirkaAppRoot(
                                         res.onSuccess {
                                             AppEventLogger.log("BACKUP", "Restored backup (+${it.recipesAdded} recipes, +${it.menusAdded} menus)")
                                         }
+                                    }
+                                },
+                                onDeleteSelectedItems = { recipeIds, menuIds ->
+                                    scope.launch {
+                                        recipeIds.forEach { rid ->
+                                            container.recipeRepository.deleteRecipe(rid)
+                                        }
+                                        menuIds.forEach { mid ->
+                                            container.menuRepository.deleteMenu(mid)
+                                            container.shoppingRepository.replaceShoppingItems(
+                                                scope = ShoppingScope.MENU,
+                                                scopeId = mid.value,
+                                                items = emptyList(),
+                                            )
+                                        }
+                                        AppEventLogger.log("LIBRARY", "Bulk deleted ${recipeIds.size} recipes and ${menuIds.size} menus")
+                                    }
+                                },
+                                onClearEntireLibrary = {
+                                    scope.launch {
+                                        allRecipes.forEach { r ->
+                                            container.recipeRepository.deleteRecipe(r.id)
+                                        }
+                                        allMenus.forEach { m ->
+                                            container.menuRepository.deleteMenu(m.id)
+                                            container.shoppingRepository.replaceShoppingItems(
+                                                scope = ShoppingScope.MENU,
+                                                scopeId = m.id.value,
+                                                items = emptyList(),
+                                            )
+                                        }
+                                        AppEventLogger.log("LIBRARY", "Cleared entire library")
                                     }
                                 },
                                 onOpenEngineeringMenu = {

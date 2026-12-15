@@ -236,6 +236,19 @@ class DraftRepositoryImpl(
     private val draftDao: DraftDao,
 ) : DraftRepository {
 
+    private fun draftSignature(draft: RecipeDraft): String {
+        val normTitle = ua.zbirka.app.domain.policy.UkrainianSearchNormalizer.normalize(draft.title)
+        val normIngs = draft.ingredientGroups
+            .flatMap { it.ingredients }
+            .joinToString("|") { ing ->
+                "${ua.zbirka.app.domain.policy.UkrainianSearchNormalizer.normalize(ing.name)}:${ing.amount ?: ""}:${ing.unit?.name ?: ing.customUnit.orEmpty()}"
+            }
+        val normSteps = draft.steps.joinToString("|") {
+            ua.zbirka.app.domain.policy.UkrainianSearchNormalizer.normalize(it.instruction)
+        }
+        return "$normTitle##$normIngs##$normSteps##${draft.coverImagePath.orEmpty()}"
+    }
+
     override fun observeLatestDraft(): Flow<RecipeDraft?> =
         draftDao.observeLatest().map { entity ->
             entity?.let { runCatching { BackupCodec.decodeDraft(it.payloadJson) }.getOrNull() }
@@ -243,13 +256,26 @@ class DraftRepositoryImpl(
 
     override fun observeDrafts(): Flow<List<RecipeDraft>> =
         draftDao.observeAll().map { list ->
-            list.mapNotNull { runCatching { BackupCodec.decodeDraft(it.payloadJson) }.getOrNull() }
+            val decoded = list.mapNotNull { runCatching { BackupCodec.decodeDraft(it.payloadJson) }.getOrNull() }
+                .sortedByDescending { it.updatedAtEpochMs }
+            val seenSignatures = mutableSetOf<String>()
+            decoded.filter { draft -> seenSignatures.add(draftSignature(draft)) }
         }
 
     override suspend fun getDraft(id: DraftId): RecipeDraft? =
         draftDao.getById(id.value)?.let { runCatching { BackupCodec.decodeDraft(it.payloadJson) }.getOrNull() }
 
     override suspend fun saveDraft(draft: RecipeDraft) {
+        val targetSig = draftSignature(draft)
+        val existingEntities = draftDao.observeAll().first()
+        existingEntities.forEach { existingEntity ->
+            if (existingEntity.id != draft.id.value) {
+                val decoded = runCatching { BackupCodec.decodeDraft(existingEntity.payloadJson) }.getOrNull()
+                if (decoded != null && draftSignature(decoded) == targetSig) {
+                    draftDao.deleteById(existingEntity.id)
+                }
+            }
+        }
         val entity = RecipeDraftEntity(
             id = draft.id.value,
             payloadJson = BackupCodec.encodeDraft(draft),

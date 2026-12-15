@@ -19,7 +19,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,7 +45,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -241,16 +240,19 @@ fun MenuDishDetailSheet(
     fun addQuickIngredient() {
         val cleanName = SmartUnitSuggestionPolicy.capitalizeFirst(newIngName)
         if (cleanName.isBlank()) return
-        val combinedRaw = if (newIngQty.isNotBlank()) "${newIngQty.trim()} $cleanName" else cleanName
-        val parsed = IngredientParser.parse(
-            rawLine = combinedRaw,
-            id = "menu_ing_${UUID.randomUUID().toString().take(8)}",
+        val parsedQty = IngredientParser.parseQuantityOnly(newIngQty)
+        val newIng = UnitTokenNormalizer.sanitizeIngredient(
+            Ingredient(
+                id = "menu_ing_${UUID.randomUUID().toString().take(8)}",
+                name = cleanName,
+                normalizedName = IngredientParser.normalizeIngredientName(cleanName),
+                amount = parsedQty.amount,
+                amountMax = parsedQty.amountMax,
+                unit = parsedQty.unit,
+                customUnit = parsedQty.customUnit,
+            ),
         )
-        val sanitized = UnitTokenNormalizer.sanitizeIngredient(
-            if (parsed.name.isBlank()) parsed.copy(name = cleanName) else parsed,
-        )
-        val finalIng = sanitized.copy(name = SmartUnitSuggestionPolicy.capitalizeFirst(sanitized.name))
-        commitIngredients(liveIngredients + finalIng)
+        commitIngredients(liveIngredients + newIng.copy(name = SmartUnitSuggestionPolicy.capitalizeFirst(newIng.name)))
         newIngName = ""
         newIngQty = ""
     }
@@ -688,86 +690,72 @@ fun MenuDishDetailSheet(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                                            .pointerInput(rowKey) {
+                                                detectDragGesturesAfterLongPress(
+                                                    onDragStart = {
+                                                        if (liveIngredients.size <= 1) return@detectDragGesturesAfterLongPress
+                                                        expandedEditId = null
+                                                        draggingIngId = rowKey
+                                                        dragOffsetY = 0f
+                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    },
+                                                    onDragEnd = {
+                                                        draggingIngId = null
+                                                        dragOffsetY = 0f
+                                                        commitIngredients(liveIngredients)
+                                                    },
+                                                    onDragCancel = {
+                                                        draggingIngId = null
+                                                        dragOffsetY = 0f
+                                                    },
+                                                    onDrag = { change, dragAmount ->
+                                                        if (liveIngredients.size <= 1) return@detectDragGesturesAfterLongPress
+                                                        change.consume()
+                                                        dragOffsetY += dragAmount.y
+                                                        while (dragOffsetY > 0f) {
+                                                            val curIdx = liveIngredients.indexOfFirst {
+                                                                (it.id.ifBlank { "row_$idx" }) == rowKey
+                                                            }
+                                                            if (curIdx == -1 || curIdx >= liveIngredients.lastIndex) break
+                                                            val nextItem = liveIngredients[curIdx + 1]
+                                                            val nextKey = nextItem.id.ifBlank { "row_${curIdx + 1}" }
+                                                            val stepH = (rowHeightsPx[nextKey] ?: 110).toFloat()
+                                                            if (dragOffsetY > stepH * 0.45f) {
+                                                                val mutable = liveIngredients.toMutableList()
+                                                                val moved = mutable.removeAt(curIdx)
+                                                                mutable.add(curIdx + 1, moved)
+                                                                liveIngredients = mutable
+                                                                dragOffsetY -= stepH
+                                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            } else {
+                                                                break
+                                                            }
+                                                        }
+                                                        while (dragOffsetY < 0f) {
+                                                            val curIdx = liveIngredients.indexOfFirst {
+                                                                (it.id.ifBlank { "row_$idx" }) == rowKey
+                                                            }
+                                                            if (curIdx <= 0) break
+                                                            val prevItem = liveIngredients[curIdx - 1]
+                                                            val prevKey = prevItem.id.ifBlank { "row_${curIdx - 1}" }
+                                                            val stepH = (rowHeightsPx[prevKey] ?: 110).toFloat()
+                                                            if (dragOffsetY < -stepH * 0.45f) {
+                                                                val mutable = liveIngredients.toMutableList()
+                                                                val moved = mutable.removeAt(curIdx)
+                                                                mutable.add(curIdx - 1, moved)
+                                                                liveIngredients = mutable
+                                                                dragOffsetY += stepH
+                                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            } else {
+                                                                break
+                                                            }
+                                                        }
+                                                    },
+                                                )
+                                            }
+                                            .padding(start = spacing.md, end = spacing.sm, top = spacing.xs, bottom = spacing.xs),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        // Handle-only drag gesture so sheet swipe & scroll never conflict
-                                        Box(
-                                            modifier = Modifier
-                                                .size(sizes.stepBadge)
-                                                .pointerInput(rowKey) {
-                                                    detectDragGestures(
-                                                        onDragStart = {
-                                                            if (liveIngredients.size <= 1) return@detectDragGestures
-                                                            expandedEditId = null
-                                                            draggingIngId = rowKey
-                                                            dragOffsetY = 0f
-                                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                        },
-                                                        onDragEnd = {
-                                                            draggingIngId = null
-                                                            dragOffsetY = 0f
-                                                            commitIngredients(liveIngredients)
-                                                        },
-                                                        onDragCancel = {
-                                                            draggingIngId = null
-                                                            dragOffsetY = 0f
-                                                        },
-                                                        onDrag = { change, dragAmount ->
-                                                            if (liveIngredients.size <= 1) return@detectDragGestures
-                                                            change.consume()
-                                                            dragOffsetY += dragAmount.y
-                                                            while (dragOffsetY > 0f) {
-                                                                val curIdx = liveIngredients.indexOfFirst {
-                                                                    (it.id.ifBlank { "row_$idx" }) == rowKey
-                                                                }
-                                                                if (curIdx == -1 || curIdx >= liveIngredients.lastIndex) break
-                                                                val nextItem = liveIngredients[curIdx + 1]
-                                                                val nextKey = nextItem.id.ifBlank { "row_${curIdx + 1}" }
-                                                                val stepH = (rowHeightsPx[nextKey] ?: 110).toFloat()
-                                                                if (dragOffsetY > stepH * 0.45f) {
-                                                                    val mutable = liveIngredients.toMutableList()
-                                                                    val moved = mutable.removeAt(curIdx)
-                                                                    mutable.add(curIdx + 1, moved)
-                                                                    liveIngredients = mutable
-                                                                    dragOffsetY -= stepH
-                                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                                } else {
-                                                                    break
-                                                                }
-                                                            }
-                                                            while (dragOffsetY < 0f) {
-                                                                val curIdx = liveIngredients.indexOfFirst {
-                                                                    (it.id.ifBlank { "row_$idx" }) == rowKey
-                                                                }
-                                                                if (curIdx <= 0) break
-                                                                val prevItem = liveIngredients[curIdx - 1]
-                                                                val prevKey = prevItem.id.ifBlank { "row_${curIdx - 1}" }
-                                                                val stepH = (rowHeightsPx[prevKey] ?: 110).toFloat()
-                                                                if (dragOffsetY < -stepH * 0.45f) {
-                                                                    val mutable = liveIngredients.toMutableList()
-                                                                    val moved = mutable.removeAt(curIdx)
-                                                                    mutable.add(curIdx - 1, moved)
-                                                                    liveIngredients = mutable
-                                                                    dragOffsetY += stepH
-                                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                                } else {
-                                                                    break
-                                                                }
-                                                            }
-                                                        },
-                                                    )
-                                                },
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.DragIndicator,
-                                                contentDescription = null,
-                                                tint = if (isDragging) colors.accent else colors.inkMuted,
-                                                modifier = Modifier.size(sizes.iconSm),
-                                            )
-                                        }
-
                                         Row(
                                             modifier = Modifier
                                                 .weight(1f)
@@ -781,7 +769,7 @@ fun MenuDishDetailSheet(
                                                         editQtyDraft = qtyText
                                                     }
                                                 }
-                                                .padding(horizontal = spacing.xs, vertical = spacing.xs),
+                                                .padding(vertical = spacing.xs),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                                         ) {
@@ -902,17 +890,15 @@ fun MenuDishDetailSheet(
                                                         .clickable {
                                                             val cleanName = SmartUnitSuggestionPolicy.capitalizeFirst(editNameDraft)
                                                             if (cleanName.isNotBlank()) {
-                                                                val combined = if (editQtyDraft.isNotBlank()) {
-                                                                    "${editQtyDraft.trim()} $cleanName"
-                                                                } else {
-                                                                    cleanName
-                                                                }
-                                                                val parsed = IngredientParser.parse(combined, id = ing.id)
+                                                                val parsedQty = IngredientParser.parseQuantityOnly(editQtyDraft)
                                                                 val updated = UnitTokenNormalizer.sanitizeIngredient(
-                                                                    parsed.copy(
-                                                                        name = SmartUnitSuggestionPolicy.capitalizeFirst(
-                                                                            parsed.name.ifBlank { cleanName },
-                                                                        ),
+                                                                    ing.copy(
+                                                                        name = cleanName,
+                                                                        normalizedName = IngredientParser.normalizeIngredientName(cleanName),
+                                                                        amount = parsedQty.amount,
+                                                                        amountMax = parsedQty.amountMax,
+                                                                        unit = parsedQty.unit,
+                                                                        customUnit = parsedQty.customUnit,
                                                                     ),
                                                                 )
                                                                 val nextList = liveIngredients.toMutableList()

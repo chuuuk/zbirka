@@ -29,8 +29,20 @@ class Patch127FeaturesTest {
         )
         assertEquals(listOf("мл", "склянка"), aiUnits)
 
-        val liquidUnits = SmartUnitSuggestionPolicy.suggestUnitsForIngredient("Оливкова олія")
+        val oilUnits = SmartUnitSuggestionPolicy.suggestUnitsForIngredient("Оливкова олія")
+        assertEquals(listOf("для смаження", "мл", "ст. л.", "ч. л.", "г"), oilUnits)
+
+        val liquidUnits = SmartUnitSuggestionPolicy.suggestUnitsForIngredient("Вода")
         assertEquals(listOf("мл", "л", "ст. л.", "ч. л."), liquidUnits)
+
+        // Decoupled quantity parsing never mutates ingredient names when spaces are deleted
+        val compactQty = IngredientParser.parseQuantityOnly("1шт")
+        assertEquals(1.0, compactQty.amount!!, 0.001)
+        assertEquals(MeasurementUnit.PCS, compactQty.unit)
+
+        val fryingQty = IngredientParser.parseQuantityOnly("для смаження")
+        assertEquals(null, fryingQty.amount)
+        assertEquals("для смаження", fryingQty.customUnit)
 
         val spiceUnits = SmartUnitSuggestionPolicy.suggestUnitsForIngredient("Чорний перець")
         assertEquals(listOf("дрібка", "ч. л.", "пучок", "за смаком"), spiceUnits)

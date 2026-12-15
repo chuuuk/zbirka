@@ -1,6 +1,14 @@
 package ua.zbirka.app.ui.screens
 
 import android.graphics.BitmapFactory
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -39,9 +48,11 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -152,6 +163,7 @@ fun ReviewGateScreen(
     var steps by remember(reviewDraft.draft.id) { mutableStateOf(reviewDraft.draft.steps) }
     var gateState by remember(reviewDraft.draft.id) { mutableStateOf(ReviewGateState(reviewDraft)) }
     var showCropDialog by remember { mutableStateOf(false) }
+    var showDeleteCoverConfirm by remember { mutableStateOf(false) }
     var showPhotoSearchSheet by remember { mutableStateOf(false) }
     val uncroppedSourceByPath = remember(reviewDraft.draft.id) { mutableStateMapOf<String, String>() }
     var focusedIngredientId by remember { mutableStateOf<String?>(null) }
@@ -225,6 +237,7 @@ fun ReviewGateScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding()
+                    .imePadding()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = spacing.screenHorizontal)
                     .padding(top = spacing.xs, bottom = spacing.bottomBarClearance),
@@ -284,7 +297,9 @@ fun ReviewGateScreen(
                 if (allFrameOptions.isNotEmpty() || onPickGalleryCover != null || onSearchWebPhotos != null) {
                     Spacer(modifier = Modifier.height(spacing.xs))
                     Column(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
                         verticalArrangement = Arrangement.spacedBy(spacing.xs),
                     ) {
                         Text(
@@ -306,9 +321,7 @@ fun ReviewGateScreen(
                                         .background(colors.surfaceMuted)
                                         .border(sizes.borderThin, colors.blockBorder, shapes.chip)
                                         .clickable {
-                                            coverRemoved = true
-                                            selectedCoverPath = null
-                                            onRemoveCover?.invoke()
+                                            showDeleteCoverConfirm = true
                                         }
                                         .padding(horizontal = spacing.sm, vertical = spacing.xxs),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -399,7 +412,13 @@ fun ReviewGateScreen(
                             }
                         }
                     }
-                    if (activeCoverBitmap != null) {
+                    AnimatedVisibility(
+                        visible = activeCoverBitmap != null,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically(),
+                    ) {
+                        activeCoverBitmap?.let { coverBitmap ->
+                        Column {
                         Spacer(modifier = Modifier.height(spacing.xs))
                         Box(
                             modifier = Modifier
@@ -409,7 +428,7 @@ fun ReviewGateScreen(
                                 .border(sizes.borderThin, colors.cardBorder, shapes.card),
                         ) {
                             Image(
-                                bitmap = activeCoverBitmap,
+                                bitmap = coverBitmap,
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize(),
@@ -441,6 +460,8 @@ fun ReviewGateScreen(
                                     softWrap = false,
                                 )
                             }
+                        }
+                        }
                         }
                     }
 
@@ -729,20 +750,14 @@ fun ReviewGateScreen(
                                             val cleanQty = updatedQty.trim().takeUnless {
                                                 it.lowercase() in forbiddenQtyPlaceholders
                                             }.orEmpty()
-                                            val parsed = if (cleanQty.isEmpty()) {
-                                                ing.copy(amount = null, amountMax = null, unit = null, customUnit = null)
-                                            } else {
-                                                UnitTokenNormalizer.sanitizeIngredient(
-                                                    IngredientParser.parse("${ing.name} $cleanQty", id = ing.id),
-                                                )
-                                            }
+                                            val parsedQty = IngredientParser.parseQuantityOnly(cleanQty)
                                             ingredients = ingredients.mapIndexed { i, item ->
                                                 if (i == idx) {
                                                     item.copy(
-                                                        amount = parsed.amount,
-                                                        amountMax = parsed.amountMax,
-                                                        unit = parsed.unit,
-                                                        customUnit = parsed.customUnit,
+                                                        amount = parsedQty.amount,
+                                                        amountMax = parsedQty.amountMax,
+                                                        unit = parsedQty.unit,
+                                                        customUnit = parsedQty.customUnit,
                                                     )
                                                 } else {
                                                     item
@@ -1261,6 +1276,52 @@ fun ReviewGateScreen(
                         selectedCoverPath = localPath
                     },
                     onDismiss = { showPhotoSearchSheet = false },
+                )
+            }
+
+            if (showDeleteCoverConfirm) {
+                AlertDialog(
+                    onDismissRequest = { showDeleteCoverConfirm = false },
+                    containerColor = colors.surface,
+                    title = {
+                        Text(
+                            text = stringResource(R.string.cover_delete_confirm_title),
+                            style = typography.sectionHeading,
+                            color = colors.ink,
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = stringResource(R.string.cover_delete_confirm_body),
+                            style = typography.body,
+                            color = colors.inkMuted,
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                showDeleteCoverConfirm = false
+                                coverRemoved = true
+                                selectedCoverPath = null
+                                onRemoveCover?.invoke()
+                            },
+                        ) {
+                            Text(
+                                text = stringResource(R.string.action_delete),
+                                style = typography.button,
+                                color = colors.favorite,
+                            )
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showDeleteCoverConfirm = false }) {
+                            Text(
+                                text = stringResource(R.string.cover_delete_keep),
+                                style = typography.button,
+                                color = colors.ink,
+                            )
+                        }
+                    },
                 )
             }
         }

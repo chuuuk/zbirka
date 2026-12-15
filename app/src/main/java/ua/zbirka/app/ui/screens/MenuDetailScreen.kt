@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,7 +34,6 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.ShoppingCart
@@ -365,6 +365,7 @@ fun MenuDetailScreen(
                             state = rememberScrollState(),
                             enabled = activeGlobalDraggingDishId == null,
                         )
+                        .imePadding()
                         .navigationBarsPadding()
                         .padding(horizontal = spacing.screenHorizontal)
                         .padding(bottom = spacing.xl),
@@ -505,8 +506,19 @@ fun MenuDetailScreen(
                         }
                     }
 
-                    // 5. Course sections with item counts, "+ Add", initial avatars, empty placeholders, & drink chips
-                    menu.courses.sortedBy { it.order }.forEach { course ->
+                    // 5. Course sections: populated sections first; collapse empty sections into compact quick-add chips once any section has dishes
+                    val orderedCourses = remember(menu.courses) {
+                        menu.courses.sortedBy { it.order }
+                    }
+                    val populatedCourses = remember(orderedCourses) {
+                        orderedCourses.filter { it.dishes.isNotEmpty() }
+                    }
+                    val emptyCourses = remember(orderedCourses) {
+                        orderedCourses.filter { it.dishes.isEmpty() }
+                    }
+                    val visibleFullCourses = if (populatedCourses.isNotEmpty()) populatedCourses else orderedCourses
+
+                    visibleFullCourses.forEach { course ->
                         val isDrinkCourse = MenuDishLinkPolicy.isDrinksCourse(course)
                         val isDessertCourse = MenuDishLinkPolicy.isDessertsCourse(course)
 
@@ -895,6 +907,42 @@ fun MenuDetailScreen(
                                             }
                                         }
                                     }
+                                }
+                            }
+                        }
+                    }
+
+                    // Compact quick-add pill chips for empty categories when at least one section already has dishes
+                    if (populatedCourses.isNotEmpty() && emptyCourses.isNotEmpty()) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                            verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                        ) {
+                            emptyCourses.forEach { emptyCourse ->
+                                Row(
+                                    modifier = Modifier
+                                        .clip(shapes.chip)
+                                        .background(colors.surface)
+                                        .border(sizes.borderThin, colors.cardBorder, shapes.chip)
+                                        .clickable { pickerCourseId = emptyCourse.id }
+                                        .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = null,
+                                        tint = colors.accent,
+                                        modifier = Modifier.size(sizes.iconSm),
+                                    )
+                                    Text(
+                                        text = emptyCourse.title,
+                                        style = typography.chip,
+                                        color = colors.ink,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
                                 }
                             }
                         }
