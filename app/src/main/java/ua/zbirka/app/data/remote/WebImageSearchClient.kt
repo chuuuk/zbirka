@@ -50,7 +50,7 @@ class WebImageSearchClient {
                     val wm = runCatching { searchWikimediaCommons(q) }.getOrDefault(emptyList())
                     wm.forEach { collected.putIfAbsent(it.thumbnailUrl, it) }
                 }
-                if (collected.size >= 3 && q == cascadeQueries.first()) {
+                if (collected.size >= 6 && q == cascadeQueries.first()) {
                     break
                 }
             }
@@ -213,26 +213,64 @@ class WebImageSearchClient {
             "хліб" to "artisan bread",
             "пиріг" to "pie",
             "печиво" to "cookies",
+            "вафлі" to "waffles",
+            "вафл" to "waffles",
+            "піци" to "pizza dough",
+            "тісто" to "pastry dough",
+            "булочк" to "brioche buns",
+            "картопл" to "roasted potatoes",
+            "пюре" to "mashed potatoes",
+            "свинин" to "roast pork",
+            "яловичин" to "beef steak",
+            "лосос" to "baked salmon",
+            "риб" to "baked fish",
+            "кревет" to "garlic shrimp",
+            "мафін" to "muffins",
+            "кекс" to "pound cake",
+            "панкейк" to "pancakes",
+            "медовик" to "honey cake",
+            "наполеон" to "napoleon cake",
+            "шоколад" to "chocolate dessert",
+            "каш" to "oatmeal porridge",
+            "яєчн" to "fried eggs",
+            "бутерброд" to "bruschetta sandwich",
+            "брускет" to "bruschetta",
+        )
+
+        private val phraseTranslations = listOf(
+            Pair(listOf("тіст", "піц"), "pizza dough"),
+            Pair(listOf("тіст", "вафл"), "waffles"),
+            Pair(listOf("тіст", "млинц"), "crepes pancakes"),
+            Pair(listOf("тіст", "вареник"), "dumplings dough"),
+            Pair(listOf("тіст", "пиріг"), "pie dough"),
+            Pair(listOf("куряч", "філе"), "chicken breast"),
+            Pair(listOf("м'яс", "француз"), "baked pork cheese"),
+            Pair(listOf("грецьк", "салат"), "greek salad"),
+            Pair(listOf("цезар"), "caesar salad"),
         )
 
         fun buildCascadeQueries(rawQuery: String): List<String> {
             val clean = rawQuery.trim()
             if (clean.isEmpty()) return emptyList()
-            val tokens = clean.lowercase()
+            val lower = clean.lowercase()
+            val tokens = lower
                 .split(Regex("[^\\p{L}\\p{Nd}'’]+"))
                 .filter { it.length >= 2 }
             val meaningful = tokens.filterNot { it in noiseWords }
             val coreWord = meaningful.firstOrNull() ?: tokens.firstOrNull()
-            val translated = meaningful.firstNotNullOfOrNull { tok ->
+            val phraseMatch = phraseTranslations.firstOrNull { (keys, _) ->
+                keys.all { k -> lower.contains(k) }
+            }?.second
+            val translated = phraseMatch ?: meaningful.firstNotNullOfOrNull { tok ->
                 culinaryTranslations[tok] ?: culinaryTranslations.entries.firstOrNull { (k, _) ->
                     tok.startsWith(k) || k.startsWith(tok)
                 }?.value
             }
             return buildList {
                 add(clean)
+                if (translated != null) add(translated)
                 if (meaningful.size >= 2) add(meaningful.take(2).joinToString(" "))
                 if (coreWord != null && !coreWord.equals(clean, ignoreCase = true)) add(coreWord)
-                if (translated != null) add(translated)
             }.distinctBy { it.lowercase() }
         }
 

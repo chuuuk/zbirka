@@ -69,11 +69,32 @@ object CookingChatRecipePolicy : DomainPolicy {
         return hasIngredients && hasSteps
     }
 
+    private val saveIntentRegex = Regex(
+        "(?:збережи|зберегти|додай|додати|запиши|записати|save|add)\\s+(?:цей\\s+|цю\\s+|це\\s+|його\\s+|її\\s+|this\\s+|the\\s+)?(?:рецепт|страв\\p{L}*|у\\s+збірку|в\\s+збірку|до\\s+збірки|це|recipe|to\\s+zbirka|to\\s+library)?",
+        RegexOption.IGNORE_CASE,
+    )
+
     /**
-     * Combines the model's explicit [modelIsRecipe] classification with client-side
-     * structural verification so general cooking advice never shows the Save to Recipes action.
+     * Detects explicit user chat messages asking to save a previously generated recipe
+     * (e.g. "збережи рецепт", "додай у збірку", "збережи це", "save recipe").
+     */
+    fun isSaveRecipeIntent(userMessage: String): Boolean {
+        val clean = userMessage.trim()
+        if (clean.isEmpty() || clean.length > 80) return false
+        val lower = clean.lowercase()
+        val hasSaveVerb = lower.contains("збережи") || lower.contains("зберегти") ||
+            lower.contains("додай") || lower.contains("додати") ||
+            lower.contains("save ") || lower == "save" || lower.contains("add to zbirka")
+        if (!hasSaveVerb) return false
+        return saveIntentRegex.containsMatchIn(clean)
+    }
+
+    /**
+     * Shows the Save to Zbirka action whenever [text] structurally contains a recipe
+     * (ingredients with quantities/units + preparation steps), regardless of whether the
+     * model remembered to set [modelIsRecipe].
      */
     fun shouldShowSaveAction(text: String, modelIsRecipe: Boolean): Boolean {
-        return modelIsRecipe && hasRecipeStructure(text)
+        return hasRecipeStructure(text)
     }
 }

@@ -113,15 +113,7 @@ fun CustomListsSheet(
                 .padding(horizontal = spacing.screenHorizontal, vertical = spacing.md)
                 .verticalScroll(rememberScrollState()),
         ) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .size(width = sizes.sheetHandleWidth, height = sizes.sheetHandleHeight)
-                    .clip(shapes.chip)
-                    .background(colors.outlineStrong),
-            )
-
-            Spacer(modifier = Modifier.height(spacing.sm))
+            val existingRecipeIds = remember(allRecipes) { allRecipes.map { it.id }.toSet() }
 
             AnimatedContent(
                 targetState = activeEditingList?.id,
@@ -456,11 +448,16 @@ fun CustomListsSheet(
                                                 style = typography.cardTitle,
                                                 color = colors.ink,
                                             )
+                                            val validCount = if (existingRecipeIds.isEmpty()) {
+                                                list.recipeIds.size
+                                            } else {
+                                                list.recipeIds.count { it in existingRecipeIds }
+                                            }
                                             Text(
                                                 text = pluralStringResource(
                                                     R.plurals.recipes_count_plural,
-                                                    list.recipeIds.size,
-                                                    list.recipeIds.size,
+                                                    validCount,
+                                                    validCount,
                                                 ),
                                                 style = typography.caption,
                                                 color = colors.inkMuted,

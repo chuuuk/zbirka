@@ -1516,7 +1516,11 @@ fun ManualRecipeEditorScreen(
                             .clip(shapes.buttonLarge)
                             .background(if (validation.isValidToSave) colors.accent else colors.surfaceMuted)
                             .clickable(enabled = validation.isValidToSave) {
-                                onSaveDraftToLibrary(currentDraft)
+                                val openIdx = editingIngredientIdx
+                                if (openIdx != null) {
+                                    commitInlineIngredientEdit(openIdx)
+                                }
+                                onSaveDraftToLibrary(buildCurrentDraft(includeDefaultServings = true))
                             },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -1601,6 +1605,10 @@ fun ManualRecipeEditorScreen(
                     canSaveDirectly = validation.isValidToSave,
                     onSave = {
                         showUnsavedChangesSheet = false
+                        val openIdx = editingIngredientIdx
+                        if (openIdx != null) {
+                            commitInlineIngredientEdit(openIdx)
+                        }
                         onSaveDraftToLibrary(buildCurrentDraft(includeDefaultServings = true))
                     },
                     onSaveDraft = {

@@ -52,7 +52,8 @@ class Patch119FeaturesTest {
 
         assertTrue(CookingChatRecipePolicy.hasRecipeStructure(syrnykyRecipeUk))
         assertTrue(CookingChatRecipePolicy.shouldShowSaveAction(syrnykyRecipeUk, modelIsRecipe = true))
-        assertFalse(CookingChatRecipePolicy.shouldShowSaveAction(syrnykyRecipeUk, modelIsRecipe = false))
+        // v1.3.7: Genuine recipe replies always show "+ Save to Zbirka" even if model omitted isRecipe=true
+        assertTrue(CookingChatRecipePolicy.shouldShowSaveAction(syrnykyRecipeUk, modelIsRecipe = false))
     }
 
     @Test

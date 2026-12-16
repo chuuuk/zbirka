@@ -122,7 +122,10 @@ import ua.zbirka.app.domain.model.AppSettings
 import ua.zbirka.app.domain.model.CustomList
 import ua.zbirka.app.domain.model.CustomListId
 import ua.zbirka.app.domain.model.DraftId
+import ua.zbirka.app.domain.model.Ingredient
 import ua.zbirka.app.domain.model.IngredientExplanation
+import ua.zbirka.app.domain.model.IngredientGroup
+import ua.zbirka.app.domain.model.MeasurementUnit
 import ua.zbirka.app.domain.model.Menu
 import ua.zbirka.app.domain.model.MenuId
 import ua.zbirka.app.domain.model.NotARecipeException
@@ -130,6 +133,7 @@ import ua.zbirka.app.domain.model.Recipe
 import ua.zbirka.app.domain.model.RecipeDraft
 import ua.zbirka.app.domain.model.RecipeFilter
 import ua.zbirka.app.domain.model.RecipeId
+import ua.zbirka.app.domain.model.Step
 import ua.zbirka.app.domain.model.ReviewDraft
 import ua.zbirka.app.domain.model.ShoppingItem
 import ua.zbirka.app.domain.model.ShoppingScope
@@ -335,6 +339,17 @@ private fun ZbirkaAppRoot(
     val allRecipes by container.recipeRepository
         .observeRecipes()
         .collectAsStateWithLifecycle(initialValue = emptyList())
+    var loggedInitialLibrary by remember { mutableStateOf(false) }
+    LaunchedEffect(allRecipes) {
+        if (allRecipes.isNotEmpty() && !loggedInitialLibrary) {
+            loggedInitialLibrary = true
+            val counts = allRecipes.take(12).joinToString(",") { "${it.allIngredients.size}" }
+            AppEventLogger.log(
+                "RECIPE",
+                "Loaded library: count=${allRecipes.size}, ingredients=[$counts]",
+            )
+        }
+    }
     val allTags by container.recipeRepository
         .observeAllTags()
         .collectAsStateWithLifecycle(initialValue = emptyList())
@@ -1678,7 +1693,10 @@ private fun ZbirkaAppRoot(
                                                     recipes = filteredRecipes,
                                                     recipeDrafts = allDrafts,
                                                     availableTags = visibleTags,
-                                                    customLists = customLists,
+                                                    customLists = remember(customLists, allRecipes) {
+                                                        val liveIds = allRecipes.map { it.id }.toSet()
+                                                        customLists.map { cl -> cl.copy(recipeIds = cl.recipeIds.filter { it in liveIds }.toSet()) }
+                                                    },
                                                     selectedCustomListId = selectedCustomListId,
                                                     filter = filter,
                                                     settings = settings,
@@ -2423,6 +2441,68 @@ private fun ZbirkaAppRoot(
                                     val summary = report.toConciseSummary()
                                     AppEventLogger.log("DIAG_INTEGRITY", summary)
                                     summary
+                                },
+                                onRunDbPersistenceTest = {
+                                    val testRecipeId = RecipeId("db_self_test_${UUID.randomUUID()}")
+                                    val testListId = CustomListId("db_self_test_list_${UUID.randomUUID()}")
+                                    val now = System.currentTimeMillis()
+                                    try {
+                                        val testIngredients = (1..5).map { idx ->
+                                            Ingredient(
+                                                id = "ing_$idx",
+                                                name = "Test Ingredient $idx",
+                                                amount = (idx * 50).toDouble(),
+                                                unit = MeasurementUnit.G,
+                                            )
+                                        }
+                                        val testSteps = (1..3).map { idx ->
+                                            Step(order = idx, instruction = "Test step $idx")
+                                        }
+                                        val testRecipe = Recipe(
+                                            id = testRecipeId,
+                                            title = "DB Self-Test Recipe",
+                                            servings = 4,
+                                            ingredientGroups = listOf(IngredientGroup(title = null, ingredients = testIngredients)),
+                                            steps = testSteps,
+                                            createdAtEpochMs = now,
+                                            updatedAtEpochMs = now,
+                                        )
+                                        container.recipeRepository.upsertRecipe(testRecipe)
+                                        container.customListRepository.upsertCustomList(
+                                            CustomList(
+                                                id = testListId,
+                                                name = "DB Test Collection",
+                                                recipeIds = setOf(testRecipeId),
+                                                createdAtEpochMs = now,
+                                                updatedAtEpochMs = now,
+                                            ),
+                                        )
+                                        container.customListRepository.setRecipeMembership(testListId, testRecipeId, true)
+                                        container.recipeRepository.toggleFavorite(testRecipeId)
+                                        val reloaded = container.recipeRepository.getRecipe(testRecipeId)
+                                        val ingCount = reloaded?.allIngredients?.size ?: -1
+                                        val stepCount = reloaded?.steps?.size ?: -1
+                                        val favOk = reloaded?.isFavorite == true
+                                        AppEventLogger.log(
+                                            "DB_TEST",
+                                            "Reloaded from Room: ingredients=$ingCount, steps=$stepCount, favorite=$favOk",
+                                        )
+                                        val passed = ingCount == 5 && stepCount == 3 && favOk
+                                        val verdict = if (passed) {
+                                            "[DB_TEST] PASS (ingredients=5, steps=3, favorite=true)"
+                                        } else {
+                                            "[DB_TEST] FAIL (expected 5/3/true, got $ingCount/$stepCount/$favOk)"
+                                        }
+                                        AppEventLogger.log("DB_TEST", verdict)
+                                        verdict
+                                    } catch (err: Exception) {
+                                        val failMsg = "[DB_TEST] FAIL: ${err.message ?: err::class.java.simpleName}"
+                                        AppEventLogger.log("DB_TEST", failMsg)
+                                        failMsg
+                                    } finally {
+                                        runCatching { container.recipeRepository.deleteRecipe(testRecipeId) }
+                                        runCatching { container.customListRepository.deleteCustomList(testListId) }
+                                    }
                                 },
                                 onBack = {
                                     coverExplicitlyRemoved = false
@@ -3357,13 +3437,12 @@ private fun ZbirkaAppRoot(
                     )
                 }
 
-                AnimatedVisibility(
-                    visible = showCustomListsSheet,
-                    enter = fadeIn(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)),
-                    exit = fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)),
-                ) {
+                if (showCustomListsSheet) {
                     CustomListsSheet(
-                        lists = customLists,
+                        lists = remember(customLists, allRecipes) {
+                            val liveIds = allRecipes.map { it.id }.toSet()
+                            customLists.map { cl -> cl.copy(recipeIds = cl.recipeIds.filter { it in liveIds }.toSet()) }
+                        },
                         assignRecipeId = assignListsRecipeId,
                         allRecipes = allRecipes,
                         initialEditingListId = editingCustomListId,

@@ -232,6 +232,17 @@ fun AiCookingChatScreen(
     fun sendQuestion(rawQuestion: String, isRetry: Boolean = false) {
         val clean = rawQuestion.trim()
         if (clean.isEmpty() || isThinking) return
+        // Intercept explicit user save intents ("збережи рецепт", "додай у збірку", "збережи це")
+        if (!isRetry && onSaveMessageAsRecipe != null && CookingChatRecipePolicy.isSaveRecipeIntent(clean)) {
+            val latestRecipeMsg = messages.lastOrNull { msg ->
+                !msg.isUser && !msg.isError && (msg.canSaveAsRecipe || CookingChatRecipePolicy.hasRecipeStructure(msg.text))
+            }
+            if (latestRecipeMsg != null) {
+                inputText = ""
+                onSaveMessageAsRecipe(latestRecipeMsg.text)
+                return
+            }
+        }
         val priorHistory = messages
             .filter { !it.isError }
             .map { CookingChatTurn(isUser = it.isUser, text = it.text) }

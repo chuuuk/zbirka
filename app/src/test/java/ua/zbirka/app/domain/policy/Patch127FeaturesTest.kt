@@ -138,6 +138,12 @@ class Patch127FeaturesTest {
         assertFalse("Should not suggest шт for starch", "шт" in starchUnits)
         assertEquals("24 грудня", MenuDishLinkPolicy.formatEventDateHuman("2026-12-24", isUkrainian = true))
         assertEquals("December 24", MenuDishLinkPolicy.formatEventDateHuman("2026-12-24", isUkrainian = false))
+
+        // v1.3.7 Culinary Chat save-intent detection & non-model-gated recipe detection
+        assertTrue(CookingChatRecipePolicy.isSaveRecipeIntent("Збережи рецепт"))
+        assertTrue(CookingChatRecipePolicy.isSaveRecipeIntent("Додай у збірку"))
+        assertTrue(CookingChatRecipePolicy.isSaveRecipeIntent("Save this recipe"))
+        assertFalse(CookingChatRecipePolicy.isSaveRecipeIntent("Чим замінити сметану у борщі?"))
     }
 
     @Test

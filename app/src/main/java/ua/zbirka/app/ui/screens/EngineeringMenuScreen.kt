@@ -85,6 +85,7 @@ fun EngineeringMenuScreen(
     onRunUrlDiagnostic: (suspend () -> String)? = null,
     onRunApiPingDiagnostic: (suspend () -> String)? = null,
     onRunIntegrityDiagnostic: (() -> String)? = null,
+    onRunDbPersistenceTest: (suspend () -> String)? = null,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -172,6 +173,17 @@ fun EngineeringMenuScreen(
                         )
                     }
 
+                    Text(
+                        text = stringResource(R.string.changelog_1_3_7_title),
+                        style = typography.cardTitle,
+                        color = colors.accent,
+                    )
+                    Text(
+                        text = stringResource(R.string.changelog_1_3_7_body),
+                        style = typography.caption,
+                        color = colors.ink,
+                    )
+                    Spacer(modifier = Modifier.height(spacing.xs))
                     Text(
                         text = stringResource(R.string.changelog_1_3_6_title),
                         style = typography.cardTitle,
@@ -537,6 +549,20 @@ fun EngineeringMenuScreen(
                         label = stringResource(R.string.engineering_diag_test_integrity),
                         onClick = {
                             diagFeedback = onRunIntegrityDiagnostic?.invoke() ?: diagDoneLabel
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    DiagnosticActionButton(
+                        label = stringResource(R.string.engineering_diag_db_test),
+                        onClick = {
+                            if (!isRunningDiag) {
+                                isRunningDiag = true
+                                diagFeedback = "Running DB persistence self-test..."
+                                scope.launch {
+                                    diagFeedback = onRunDbPersistenceTest?.invoke() ?: diagDoneLabel
+                                    isRunningDiag = false
+                                }
+                            }
                         },
                         modifier = Modifier.fillMaxWidth(),
                     )

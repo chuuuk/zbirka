@@ -104,6 +104,7 @@ fun CoverPhotoSearchSheet(
     var searchError by remember { mutableStateOf<String?>(null) }
     var downloadingId by remember { mutableStateOf<String?>(null) }
     var hasSearchedOnce by remember { mutableStateOf(false) }
+    var failedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var lastSearchedNormalized by remember { mutableStateOf("") }
 
     fun triggerSearch(targetQuery: String, hideKeyboard: Boolean = false, force: Boolean = false) {
@@ -118,6 +119,7 @@ fun CoverPhotoSearchSheet(
             searchError = null
             hasSearchedOnce = true
             onSearchPhotos(clean).onSuccess { list ->
+                failedIds = emptySet()
                 results = list
             }.onFailure { err ->
                 searchError = err.message
@@ -356,6 +358,9 @@ fun CoverPhotoSearchSheet(
                         }
                     }
                     else -> {
+                        val visibleResults = remember(results, failedIds) {
+                            results.filterNot { it.id in failedIds }
+                        }
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(2),
                             contentPadding = PaddingValues(bottom = spacing.md),
@@ -363,12 +368,13 @@ fun CoverPhotoSearchSheet(
                             verticalArrangement = Arrangement.spacedBy(spacing.sm),
                             modifier = Modifier.fillMaxSize(),
                         ) {
-                            items(results, key = { it.id }) { candidate ->
+                            items(visibleResults, key = { it.id }) { candidate ->
                                 val isDownloading = downloadingId == candidate.id
                                 WebImageGridTile(
                                     candidate = candidate,
                                     isDownloading = isDownloading,
                                     enabled = downloadingId == null,
+                                    onLoadFailed = { failedIds = failedIds + candidate.id },
                                     onClick = {
                                         scope.launch {
                                             downloadingId = candidate.id
@@ -406,8 +412,8 @@ private const val COVER_BROWSER_USER_AGENT =
 private fun downloadPreviewBitmap(urlString: String): ImageBitmap? = runCatching {
     val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
         requestMethod = "GET"
-        connectTimeout = 8_000
-        readTimeout = 10_000
+        connectTimeout = 4_000
+        readTimeout = 4_500
         instanceFollowRedirects = true
         setRequestProperty("User-Agent", COVER_BROWSER_USER_AGENT)
         setRequestProperty("Accept", "image/webp,image/apng,image/*,*/*;q=0.8")
@@ -432,6 +438,7 @@ private fun WebImageGridTile(
     candidate: WebImageCandidate,
     isDownloading: Boolean,
     enabled: Boolean,
+    onLoadFailed: () -> Unit,
     onClick: () -> Unit,
 ) {
     val colors = ZbirkaTheme.colors
@@ -444,7 +451,12 @@ private fun WebImageGridTile(
             downloadPreviewBitmap(candidate.thumbnailUrl)
                 ?: candidate.fullImageUrl.takeIf { it != candidate.thumbnailUrl }?.let { downloadPreviewBitmap(it) }
         }
-        value = if (loaded != null) CoverTileState.Loaded(loaded) else CoverTileState.Failed
+        if (loaded != null) {
+            value = CoverTileState.Loaded(loaded)
+        } else {
+            value = CoverTileState.Failed
+            onLoadFailed()
+        }
     }
 
     Box(

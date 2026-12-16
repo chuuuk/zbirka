@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -46,8 +47,20 @@ interface RecipeDao {
     @Query("SELECT id FROM recipes WHERE id IN (:ids)")
     suspend fun findExistingRecipeIds(ids: List<String>): List<String>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertRecipe(recipe: RecipeEntity)
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertRecipeIgnore(recipe: RecipeEntity): Long
+
+    @Update
+    suspend fun updateRecipeRow(recipe: RecipeEntity)
+
+    @Query("UPDATE recipes SET coverImagePath = :coverImagePath, updatedAtEpochMs = :updatedAtEpochMs WHERE id = :recipeId")
+    suspend fun updateCoverImagePath(recipeId: String, coverImagePath: String?, updatedAtEpochMs: Long)
+
+    @Query("UPDATE recipes SET description = :description, updatedAtEpochMs = :updatedAtEpochMs WHERE id = :recipeId")
+    suspend fun updateDescription(recipeId: String, description: String, updatedAtEpochMs: Long)
+
+    @Query("DELETE FROM recipe_list_memberships WHERE recipeId = :recipeId")
+    suspend fun deleteListMembershipsForRecipe(recipeId: String)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertIngredientGroups(groups: List<IngredientGroupEntity>)
@@ -113,7 +126,11 @@ interface RecipeDao {
         links: List<RecipeLinkEntity>,
         fts: RecipeFtsEntity,
     ) {
-        insertRecipe(recipe)
+        // Non-destructive upsert: INSERT IGNORE + UPDATE avoids triggering ON DELETE CASCADE on recipe_list_memberships!
+        val insertedRowId = insertRecipeIgnore(recipe)
+        if (insertedRowId == -1L) {
+            updateRecipeRow(recipe)
+        }
         deleteIngredientGroupsForRecipe(recipe.id)
         deleteStepsForRecipe(recipe.id)
         deleteTagRefsForRecipe(recipe.id)
@@ -149,6 +166,7 @@ interface RecipeDao {
 
     @Transaction
     suspend fun deleteRecipeWithFts(recipeId: String) {
+        deleteListMembershipsForRecipe(recipeId)
         deleteFtsForRecipe(recipeId)
         deleteRecipeRow(recipeId)
     }

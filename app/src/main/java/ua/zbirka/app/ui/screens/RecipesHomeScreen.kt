@@ -65,6 +65,8 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -352,7 +354,7 @@ fun RecipesHomeScreen(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Tune,
+                                        imageVector = Icons.Rounded.Settings,
                                         contentDescription = stringResource(R.string.settings_title),
                                         tint = colors.ink,
                                         modifier = Modifier.size(sizes.iconMd),
@@ -476,7 +478,7 @@ fun RecipesHomeScreen(
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.Tune,
+                                            imageVector = Icons.Rounded.FilterList,
                                             contentDescription = stringResource(R.string.filter_tags_title),
                                             tint = if (hasActiveTag) colors.onAccent else colors.ink,
                                             modifier = Modifier.size(sizes.iconMd),

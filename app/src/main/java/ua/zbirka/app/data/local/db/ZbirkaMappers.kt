@@ -78,7 +78,8 @@ object ZbirkaMappers {
                 sortOrder = groupIdx,
             )
             group.ingredients.forEachIndexed { ingIdx, ing ->
-                val ingId = ing.id.ifBlank { "${groupId}_ing_$ingIdx" }
+                // Globally unique per recipe+group+index so two recipes NEVER collide on IngredientEntity.id PK!
+                val ingId = "${recipeId}_g${groupIdx}_i${ingIdx}"
                 ingredientEntities += IngredientEntity(
                     id = ingId,
                     recipeId = recipeId,

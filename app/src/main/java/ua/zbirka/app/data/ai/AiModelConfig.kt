@@ -264,29 +264,17 @@ object AiModelConfig {
     fun buildProviderFallbackChain(
         activeProvider: AiProvider,
         configuredProviders: Set<AiProvider>,
-        preferFastText: Boolean = false,
+        @Suppress("UNUSED_PARAMETER") preferFastText: Boolean = false,
     ): List<AiProvider> {
-        val priorityOrder = if (preferFastText) {
-            listOf(
-                AiProvider.GROQ,
-                AiProvider.GEMINI,
-                AiProvider.OPENROUTER,
-                AiProvider.MISTRAL,
-                AiProvider.OPENAI,
-                AiProvider.ANTHROPIC,
-                AiProvider.CUSTOM,
-            )
-        } else {
-            listOf(
-                AiProvider.GEMINI,
-                AiProvider.OPENROUTER,
-                AiProvider.GROQ,
-                AiProvider.MISTRAL,
-                AiProvider.OPENAI,
-                AiProvider.ANTHROPIC,
-                AiProvider.CUSTOM,
-            )
-        }
+        val priorityOrder = listOf(
+            AiProvider.GEMINI,
+            AiProvider.OPENROUTER,
+            AiProvider.GROQ,
+            AiProvider.MISTRAL,
+            AiProvider.OPENAI,
+            AiProvider.ANTHROPIC,
+            AiProvider.CUSTOM,
+        )
         return buildList {
             if (preferFastText && AiProvider.GROQ in configuredProviders && activeProvider != AiProvider.GROQ) {
                 add(AiProvider.GROQ)

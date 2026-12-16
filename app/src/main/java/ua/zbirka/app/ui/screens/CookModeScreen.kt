@@ -138,15 +138,31 @@ fun CookModeScreen(
     var keepScreenAwake by remember { mutableStateOf(false) }
     var showKeepAwakeToast by remember { mutableStateOf(false) }
 
-    DisposableEffect(context, keepScreenAwake) {
-        val window = (context as? Activity)?.window
+    val hostView = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(keepScreenAwake, hostView) {
+        val activity = generateSequence(hostView.context) { ctx ->
+            (ctx as? android.content.ContextWrapper)?.baseContext
+        }.filterIsInstance<Activity>().firstOrNull()
+        val window = activity?.window
         if (keepScreenAwake) {
             window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
+        hostView.keepScreenOn = keepScreenAwake
+        val flagActive = window != null && (window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0
+        ua.zbirka.app.data.local.AppEventLogger.log(
+            "COOK",
+            "Keep-screen-on: requested=$keepScreenAwake, windowFlagActive=$flagActive, viewKeepScreenOn=${hostView.keepScreenOn}",
+        )
         onDispose {
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            hostView.keepScreenOn = false
+            val flagAfterDispose = window != null && (window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0
+            ua.zbirka.app.data.local.AppEventLogger.log(
+                "COOK",
+                "Keep-screen-on: requested=false (dispose), windowFlagActive=$flagAfterDispose, viewKeepScreenOn=${hostView.keepScreenOn}",
+            )
         }
     }
 

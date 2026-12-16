@@ -69,15 +69,26 @@ class RecipeRepositoryImpl(
     }
 
     override suspend fun upsertRecipe(recipe: Recipe) {
-        val bundle = ZbirkaMappers.toStorageBundle(recipe)
-        recipeDao.upsertFullRecipe(
-            recipe = bundle.recipe,
-            groups = bundle.groups,
-            ingredients = bundle.ingredients,
-            steps = bundle.steps,
-            tags = bundle.tags,
-            links = bundle.links,
-            fts = bundle.fts,
+        val safeRecipe = if (recipe.id.value.isBlank() || recipe.id.value == "0") {
+            recipe.copy(id = RecipeId(java.util.UUID.randomUUID().toString()))
+        } else {
+            recipe
+        }
+        val bundle = ZbirkaMappers.toStorageBundle(safeRecipe)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            recipeDao.upsertFullRecipe(
+                recipe = bundle.recipe,
+                groups = bundle.groups,
+                ingredients = bundle.ingredients,
+                steps = bundle.steps,
+                tags = bundle.tags,
+                links = bundle.links,
+                fts = bundle.fts,
+            )
+        }
+        ua.zbirka.app.data.local.AppEventLogger.log(
+            "RECIPE",
+            "Saved '${safeRecipe.title}' (id=${safeRecipe.id.value}, ingredients=${safeRecipe.allIngredients.size}, steps=${safeRecipe.steps.size})",
         )
     }
 

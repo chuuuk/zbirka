@@ -21,11 +21,15 @@ data class AppLogEntry(
  */
 object AppEventLogger {
 
-    private const val MAX_ENTRIES = 200
+    private const val MAX_ENTRIES = 300
     private const val CRASH_FILE_NAME = "zbirka_last_crash.log"
+    private const val LOG_FILE_NAME = "zbirka_diag_logs.txt"
     private val formatter = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault())
     @Volatile
     private var crashHandlerInstalled = false
+    @Volatile
+    private var logFile: File? = null
+    private val fileLock = Any()
 
     private val _entries = MutableStateFlow<List<AppLogEntry>>(emptyList())
     val entries: StateFlow<List<AppLogEntry>> = _entries.asStateFlow()
@@ -39,6 +43,19 @@ object AppEventLogger {
         )
         val next = (_entries.value + entry).takeLast(MAX_ENTRIES)
         _entries.value = next
+        persistToDiskAsync(next)
+    }
+
+    private fun persistToDiskAsync(snapshot: List<AppLogEntry>) {
+        val target = logFile ?: return
+        runCatching {
+            synchronized(fileLock) {
+                val content = snapshot.joinToString("\n") { e ->
+                    "${e.timestamp}|${e.category}|${e.message.replace('\n', ' ')}"
+                }
+                target.writeText(content, Charsets.UTF_8)
+            }
+        }
     }
 
     fun logException(category: String, contextMessage: String, throwable: Throwable) {
@@ -67,6 +84,24 @@ object AppEventLogger {
         if (crashHandlerInstalled) return
         crashHandlerInstalled = true
         val appContext = context.applicationContext
+        val rollingLogFile = File(appContext.filesDir, LOG_FILE_NAME)
+        logFile = rollingLogFile
+        // Restore persisted ring-buffer logs across app restarts (latest 300 lines)
+        runCatching {
+            if (rollingLogFile.exists()) {
+                val restored = rollingLogFile.readLines(Charsets.UTF_8)
+                    .takeLast(MAX_ENTRIES)
+                    .mapNotNull { line ->
+                        val parts = line.split("|", limit = 3)
+                        if (parts.size == 3) {
+                            AppLogEntry(timestamp = parts[0], category = parts[1], message = parts[2])
+                        } else null
+                    }
+                if (restored.isNotEmpty()) {
+                    _entries.value = (restored + _entries.value).takeLast(MAX_ENTRIES)
+                }
+            }
+        }
         val crashFile = File(appContext.filesDir, CRASH_FILE_NAME)
 
         // Load any crash captured during the previous session into the Engineering Menu logs
@@ -108,5 +143,10 @@ object AppEventLogger {
 
     fun clear() {
         _entries.value = emptyList()
+        runCatching {
+            synchronized(fileLock) {
+                logFile?.delete()
+            }
+        }
     }
 }

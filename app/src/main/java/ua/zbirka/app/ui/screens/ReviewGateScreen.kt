@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -164,6 +165,13 @@ fun ReviewGateScreen(
         )
     }
     var steps by remember(reviewDraft.draft.id) { mutableStateOf(reviewDraft.draft.steps) }
+    var baseServings by remember(reviewDraft.draft.id) {
+        mutableStateOf((reviewDraft.draft.servings ?: 2).coerceIn(1, 50))
+    }
+    val initialAiIngredientCount = remember(reviewDraft.draft.id) {
+        reviewDraft.draft.ingredientGroups.sumOf { it.ingredients.size }
+    }
+    var showEmptyIngredientsConfirm by remember { mutableStateOf(false) }
     var gateState by remember(reviewDraft.draft.id) { mutableStateOf(ReviewGateState(reviewDraft)) }
     var showCropDialog by remember { mutableStateOf(false) }
     var showDeleteCoverConfirm by remember { mutableStateOf(false) }
@@ -220,10 +228,11 @@ fun ReviewGateScreen(
         }.distinct()
     }
 
-    val editedDraft = remember(title, description, effectiveCoverPath, ingredients, steps, reviewDraft.draft) {
+    val editedDraft = remember(title, description, effectiveCoverPath, ingredients, steps, baseServings, reviewDraft.draft) {
         reviewDraft.draft.copy(
             title = title,
             description = description,
+            servings = baseServings,
             coverImagePath = effectiveCoverPath,
             ingredientGroups = if (ingredients.isNotEmpty()) {
                 listOf(IngredientGroup(title = null, ingredients = ingredients))
@@ -708,6 +717,73 @@ fun ReviewGateScreen(
                     )
                 }
 
+                // Base Recipe Yield stepper (sets baseServings WITHOUT scaling/altering ingredient amounts)
+                Spacer(modifier = Modifier.height(spacing.md))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(shapes.card)
+                        .background(colors.surface)
+                        .border(sizes.borderThin, colors.cardBorder, shapes.card)
+                        .padding(horizontal = spacing.md, vertical = spacing.sm),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(spacing.xxs),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.recipe_base_servings_label),
+                            style = typography.cardTitle,
+                            color = colors.ink,
+                        )
+                        Text(
+                            text = stringResource(R.string.recipe_base_servings_hint),
+                            style = typography.caption,
+                            color = colors.inkMuted,
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(sizes.stepBadge)
+                                .clip(CircleShape)
+                                .background(colors.surfaceMuted)
+                                .clickable(enabled = baseServings > 1) { baseServings = (baseServings - 1).coerceAtLeast(1) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "−",
+                                style = typography.cardTitle,
+                                color = if (baseServings > 1) colors.ink else colors.inkMuted,
+                            )
+                        }
+                        Text(
+                            text = baseServings.toString(),
+                            style = typography.sectionHeading,
+                            color = colors.ink,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(sizes.stepBadge)
+                                .clip(CircleShape)
+                                .background(colors.accent)
+                                .clickable(enabled = baseServings < 50) { baseServings = (baseServings + 1).coerceAtMost(50) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "+",
+                                style = typography.cardTitle,
+                                color = colors.onAccent,
+                            )
+                        }
+                    }
+                }
+
                 // Ingredients card with yellow "Check" badges & conflict notes
                 Spacer(modifier = Modifier.height(spacing.lg))
                 Row(
@@ -796,7 +872,10 @@ fun ReviewGateScreen(
                                 Spacer(modifier = Modifier.width(spacing.sm))
                                 Box(
                                     modifier = Modifier
-                                        .width(sizes.reviewQtyFieldWidth)
+                                        .widthIn(
+                                            min = sizes.reviewQtyFieldWidth,
+                                            max = sizes.reviewQtyFieldExpandedMax,
+                                        )
                                         .clip(shapes.badge)
                                         .background(if (isRowFocused) colors.surfaceMuted else colors.surface)
                                         .padding(horizontal = spacing.xs, vertical = spacing.xxs),
@@ -1339,7 +1418,16 @@ fun ReviewGateScreen(
                         .height(sizes.primaryActionHeight)
                         .clip(shapes.buttonLarge)
                         .background(if (canSave) colors.accent else colors.surfaceMuted)
-                        .clickable(enabled = canSave) { onConfirmSave(editedDraft) },
+                        .clickable(enabled = canSave) {
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                            focusedIngredientId = null
+                            if (initialAiIngredientCount > 0 && ingredients.isEmpty()) {
+                                showEmptyIngredientsConfirm = true
+                            } else {
+                                onConfirmSave(editedDraft)
+                            }
+                        },
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1410,6 +1498,50 @@ fun ReviewGateScreen(
                         fillWidth = true,
                     )
                 }
+            }
+
+            if (showEmptyIngredientsConfirm) {
+                AlertDialog(
+                    onDismissRequest = { showEmptyIngredientsConfirm = false },
+                    containerColor = colors.surface,
+                    title = {
+                        Text(
+                            text = stringResource(R.string.review_empty_ingredients_confirm_title),
+                            style = typography.sectionHeading,
+                            color = colors.ink,
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = stringResource(R.string.review_empty_ingredients_confirm_body),
+                            style = typography.body,
+                            color = colors.inkMuted,
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                showEmptyIngredientsConfirm = false
+                                onConfirmSave(editedDraft)
+                            },
+                        ) {
+                            Text(
+                                text = stringResource(R.string.action_save),
+                                style = typography.button,
+                                color = colors.accent,
+                            )
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showEmptyIngredientsConfirm = false }) {
+                            Text(
+                                text = stringResource(R.string.action_cancel),
+                                style = typography.button,
+                                color = colors.ink,
+                            )
+                        }
+                    },
+                )
             }
 
             if (showCaptionDialog && onRegenerateWithCaption != null) {
