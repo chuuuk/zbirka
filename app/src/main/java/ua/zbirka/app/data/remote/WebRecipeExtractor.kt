@@ -654,12 +654,56 @@ class WebRecipeExtractor : RemoteExtractor {
                 )
                 WebExtractionResult.StructuredDraft(structured, structured.title, imageUrl = imageUrl)
             } else {
-                val preview = JsonLdRecipeParser.extractPageCaptionPreview(html, url)
-                val restricted = LinkImportDiagnostics.isRestrictedOrEmptyExtraction(preview.extractedText, url)
-                AppEventLogger.log(
-                    "LINK",
-                    "$sourceKind caption preview (${preview.extractedText.length} chars, image=${preview.imageUrl != null}, restricted=$restricted)",
-                )
+                var preview = JsonLdRecipeParser.extractPageCaptionPreview(html, url)
+                var restricted = LinkImportDiagnostics.isRestrictedOrEmptyExtraction(preview.extractedText, url)
+
+                // Instagram Reel/Post fallback cascade: try /embed/captioned/ when primary page hits login wall
+                if (restricted && url.contains("instagram.com", ignoreCase = true)) {
+                    val igMatch = Regex("instagram\\.com/(reel|p|tv)/([A-Za-z0-9_-]+)", RegexOption.IGNORE_CASE).find(url)
+                    if (igMatch != null) {
+                        val kind = igMatch.groupValues[1].lowercase()
+                        val code = igMatch.groupValues[2]
+                        val embedUrl = "https://www.instagram.com/$kind/$code/embed/captioned/"
+                        AppEventLogger.log("LINK", "Instagram login wall detected; trying embed fallback: $embedUrl")
+                        val embedHtml = runCatching {
+                            val embedConn = (URL(embedUrl).openConnection() as HttpURLConnection).apply {
+                                connectTimeout = 8_000
+                                readTimeout = 10_000
+                                instanceFollowRedirects = true
+                                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
+                                setRequestProperty("Accept-Language", "uk-UA,uk;q=0.9,en-US;q=0.8")
+                            }
+                            try {
+                                if (embedConn.responseCode in 200..299) {
+                                    embedConn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                                } else null
+                            } finally {
+                                embedConn.disconnect()
+                            }
+                        }.getOrNull()
+                        if (!embedHtml.isNullOrBlank()) {
+                            val embedPreview = JsonLdRecipeParser.extractPageCaptionPreview(embedHtml, url)
+                            val embedRestricted = LinkImportDiagnostics.isRestrictedOrEmptyExtraction(embedPreview.extractedText, url)
+                            if (!embedRestricted && embedPreview.extractedText.length > preview.extractedText.length) {
+                                preview = embedPreview
+                                restricted = false
+                            }
+                        }
+                    }
+                    if (!restricted && preview.extractedText.isNotBlank()) {
+                        AppEventLogger.log("LINK", "Instagram caption extracted: ${preview.extractedText.length} chars")
+                    } else {
+                        AppEventLogger.log("LINK", "Empty caption / login wall detected for Instagram URL")
+                        throw IllegalStateException(
+                            "Instagram обмежив доступ до тексту цього відео. Імпортуй рецепт через скріншот або встав скопійований текст.",
+                        )
+                    }
+                } else {
+                    AppEventLogger.log(
+                        "LINK",
+                        "$sourceKind caption preview (${preview.extractedText.length} chars, image=${preview.imageUrl != null}, restricted=$restricted)",
+                    )
+                }
                 preview
             }
         }.onFailure { err ->

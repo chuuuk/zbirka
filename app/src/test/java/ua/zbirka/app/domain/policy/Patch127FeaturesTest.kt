@@ -5,7 +5,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import ua.zbirka.app.domain.model.Ingredient
+import ua.zbirka.app.domain.model.IngredientGroup
 import ua.zbirka.app.domain.model.MeasurementUnit
+import ua.zbirka.app.domain.model.Recipe
+import ua.zbirka.app.domain.model.RecipeId
 import ua.zbirka.app.domain.model.ShoppingItem
 import ua.zbirka.app.domain.model.ShoppingScope
 import ua.zbirka.app.domain.model.Tag
@@ -144,6 +147,23 @@ class Patch127FeaturesTest {
         assertTrue(CookingChatRecipePolicy.isSaveRecipeIntent("Додай у збірку"))
         assertTrue(CookingChatRecipePolicy.isSaveRecipeIntent("Save this recipe"))
         assertFalse(CookingChatRecipePolicy.isSaveRecipeIntent("Чим замінити сметану у борщі?"))
+
+        // v1.4.0 Daily recipe full-dish filter & Ukrainian purity
+        val doughRecipe = Recipe(
+            id = RecipeId("dough_1"),
+            title = "Тісто для піци",
+            description = "Класичне дріжджове тісто.",
+            tags = listOf(Tag(id = "t1", name = "Тісто", normalizedName = "тісто")),
+            ingredientGroups = listOf(IngredientGroup(null, listOf(Ingredient(id = "i1", name = "Борошно", amount = 300.0, unit = MeasurementUnit.G)))),
+        )
+        val borschtRecipe = Recipe(
+            id = RecipeId("borscht_1"),
+            title = "Український борщ",
+            description = "Наваристий домашній борщ.",
+            ingredientGroups = listOf(IngredientGroup(null, listOf(Ingredient(id = "i2", name = "Буряк", amount = 200.0, unit = MeasurementUnit.G)))),
+        )
+        assertFalse(DailyRecipeRotationPolicy.isFullDishForDaily(doughRecipe))
+        assertTrue(DailyRecipeRotationPolicy.isFullDishForDaily(borschtRecipe))
     }
 
     @Test

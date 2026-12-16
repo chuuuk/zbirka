@@ -1763,6 +1763,14 @@ private fun ZbirkaAppRoot(
                                                     assignListsRecipeId = recipe.id
                                                     showCustomListsSheet = true
                                                 },
+                                                onToggleFavoriteRecipe = { recipe ->
+                                                    scope.launch {
+                                                        container.recipeRepository.toggleFavorite(recipe.id)
+                                                        quickPreviewRecipe = quickPreviewRecipe?.let { current ->
+                                                            if (current.id == recipe.id) current.copy(isFavorite = !current.isFavorite) else current
+                                                        }
+                                                    }
+                                                },
                                                 onOpenShoppingList = {
                                                     backStack = backStack.push(ZbirkaRoute.ShoppingList())
                                                 },
@@ -3243,12 +3251,17 @@ private fun ZbirkaAppRoot(
                             }
                             AiCookingChatScreen(
                                 hasApiKey = hasApiKey,
+                                isOnline = container.networkChecker.isOnline(),
                                 recentRecipeTitles = recentTitles,
                                 isUkrainian = activeLanguageTag.startsWith("uk"),
                                 onOpenSettings = { backStack = backStack.push(ZbirkaRoute.Settings) },
                                 onBack = {
                                     coverExplicitlyRemoved = false
                                     backStack = backStack.pop()
+                                },
+                                onSaveStructuredRecipe = { draft ->
+                                    editorCoverImagePath = draft.coverImagePath
+                                    backStack = backStack.push(ZbirkaRoute.ManualEditor(draft = draft))
                                 },
                                 onSaveMessageAsRecipe = { messageText ->
                                     runAiImport(

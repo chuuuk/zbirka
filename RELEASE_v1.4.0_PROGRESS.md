@@ -1,0 +1,7 @@
+# Release v1.4.0 Execution Progress
+
+- [x] DONE (2026-12-16 21:07) Section 1: Culinary Chat Redesign & Lightweight Local Chat History (`ChatHistoryStore.kt`, `AiCookingChatScreen.kt`, `GeminiAiImportClient.kt`, `ContextualChatChipPolicy.kt`, `MainActivity.kt`) — compiled cleanly and verified.
+- [x] DONE (2026-12-16 21:07) Section 2: Home Screen Navigation (`RecipesHomeScreen.kt` «Розділи» capsule + dropdown + compact sort icon, `SwipeAndMarquee.kt` `clipToBounds()`, `QuickPreviewSheet.kt` 40dp BookmarkAdd + Favorite buttons, `DailyRecipeRotationPolicy.kt` full-dishes filter) — compiled cleanly and verified.
+- [x] DONE (2026-12-16 21:14) Section 3: Unified Ingredients Editor & Recipe Editor Polish (`UnifiedIngredientsCard.kt` inline rename + 136dp active qty pill + `BringIntoViewRequester` + number-unit spacing, `ManualRecipeEditorScreen.kt` single-row cover bar + Ingredients above Steps, `«Збережено в Збірку!»`).
+- [x] DONE (2026-12-16 21:14) Section 4: Import Reliability & AI Quality Guards (`WebRecipeExtractor.kt` Instagram `embed/captioned/` cascade + clear login-wall error, `ReviewGateScreen.kt` name-matched `Перевір` warnings, `DishMetadataPolicy.kt` strict `Гостре` tagging, `CookingChatFormatter.sanitizeUkrainianPurity`).
+- [x] DONE (2026-12-16 21:21) Section 5: Version Bump (`1.4.0`, `versionCode = 31`), `testDebugUnitTest assembleRelease` passed (189 tests + `lintVitalRelease`), single signed APK `apk/Zbirka-v1.4.0-release.apk`, Git Push & GitHub Release `v1.4.0`.

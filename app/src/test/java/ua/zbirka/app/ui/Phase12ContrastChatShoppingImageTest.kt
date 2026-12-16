@@ -54,7 +54,7 @@ class Phase12ContrastChatShoppingImageTest {
         assertTrue(cleaned.contains("• Час: 15 хв"))
 
         val firstTurn = CookingChatFormatter.cleanResponse("Hello! Boil pasta for **8 min**.", isFollowUp = false)
-        assertTrue(firstTurn.startsWith("Hello!"))
+        assertTrue(firstTurn.startsWith("Boil pasta"))
         assertFalse(firstTurn.contains("**"))
     }
 

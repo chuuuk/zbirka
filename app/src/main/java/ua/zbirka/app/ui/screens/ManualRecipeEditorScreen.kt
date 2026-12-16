@@ -603,51 +603,41 @@ fun ManualRecipeEditorScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
 
-                    FlowRow(
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (activeCoverImagePath != null) {
-                            Row(
+                            Box(
                                 modifier = Modifier
-                                    .heightIn(min = sizes.stepBadge)
+                                    .size(sizes.quickPreviewActionSize)
                                     .clip(shapes.chip)
                                     .background(colors.surfaceMuted)
                                     .border(sizes.borderThin, colors.blockBorder, shapes.chip)
-                                    .clickable {
-                                        showDeleteCoverConfirm = true
-                                    }
-                                    .padding(horizontal = spacing.sm, vertical = spacing.xxs),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+                                    .clickable { showDeleteCoverConfirm = true },
+                                contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = stringResource(R.string.editor_cover_remove),
+                                    contentDescription = stringResource(R.string.cover_action_delete_cd),
                                     tint = colors.inkMuted,
                                     modifier = Modifier.size(sizes.iconSm),
-                                )
-                                Text(
-                                    text = stringResource(R.string.action_delete),
-                                    style = typography.caption,
-                                    color = colors.inkMuted,
-                                    maxLines = 1,
-                                    softWrap = false,
                                 )
                             }
                         }
 
                         Row(
                             modifier = Modifier
-                                .heightIn(min = sizes.stepBadge)
+                                .weight(1f)
+                                .heightIn(min = sizes.quickPreviewActionSize)
                                 .clip(shapes.chip)
                                 .background(colors.surface)
                                 .border(sizes.borderThin, colors.blockBorder, shapes.chip)
                                 .clickable(onClick = onPickCoverPhoto)
-                                .padding(horizontal = spacing.sm, vertical = spacing.xxs),
+                                .padding(horizontal = spacing.sm, vertical = spacing.xs),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+                            horizontalArrangement = Arrangement.spacedBy(spacing.xxs, Alignment.CenterHorizontally),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.CameraAlt,
@@ -656,7 +646,7 @@ fun ManualRecipeEditorScreen(
                                 modifier = Modifier.size(sizes.iconSm),
                             )
                             Text(
-                                text = stringResource(R.string.review_cover_pick_gallery),
+                                text = stringResource(R.string.cover_action_gallery_short),
                                 style = typography.caption,
                                 color = colors.ink,
                                 maxLines = 1,
@@ -667,14 +657,15 @@ fun ManualRecipeEditorScreen(
                         if (onSearchWebPhotos != null && onDownloadWebCover != null) {
                             Row(
                                 modifier = Modifier
-                                    .heightIn(min = sizes.stepBadge)
+                                    .weight(1f)
+                                    .heightIn(min = sizes.quickPreviewActionSize)
                                     .clip(shapes.chip)
                                     .background(colors.mascotButtonBackground)
                                     .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
                                     .clickable { showPhotoSearchSheet = true }
-                                    .padding(horizontal = spacing.sm, vertical = spacing.xxs),
+                                    .padding(horizontal = spacing.sm, vertical = spacing.xs),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+                                horizontalArrangement = Arrangement.spacedBy(spacing.xxs, Alignment.CenterHorizontally),
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Search,
@@ -683,7 +674,7 @@ fun ManualRecipeEditorScreen(
                                     modifier = Modifier.size(sizes.iconSm),
                                 )
                                 Text(
-                                    text = stringResource(R.string.cover_search_photo_action),
+                                    text = stringResource(R.string.cover_action_search_short),
                                     style = typography.caption,
                                     color = colors.accent,
                                     maxLines = 1,
@@ -776,6 +767,36 @@ fun ManualRecipeEditorScreen(
                 )
 
                 // Preparation (Steps + natural-text Gemini builder) section — directly below Recipe title
+                // Ingredients section — placed below Preparation
+                Spacer(modifier = Modifier.height(spacing.lg))
+                Text(
+                    text = stringResource(R.string.section_ingredients),
+                    style = typography.sectionHeading,
+                    color = colors.ink,
+                )
+                Spacer(modifier = Modifier.height(spacing.xs))
+
+                val isUkEditorLocale = remember(editorContext) {
+                    val lang = editorContext.resources.configuration.locales.get(0)?.language.orEmpty()
+                    lang.isBlank() || lang.equals("uk", ignoreCase = true)
+                }
+
+                ua.zbirka.app.ui.components.UnifiedIngredientsCard(
+                    ingredients = ingredients,
+                    isUkrainian = isUkEditorLocale,
+                    activeEditIndex = editingIngredientIdx,
+                    onActiveEditIndexChange = { editingIngredientIdx = it },
+                    onUpdateIngredient = { idx, updated ->
+                        ingredients = ingredients.mapIndexed { i, item -> if (i == idx) updated else item }
+                    },
+                    onDeleteIngredient = { idx, removed ->
+                        deletedIngredientUndo = idx to removed
+                        ingredients = ingredients.filterIndexed { i, _ -> i != idx }
+                        if (editingIngredientIdx == idx) editingIngredientIdx = null
+                    },
+                    onOpenAddIngredientSheet = { showNewIngredientSheet = true },
+                )
+
                 Spacer(modifier = Modifier.height(spacing.md))
                 Text(
                     text = stringResource(R.string.section_steps),
@@ -1194,36 +1215,6 @@ fun ManualRecipeEditorScreen(
                         color = colors.onWarning,
                     )
                 }
-
-                // Ingredients section — placed below Preparation
-                Spacer(modifier = Modifier.height(spacing.lg))
-                Text(
-                    text = stringResource(R.string.section_ingredients),
-                    style = typography.sectionHeading,
-                    color = colors.ink,
-                )
-                Spacer(modifier = Modifier.height(spacing.xs))
-
-                val isUkEditorLocale = remember(editorContext) {
-                    val lang = editorContext.resources.configuration.locales.get(0)?.language.orEmpty()
-                    lang.isBlank() || lang.equals("uk", ignoreCase = true)
-                }
-
-                ua.zbirka.app.ui.components.UnifiedIngredientsCard(
-                    ingredients = ingredients,
-                    isUkrainian = isUkEditorLocale,
-                    activeEditIndex = editingIngredientIdx,
-                    onActiveEditIndexChange = { editingIngredientIdx = it },
-                    onUpdateIngredient = { idx, updated ->
-                        ingredients = ingredients.mapIndexed { i, item -> if (i == idx) updated else item }
-                    },
-                    onDeleteIngredient = { idx, removed ->
-                        deletedIngredientUndo = idx to removed
-                        ingredients = ingredients.filterIndexed { i, _ -> i != idx }
-                        if (editingIngredientIdx == idx) editingIngredientIdx = null
-                    },
-                    onOpenAddIngredientSheet = { showNewIngredientSheet = true },
-                )
 
                 // Linked prep-recipes collapsible accordion (collapsed by default)
                 if (existingRecipes.isNotEmpty()) {

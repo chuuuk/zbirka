@@ -219,7 +219,11 @@ object DishMetadataPolicy : DomainPolicy {
         val traitMatchers = listOf(
             listOf("пісн", "lenten", "vegan") to (if (isUkrainian) "Пісне" else "Vegan"),
             listOf("вегетаріан", "vegetarian") to (if (isUkrainian) "Вегетаріанське" else "Vegetarian"),
-            listOf("гостр", "чілі", "чилі", "халапень", "spicy", "chili") to (if (isUkrainian) "Гостре" else "Spicy"),
+            listOf(
+                "чілі", "чилі", "халапень", "каєн", "гострий соус", "гострого соус",
+                "табаско", "шрірач", "васабі", "хрін", "гірчиц",
+                "chili", "jalapeno", "cayenne", "hot sauce", "sriracha", "wasabi", "horseradish", "mustard",
+            ) to (if (isUkrainian) "Гостре" else "Spicy"),
             listOf("святков", "різдв", "новий рік", "великд", "holiday", "festive") to (if (isUkrainian) "До святкового столу" else "Holiday"),
         )
         for ((kws, label) in traitMatchers) {

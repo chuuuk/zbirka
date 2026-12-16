@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,8 +26,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -36,13 +38,11 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,17 +56,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.delay
 import ua.zbirka.app.R
 import ua.zbirka.app.domain.model.ImportConflict
 import ua.zbirka.app.domain.model.Ingredient
@@ -84,12 +88,13 @@ import ua.zbirka.app.ui.theme.ZbirkaTheme
  * 2) EditRecipeScreen / ManualRecipeEditorScreen
  * 3) MenuDishDetailSheet
  *
- * Read state: clean left ingredient name (full weight), right neutral tappable quantity pill,
- * far-right 48dp `⋮` overflow menu (Rename / Delete) + swipe-left-to-delete with Undo.
- * Active state: tapping the quantity pill highlights it with a 2dp accent border, focuses inline
- * numeric editing, and expands a wrapping FlowRow of unit chips with automatic culinary conversion.
+ * v1.4.0 upgrades:
+ * - Inline row renaming (no modal dialog that could dismiss parent bottom sheets)
+ * - Active quantity pill constrained to maxWidth = 136dp so ingredient titles never split mid-word
+ * - BringIntoViewRequester auto-scrolls the active row + unit chips above the soft keyboard
+ * - Clean number + unit spacing ("200 мл") and cursor initialized at text end
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun UnifiedIngredientsCard(
     ingredients: List<Ingredient>,
@@ -112,7 +117,7 @@ fun UnifiedIngredientsCard(
     val keyboardController = LocalSoftwareKeyboardController.current
 
     val baseGramsCache = remember { mutableStateMapOf<String, Double>() }
-    var renameTarget by remember { mutableStateOf<Pair<Int, Ingredient>?>(null) }
+    var renamingIndex by remember { mutableStateOf<Int?>(null) }
 
     val standardUnits = remember(isUkrainian) {
         if (isUkrainian) {
@@ -132,20 +137,34 @@ fun UnifiedIngredientsCard(
     ) {
         ingredients.forEachIndexed { idx, ing ->
             val isEditing = activeEditIndex == idx
+            val isRenaming = renamingIndex == idx
             val ingConflicts = conflictsByIngredientId[ing.id].orEmpty()
             val formattedQty = formatUnifiedIngredientQty(ing, isUkrainian)
             var menuExpanded by remember(ing.id, idx) { mutableStateOf(false) }
             var swipeOffsetX by remember(ing.id, idx) { mutableFloatStateOf(0f) }
+            val bringIntoViewRequester = remember(ing.id, idx) { BringIntoViewRequester() }
 
-            val activeRowBg = if (isEditing) colors.bannerBackground.copy(alpha = 0.45f) else colors.surface
+            val activeRowBg = if (isEditing || isRenaming) {
+                colors.bannerBackground.copy(alpha = 0.45f)
+            } else {
+                colors.surface
+            }
+
+            LaunchedEffect(isEditing, isRenaming) {
+                if (isEditing || isRenaming) {
+                    delay(150L)
+                    runCatching { bringIntoViewRequester.bringIntoView() }
+                }
+            }
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .bringIntoViewRequester(bringIntoViewRequester)
                     .background(activeRowBg)
                     .graphicsLayer { translationX = swipeOffsetX }
-                    .pointerInput(ing.id, idx, isEditing) {
-                        if (!isEditing) {
+                    .pointerInput(ing.id, idx, isEditing, isRenaming) {
+                        if (!isEditing && !isRenaming) {
                             detectHorizontalDragGestures(
                                 onDragEnd = {
                                     if (swipeOffsetX < -180f) {
@@ -165,19 +184,32 @@ fun UnifiedIngredientsCard(
                     }
                     .padding(horizontal = spacing.md, vertical = spacing.xs),
             ) {
-                var inlineQtyText by remember(ing.id, isEditing) {
-                    mutableStateOf(formattedQty)
+                var inlineQtyValue by remember(ing.id, isEditing) {
+                    mutableStateOf(TextFieldValue(text = formattedQty, selection = TextRange(formattedQty.length)))
                 }
                 val qtyFocusRequester = remember(ing.id, idx) { FocusRequester() }
+
+                var renameFieldValue by remember(ing.id, isRenaming) {
+                    val initial = SmartUnitSuggestionPolicy.capitalizeFirst(ing.name)
+                    mutableStateOf(TextFieldValue(text = initial, selection = TextRange(initial.length)))
+                }
+                val renameFocusRequester = remember(ing.id, idx) { FocusRequester() }
+                var renameHadFocus by remember(ing.id, isRenaming) { mutableStateOf(false) }
 
                 LaunchedEffect(isEditing) {
                     if (isEditing) {
                         runCatching { qtyFocusRequester.requestFocus() }
                     }
                 }
+                LaunchedEffect(isRenaming) {
+                    if (isRenaming) {
+                        runCatching { renameFocusRequester.requestFocus() }
+                    }
+                }
 
                 fun commitInlineQty(raw: String) {
-                    val parsed = IngredientParser.parseQuantityOnly(raw.trim())
+                    val normalized = normalizeNumberUnitSpacing(raw)
+                    val parsed = IngredientParser.parseQuantityOnly(normalized)
                     val updated = UnitTokenNormalizer.sanitizeIngredient(
                         ing.copy(
                             amount = parsed.amount,
@@ -189,17 +221,31 @@ fun UnifiedIngredientsCard(
                     onUpdateIngredient(idx, updated)
                 }
 
+                fun commitInlineRename() {
+                    val clean = SmartUnitSuggestionPolicy.capitalizeFirst(renameFieldValue.text)
+                    if (clean.isNotEmpty() && clean != ing.name) {
+                        onUpdateIngredient(
+                            idx,
+                            ing.copy(
+                                name = clean,
+                                normalizedName = IngredientParser.normalizeIngredientName(clean),
+                            ),
+                        )
+                    }
+                    renamingIndex = null
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // Left: Full-width ingredient name (never squeezed by warning badges)
+                    // Left: Full-width ingredient name OR inline rename BasicTextField (never opens modal dialog)
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .clickable {
+                            .clickable(enabled = !isRenaming) {
                                 if (isEditing) {
-                                    commitInlineQty(inlineQtyText)
+                                    commitInlineQty(inlineQtyValue.text)
                                     onActiveEditIndexChange(null)
                                     focusManager.clearFocus()
                                     keyboardController?.hide()
@@ -207,13 +253,53 @@ fun UnifiedIngredientsCard(
                             }
                             .padding(end = spacing.sm),
                     ) {
-                        Text(
-                            text = SmartUnitSuggestionPolicy.capitalizeFirst(ing.name),
-                            style = typography.bodyMedium,
-                            color = colors.ink,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        if (isRenaming) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(shapes.button)
+                                    .background(colors.surface)
+                                    .border(sizes.borderAccent, colors.accent, shapes.button)
+                                    .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                            ) {
+                                BasicTextField(
+                                    value = renameFieldValue,
+                                    onValueChange = { renameFieldValue = it },
+                                    singleLine = true,
+                                    textStyle = typography.bodyMedium.copy(color = colors.ink),
+                                    cursorBrush = SolidColor(colors.accent),
+                                    keyboardOptions = KeyboardOptions(
+                                        capitalization = KeyboardCapitalization.Sentences,
+                                        imeAction = ImeAction.Done,
+                                    ),
+                                    keyboardActions = KeyboardActions(
+                                        onDone = {
+                                            commitInlineRename()
+                                            focusManager.clearFocus()
+                                            keyboardController?.hide()
+                                        },
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .focusRequester(renameFocusRequester)
+                                        .onFocusChanged { state ->
+                                            if (state.isFocused) {
+                                                renameHadFocus = true
+                                            } else if (renameHadFocus && renamingIndex == idx) {
+                                                commitInlineRename()
+                                            }
+                                        },
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = SmartUnitSuggestionPolicy.capitalizeFirst(ing.name),
+                                style = typography.bodyMedium,
+                                color = colors.ink,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                         if (ingConflicts.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(spacing.xxs))
                             Box(
@@ -232,11 +318,11 @@ fun UnifiedIngredientsCard(
                         }
                     }
 
-                    // Right: Tappable quantity pill (read state) or highlighted inline numeric pill (active state)
+                    // Right: Tappable quantity pill (read) or constrained 136dp active inline pill
                     if (isEditing) {
                         Box(
                             modifier = Modifier
-                                .widthIn(min = sizes.qtyPillMinWidth, max = sizes.qtyPillMaxWidth)
+                                .widthIn(min = sizes.qtyPillMinWidth, max = sizes.qtyPillActiveMaxWidth)
                                 .heightIn(min = sizes.minTouchTarget)
                                 .clip(shapes.button)
                                 .background(colors.surface)
@@ -245,11 +331,11 @@ fun UnifiedIngredientsCard(
                             contentAlignment = Alignment.Center,
                         ) {
                             BasicTextField(
-                                value = inlineQtyText,
+                                value = inlineQtyValue,
                                 onValueChange = { nextVal ->
-                                    inlineQtyText = nextVal
+                                    inlineQtyValue = nextVal
                                     baseGramsCache.remove(ing.id)
-                                    commitInlineQty(nextVal)
+                                    commitInlineQty(nextVal.text)
                                 },
                                 singleLine = true,
                                 textStyle = typography.cardTitle.copy(
@@ -263,7 +349,7 @@ fun UnifiedIngredientsCard(
                                 ),
                                 keyboardActions = KeyboardActions(
                                     onDone = {
-                                        commitInlineQty(inlineQtyText)
+                                        commitInlineQty(inlineQtyValue.text)
                                         ingConflicts.forEach { onMarkConflictResolved(it.id) }
                                         onActiveEditIndexChange(null)
                                         focusManager.clearFocus()
@@ -283,6 +369,7 @@ fun UnifiedIngredientsCard(
                                 .clip(shapes.button)
                                 .background(colors.surfaceMuted)
                                 .clickable {
+                                    renamingIndex = null
                                     onActiveEditIndexChange(idx)
                                 }
                                 .padding(horizontal = spacing.sm, vertical = spacing.xs),
@@ -341,7 +428,8 @@ fun UnifiedIngredientsCard(
                                 },
                                 onClick = {
                                     menuExpanded = false
-                                    renameTarget = idx to ing
+                                    onActiveEditIndexChange(null)
+                                    renamingIndex = idx
                                 },
                             )
                             DropdownMenuItem(
@@ -363,6 +451,7 @@ fun UnifiedIngredientsCard(
                                 onClick = {
                                     menuExpanded = false
                                     if (activeEditIndex == idx) onActiveEditIndexChange(null)
+                                    if (renamingIndex == idx) renamingIndex = null
                                     onDeleteIngredient(idx, ing)
                                 },
                             )
@@ -384,8 +473,8 @@ fun UnifiedIngredientsCard(
                         }
                         (standardUnits + extra).distinct()
                     }
-                    val currentUnitNorm = remember(inlineQtyText, isUkrainian) {
-                        val parsed = IngredientParser.parseQuantityOnly(inlineQtyText)
+                    val currentUnitNorm = remember(inlineQtyValue.text, isUkrainian) {
+                        val parsed = IngredientParser.parseQuantityOnly(inlineQtyValue.text)
                         resolveUnitDisplayLabel(parsed.unit, parsed.customUnit, isUkrainian).lowercase()
                     }
                     FlowRow(
@@ -409,15 +498,19 @@ fun UnifiedIngredientsCard(
                                     )
                                     .clickable {
                                         val converted = CulinaryUnitConverter.convertOnUnitChipTap(
-                                            currentQtyText = inlineQtyText,
+                                            currentQtyText = inlineQtyValue.text,
                                             targetUnitChip = unitChip,
                                             ingredientName = ing.name,
                                             existingBaseGrams = baseGramsCache[ing.id],
                                         )
                                         converted.baseGramsOrMl?.let { baseGramsCache[ing.id] = it }
                                             ?: baseGramsCache.remove(ing.id)
-                                        inlineQtyText = converted.formattedText
-                                        commitInlineQty(converted.formattedText)
+                                        val nextText = normalizeNumberUnitSpacing(converted.formattedText)
+                                        inlineQtyValue = TextFieldValue(
+                                            text = nextText,
+                                            selection = TextRange(nextText.length),
+                                        )
+                                        commitInlineQty(nextText)
                                     }
                                     .padding(horizontal = spacing.md, vertical = spacing.xs),
                                 contentAlignment = Alignment.Center,
@@ -482,6 +575,7 @@ fun UnifiedIngredientsCard(
                 .fillMaxWidth()
                 .heightIn(min = sizes.primaryActionHeight)
                 .clickable {
+                    renamingIndex = null
                     onActiveEditIndexChange(null)
                     focusManager.clearFocus()
                     keyboardController?.hide()
@@ -504,79 +598,12 @@ fun UnifiedIngredientsCard(
             )
         }
     }
+}
 
-    // Rename Ingredient Dialog (triggered from ⋮ menu)
-    renameTarget?.let { (targetIdx, targetIng) ->
-        var renameDraft by remember(targetIng.id, targetIdx) { mutableStateOf(targetIng.name) }
-        AlertDialog(
-            onDismissRequest = { renameTarget = null },
-            containerColor = colors.surface,
-            title = {
-                Text(
-                    text = stringResource(R.string.ingredient_rename_dialog_title),
-                    style = typography.sectionHeading,
-                    color = colors.ink,
-                )
-            },
-            text = {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = sizes.searchBarHeight)
-                        .clip(shapes.button)
-                        .background(colors.background)
-                        .border(sizes.borderThin, colors.accent, shapes.button)
-                        .padding(horizontal = spacing.md, vertical = spacing.sm),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    BasicTextField(
-                        value = renameDraft,
-                        onValueChange = { renameDraft = it },
-                        singleLine = true,
-                        textStyle = typography.body.copy(color = colors.ink),
-                        cursorBrush = SolidColor(colors.accent),
-                        keyboardOptions = KeyboardOptions(
-                            capitalization = KeyboardCapitalization.Sentences,
-                            imeAction = ImeAction.Done,
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val clean = SmartUnitSuggestionPolicy.capitalizeFirst(renameDraft)
-                        if (clean.isNotEmpty()) {
-                            onUpdateIngredient(
-                                targetIdx,
-                                targetIng.copy(
-                                    name = clean,
-                                    normalizedName = IngredientParser.normalizeIngredientName(clean),
-                                ),
-                            )
-                        }
-                        renameTarget = null
-                    },
-                ) {
-                    Text(
-                        text = stringResource(R.string.action_save),
-                        style = typography.button,
-                        color = colors.accent,
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { renameTarget = null }) {
-                    Text(
-                        text = stringResource(R.string.action_cancel),
-                        style = typography.button,
-                        color = colors.ink,
-                    )
-                }
-            },
-        )
-    }
+private fun normalizeNumberUnitSpacing(raw: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return ""
+    return trimmed.replace(Regex("(\\d)([\\p{L}])"), "$1 $2")
 }
 
 private fun formatUnifiedIngredientQty(ingredient: Ingredient, isUkrainian: Boolean): String {

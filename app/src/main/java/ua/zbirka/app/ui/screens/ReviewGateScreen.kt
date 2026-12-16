@@ -805,11 +805,24 @@ fun ReviewGateScreen(
                 }
                 Spacer(modifier = Modifier.height(spacing.xs))
                 val conflictsByIngId = remember(activeConflicts, ingredients) {
-                    ingredients.mapIndexed { idx, ing ->
-                        ing.id to activeConflicts.filter {
-                            it.target == ImportConflictTarget.INGREDIENT && it.targetIndex == idx
+                    val result = linkedMapOf<String, MutableList<ImportConflict>>()
+                    val ingConflictsAll = activeConflicts.filter { it.target == ImportConflictTarget.INGREDIENT }
+                    for (conflict in ingConflictsAll) {
+                        val normMsg = ua.zbirka.app.domain.policy.UkrainianSearchNormalizer.normalize("${conflict.message} ${conflict.suggestedValue.orEmpty()}")
+                        // 1. Primary: match by ingredient name / root inside the conflict message (prevents shifted-index mismatch!)
+                        val nameMatch = ingredients.firstOrNull { ing ->
+                            val normIng = ua.zbirka.app.domain.policy.UkrainianSearchNormalizer.normalize(ing.name)
+                            if (normIng.length < 3) return@firstOrNull false
+                            val root = if (normIng.length >= 5) normIng.dropLast(1) else normIng
+                            normMsg.contains(normIng) || (root.length >= 3 && normMsg.contains(root))
                         }
-                    }.toMap()
+                        // 2. Fallback: raw targetIndex ONLY if no ingredient name matched
+                        val targetIng = nameMatch ?: conflict.targetIndex?.let { ingredients.getOrNull(it) }
+                        if (targetIng != null) {
+                            result.getOrPut(targetIng.id) { mutableListOf() }.add(conflict)
+                        }
+                    }
+                    result
                 }
                 ua.zbirka.app.ui.components.UnifiedIngredientsCard(
                     ingredients = ingredients,

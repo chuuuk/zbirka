@@ -52,15 +52,18 @@ object ContextualChatChipPolicy {
         val mealPeriod = resolveMealPeriod(hourOfDay)
         val season = resolveSeason(month)
 
-        // 1. At most one short prompt per recently viewed recipe (zero repeated dish prompts)
+        // 1. Valid contextual prompts from recently viewed full dishes (skip doughs/desserts/broken adjectives like "бите")
+        val nonSideDishes = listOf("бите", "тіст", "маринад", "соус", "заготовк", "основ", "торт", "десерт", "печив", "крем для", "вафл", "млинц")
         val cleanRecent = recentRecipeTitles
             .map { it.trim() }
-            .filter { it.isNotEmpty() }
+            .filter { title ->
+                title.isNotEmpty() && nonSideDishes.none { bad -> title.lowercase().contains(bad) }
+            }
             .distinctBy { UkrainianSearchNormalizer.normalize(it) }
             .take(2)
         cleanRecent.forEachIndexed { index, title ->
             val shortTitle = shortenDishName(title)
-            if (shortTitle.isNotEmpty()) {
+            if (shortTitle.length >= 4 && !shortTitle.lowercase().endsWith("е")) {
                 if (isUkrainian) {
                     val inflected = UkrainianCaseInflector.toGenitive(shortTitle)
                     val prompt = if (index == 0) "Гарнір до $inflected" else "Соус до $inflected"
@@ -70,6 +73,13 @@ object ContextualChatChipPolicy {
                     prompts.add(prompt)
                 }
             }
+        }
+
+        // Core natural Ukrainian starter chips
+        if (isUkrainian) {
+            prompts.addAll(listOf("Вечеря за 20 хв", "Соус до тіста", "Святкова страва", "Десерт до свята"))
+        } else {
+            prompts.addAll(listOf("20-min dinner", "Sauce for dough", "Holiday dish", "Festive dessert"))
         }
 
         // 2. Short time-of-day prompts

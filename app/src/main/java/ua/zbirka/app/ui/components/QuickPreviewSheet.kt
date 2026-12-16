@@ -22,7 +22,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -73,6 +76,7 @@ fun QuickPreviewSheet(
     onOpenRecipe: (Recipe) -> Unit,
     onStartCookMode: (Recipe) -> Unit,
     onAddToCollection: ((Recipe) -> Unit)? = null,
+    onToggleFavorite: ((Recipe) -> Unit)? = null,
     sheetModifier: Modifier = Modifier,
 ) {
     val colors = ZbirkaTheme.colors
@@ -242,6 +246,51 @@ fun QuickPreviewSheet(
                                     recipe.servings,
                                 ),
                             )
+                        }
+
+                        // Bottom-right quick-action buttons: Add to Section (BookmarkAdd) + Toggle Favorite
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(spacing.sm),
+                            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                        ) {
+                            if (onAddToCollection != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(sizes.quickPreviewActionSize)
+                                        .clip(shapes.iconControl)
+                                        .background(colors.surface)
+                                        .border(sizes.borderThin, colors.cardBorder, shapes.iconControl)
+                                        .clickable { onAddToCollection(recipe) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.BookmarkAdd,
+                                        contentDescription = stringResource(R.string.quick_preview_add_to_collection),
+                                        tint = colors.ink,
+                                        modifier = Modifier.size(sizes.iconSm),
+                                    )
+                                }
+                            }
+                            if (onToggleFavorite != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(sizes.quickPreviewActionSize)
+                                        .clip(shapes.iconControl)
+                                        .background(colors.surface)
+                                        .border(sizes.borderThin, colors.cardBorder, shapes.iconControl)
+                                        .clickable { onToggleFavorite(recipe) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = if (recipe.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                        contentDescription = stringResource(R.string.filter_favorites),
+                                        tint = if (recipe.isFavorite) colors.accent else colors.ink,
+                                        modifier = Modifier.size(sizes.iconSm),
+                                    )
+                                }
+                            }
                         }
                     }
 

@@ -14,6 +14,27 @@ object DailyRecipeRotationPolicy : DomainPolicy {
 
     const val MIN_COMPLETE_RECIPES_FOR_DAILY = 5
 
+    private val excludedDailyTags = setOf(
+        "тісто", "заготовка", "соус", "маринад", "основа",
+        "dough", "prep", "sauce", "marinade", "base",
+    )
+
+    private val excludedTitlePrefixes = listOf(
+        "тісто", "маринад", "заготовка", "основа", "соус",
+        "dough", "marinade", "base",
+    )
+
+    fun isFullDishForDaily(recipe: Recipe): Boolean {
+        val normTitle = UkrainianSearchNormalizer.normalize(recipe.title)
+        if (excludedTitlePrefixes.any { normTitle.startsWith(UkrainianSearchNormalizer.normalize(it)) }) {
+            return false
+        }
+        val hasExcludedTag = recipe.tags.any { tag ->
+            UkrainianSearchNormalizer.normalize(tag.name) in excludedDailyTags
+        }
+        return !hasExcludedTag
+    }
+
     fun isEligibleForDailyRecipe(recipe: Recipe): Boolean = recipe.isCompleteForDailyRecipe
 
     fun selectDailyRecipe(
@@ -21,11 +42,15 @@ object DailyRecipeRotationPolicy : DomainPolicy {
         dateIso: String,
         previousSelection: DailyRecipeSelection? = null,
     ): DailyRecipeSelection? {
-        val eligibleRecipes = recipes
+        val allComplete = recipes
             .filter(::isEligibleForDailyRecipe)
             .sortedBy { it.id.value }
 
-        if (eligibleRecipes.size < MIN_COMPLETE_RECIPES_FOR_DAILY) return null
+        if (allComplete.size < MIN_COMPLETE_RECIPES_FOR_DAILY) return null
+
+        // Prefer full dishes (exclude doughs, bases, marinades, sauces); fall back only if no full dishes exist.
+        val fullDishes = allComplete.filter(::isFullDishForDaily)
+        val eligibleRecipes = if (fullDishes.isNotEmpty()) fullDishes else allComplete
 
         // Reuse today's selection if it is still present and eligible in the library.
         if (previousSelection != null && previousSelection.dateIso == dateIso) {

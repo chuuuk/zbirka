@@ -61,6 +61,7 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GridView
@@ -180,6 +181,7 @@ fun RecipesHomeScreen(
     onSelectCustomList: (CustomListId) -> Unit = {},
     onEditCustomList: (CustomListId) -> Unit = {},
     onAddRecipeToCollection: (Recipe) -> Unit = {},
+    onToggleFavoriteRecipe: (Recipe) -> Unit = {},
     onManageCustomListsClick: () -> Unit = {},
     onOpenShoppingList: () -> Unit = {},
     onSelectSort: (RecipeSortOption) -> Unit,
@@ -486,128 +488,31 @@ fun RecipesHomeScreen(
                                     }
                                 }
                             }
-
-                            // Personal Collection tabs below search bar — auto-hidden when user has no collections & no favorites
-                            val hasAnyFavorites = remember(state.recipes) { state.recipes.any { it.isFavorite } }
-                            val showCollectionBar = state.customLists.isNotEmpty() || hasAnyFavorites || state.filter.favoritesOnly
-                            if (showCollectionBar) {
-                                Spacer(modifier = Modifier.height(spacing.sm))
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(sizes.iconControl),
-                                    contentAlignment = Alignment.CenterStart,
-                                ) {
-                                    val isAllSelected = !state.filter.favoritesOnly &&
-                                        state.filter.selectedTag == null &&
-                                        state.selectedCustomListId == null
-                                    val filterRowState = rememberLazyListState()
-                                    LazyRow(
-                                        state = filterRowState,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .zIndex(0f),
-                                        contentPadding = PaddingValues(
-                                            start = sizes.minTouchTarget + spacing.sm,
-                                            end = spacing.md,
-                                        ),
-                                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        item(key = "filter_all") {
-                                            FilterChipPill(
-                                                label = stringResource(R.string.filter_all),
-                                                selected = isAllSelected,
-                                                onClick = onSelectAllFilter,
-                                            )
-                                        }
-                                        if (hasAnyFavorites || state.filter.favoritesOnly) {
-                                            item(key = "filter_favorites") {
-                                                FilterChipPill(
-                                                    label = stringResource(R.string.filter_favorites),
-                                                    selected = state.filter.favoritesOnly,
-                                                    onClick = onSelectFavoritesFilter,
-                                                )
-                                            }
-                                        }
-                                        items(state.customLists, key = { "list_${it.id.value}" }) { customList ->
-                                            val countSuffix = if (customList.recipeIds.isNotEmpty()) {
-                                                " (${customList.recipeIds.size})"
-                                            } else {
-                                                ""
-                                            }
-                                            FilterChipPill(
-                                                label = "${customList.name}$countSuffix",
-                                                selected = state.selectedCustomListId == customList.id,
-                                                onClick = { onSelectCustomList(customList.id) },
-                                                onLongClick = { onEditCustomList(customList.id) },
-                                                onDelete = null,
-                                            )
-                                        }
-                                    }
-
-                                    // Pinned left "+" button + full-height opaque backing & tight gradient scrim above chips
-                                    Row(
-                                        modifier = Modifier
-                                            .align(Alignment.CenterStart)
-                                            .fillMaxHeight()
-                                            .zIndex(2f),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxHeight()
-                                                .background(colors.background)
-                                                .padding(end = spacing.xxs),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(sizes.minTouchTarget)
-                                                    .clip(CircleShape)
-                                                    .background(colors.surface)
-                                                    .border(sizes.borderThin, colors.outline, CircleShape)
-                                                    .clickable(onClick = onManageCustomListsClick),
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Add,
-                                                    contentDescription = stringResource(R.string.cd_manage_lists),
-                                                    tint = colors.ink,
-                                                    modifier = Modifier.size(sizes.iconSm),
-                                                )
-                                            }
-                                        }
-                                        Box(
-                                            modifier = Modifier
-                                                .width(spacing.xs)
-                                                .fillMaxHeight()
-                                                .background(
-                                                    Brush.horizontalGradient(
-                                                        colors = listOf(
-                                                            colors.background,
-                                                            colors.background.copy(alpha = 0f),
-                                                        ),
-                                                    ),
-                                                ),
-                                        )
-                                    }
-                                }
-                            }
                         }
                     }
 
                     Spacer(modifier = Modifier.height(spacing.sm))
 
-                    // Sort selector + Grid/List view switcher
+                    // Unified 48dp list control row: Compact Sort (↑↓) | Centered "Розділи" Capsule | Grid/List Switcher
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(sizes.minTouchTarget),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         SortSelectorPill(
                             current = state.filter.sortOption,
                             onSelect = onSelectSort,
+                        )
+                        SectionsDropdownCapsule(
+                            customLists = state.customLists,
+                            selectedCustomListId = state.selectedCustomListId,
+                            onSelectAll = onSelectAllFilter,
+                            onSelectSection = onSelectCustomList,
+                            onCreateSection = onManageCustomListsClick,
+                            onEditSection = onEditCustomList,
+                            modifier = Modifier.weight(1f),
                         )
                         ViewModeSwitcher(
                             current = state.settings.viewMode,
@@ -1067,6 +972,7 @@ fun RecipesHomeScreen(
                             onDismissQuickPreview()
                             onAddRecipeToCollection(recipe)
                         },
+                        onToggleFavorite = onToggleFavoriteRecipe,
                         sheetModifier = Modifier.animateEnterExit(
                             enter = slideInVertically(
                                 animationSpec = tween(ZbirkaMotion.ROUTE_TRANSITION_MS, easing = FastOutSlowInEasing),
@@ -1352,6 +1258,142 @@ private fun FilterChipPill(
 }
 
 @Composable
+private fun SectionsDropdownCapsule(
+    customLists: List<CustomList>,
+    selectedCustomListId: CustomListId?,
+    onSelectAll: () -> Unit,
+    onSelectSection: (CustomListId) -> Unit,
+    onCreateSection: () -> Unit,
+    onEditSection: (CustomListId) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = ZbirkaTheme.colors
+    val typography = ZbirkaTheme.typography
+    val spacing = ZbirkaTheme.spacing
+    val sizes = ZbirkaTheme.sizes
+    val shapes = ZbirkaTheme.shapes
+    var expanded by remember { mutableStateOf(false) }
+
+    val activeSection = remember(customLists, selectedCustomListId) {
+        selectedCustomListId?.let { id -> customLists.firstOrNull { it.id == id } }
+    }
+    val label = if (activeSection != null) {
+        if (activeSection.recipeIds.isNotEmpty()) "${activeSection.name} (${activeSection.recipeIds.size})"
+        else activeSection.name
+    } else {
+        stringResource(R.string.home_sections_button)
+    }
+    val isActive = activeSection != null
+
+    Box(modifier = modifier) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(sizes.minTouchTarget)
+                .clip(shapes.iconControl)
+                .background(if (isActive) colors.accent.copy(alpha = 0.14f) else colors.surface)
+                .border(
+                    sizes.borderThin,
+                    if (isActive) colors.accent else colors.cardBorder,
+                    shapes.iconControl,
+                )
+                .clickable { expanded = true }
+                .padding(horizontal = spacing.md),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                style = typography.chip,
+                color = if (isActive) colors.accent else colors.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(modifier = Modifier.width(spacing.xxs))
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = null,
+                tint = if (isActive) colors.accent else colors.inkMuted,
+                modifier = Modifier.size(sizes.iconSm),
+            )
+        }
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            shape = shapes.buttonLarge,
+            containerColor = colors.surface,
+            border = BorderStroke(sizes.borderThin, colors.cardBorder),
+        ) {
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = stringResource(R.string.home_sections_create),
+                        style = typography.bodyMedium,
+                        color = colors.accent,
+                    )
+                },
+                onClick = {
+                    expanded = false
+                    onCreateSection()
+                },
+            )
+            HorizontalDivider(thickness = sizes.borderThin, color = colors.cardBorder)
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = stringResource(R.string.home_sections_all),
+                        style = typography.bodyMedium,
+                        color = if (!isActive) colors.accent else colors.ink,
+                    )
+                },
+                onClick = {
+                    expanded = false
+                    onSelectAll()
+                },
+            )
+            customLists.forEach { section ->
+                val isSelected = section.id == selectedCustomListId
+                val suffix = if (section.recipeIds.isNotEmpty()) " (${section.recipeIds.size})" else ""
+                DropdownMenuItem(
+                    text = {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = "${section.name}$suffix",
+                                style = typography.bodyMedium,
+                                color = if (isSelected) colors.accent else colors.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = stringResource(R.string.collection_rename_title),
+                                tint = colors.inkMuted,
+                                modifier = Modifier
+                                    .size(sizes.iconSm)
+                                    .clickable {
+                                        expanded = false
+                                        onEditSection(section.id)
+                                    },
+                            )
+                        }
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelectSection(section.id)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun SortSelectorPill(
     current: RecipeSortOption,
     onSelect: (RecipeSortOption) -> Unit,
@@ -1366,33 +1408,24 @@ private fun SortSelectorPill(
     val isNonDefaultSort = current != RecipeSortOption.RECENT
 
     Box {
-        Row(
+        Box(
             modifier = Modifier
-                .heightIn(min = sizes.minTouchTarget)
+                .size(sizes.minTouchTarget)
                 .clip(shapes.iconControl)
                 .background(if (isNonDefaultSort) colors.accent.copy(alpha = 0.14f) else colors.surface)
-                .then(
-                    if (isNonDefaultSort) {
-                        Modifier.border(sizes.borderThin, colors.accent, shapes.iconControl)
-                    } else {
-                        Modifier
-                    },
+                .border(
+                    sizes.borderThin,
+                    if (isNonDefaultSort) colors.accent else colors.cardBorder,
+                    shapes.iconControl,
                 )
-                .clickable { expanded = true }
-                .padding(horizontal = spacing.sm, vertical = spacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
+                .clickable { expanded = true },
+            contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = Icons.Rounded.SwapVert,
-                contentDescription = null,
+                contentDescription = stringResource(R.string.sort_recent),
                 tint = if (isNonDefaultSort) colors.accent else colors.ink,
-                modifier = Modifier.size(sizes.iconSm),
-            )
-            Spacer(modifier = Modifier.width(spacing.xs))
-            Text(
-                text = sortOptionLabel(current),
-                style = typography.chip,
-                color = if (isNonDefaultSort) colors.accent else colors.ink,
+                modifier = Modifier.size(sizes.iconMd),
             )
         }
 
