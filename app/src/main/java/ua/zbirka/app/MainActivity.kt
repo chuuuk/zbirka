@@ -68,7 +68,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ShoppingCart
-import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -1580,7 +1580,7 @@ private fun ZbirkaAppRoot(
                                                     contentAlignment = Alignment.Center,
                                                 ) {
                                                     Icon(
-                                                        imageVector = Icons.Rounded.Tune,
+                                                        imageVector = Icons.Filled.Settings,
                                                         contentDescription = stringResource(R.string.settings_title),
                                                         tint = homeColors.ink,
                                                         modifier = Modifier.size(homeSizes.iconMd),

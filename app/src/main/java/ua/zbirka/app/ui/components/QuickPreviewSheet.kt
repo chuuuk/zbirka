@@ -300,6 +300,9 @@ fun QuickPreviewSheet(
                             text = recipe.description,
                             style = typography.body,
                             color = colors.ink,
+                            maxLines = 3,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(bottom = spacing.md),
                         )
                     }
                 }

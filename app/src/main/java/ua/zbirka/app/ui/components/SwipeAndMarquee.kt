@@ -79,25 +79,28 @@ fun SwipeToDeleteRow(
             .clipToBounds(),
     ) {
         // Compact Delete action button matching the bottom AI button size, vertically centered to the right
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = spacing.xxs)
-                .size(sizes.primaryActionHeight)
-                .clip(shapes.buttonLarge)
-                .background(colors.accent)
-                .clickable {
-                    targetOffsetPx = 0f
-                    onDelete()
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.DeleteOutline,
-                contentDescription = stringResource(R.string.action_delete),
-                tint = colors.onAccent,
-                modifier = Modifier.size(sizes.iconMd),
-            )
+        // Drawn FIRST (behind card) and composed ONLY while actively swiped left
+        if (animatedOffsetPx < -4f) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = spacing.xxs)
+                    .size(sizes.primaryActionHeight)
+                    .clip(shapes.buttonLarge)
+                    .background(colors.accent)
+                    .clickable {
+                        targetOffsetPx = 0f
+                        onDelete()
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = stringResource(R.string.action_delete),
+                    tint = colors.onAccent,
+                    modifier = Modifier.size(sizes.iconMd),
+                )
+            }
         }
 
         // Foreground swipeable card content
