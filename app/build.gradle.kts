@@ -81,27 +81,12 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
 }
 
-val copyDebugApkToRoot = tasks.register<Copy>("copyDebugApkToRoot") {
-    description = "Copies the assembled debug APK to the root apk/ directory with a versioned filename."
-    group = "build"
-
-    val debugApkDir = layout.buildDirectory.dir("outputs/apk/debug")
-    val outputApkName = "zbirka-$appVersionName-debug.apk"
-    val targetApkDir = rootProject.layout.projectDirectory.dir("apk")
-
-    from(debugApkDir) {
-        include("*.apk")
-    }
-    into(targetApkDir)
-    rename { outputApkName }
-}
-
 val copyReleaseApkToRoot = tasks.register<Copy>("copyReleaseApkToRoot") {
-    description = "Copies the assembled release APK to the root apk/ directory with a versioned filename."
+    description = "Copies the assembled release APK to the root apk/ directory as a single Zbirka-v<version>-release.apk artifact."
     group = "build"
 
     val releaseApkDir = layout.buildDirectory.dir("outputs/apk/release")
-    val outputApkName = "zbirka-$appVersionName-release.apk"
+    val outputApkName = "Zbirka-v$appVersionName-release.apk"
     val targetApkDir = rootProject.layout.projectDirectory.dir("apk")
 
     from(releaseApkDir) {
@@ -109,10 +94,6 @@ val copyReleaseApkToRoot = tasks.register<Copy>("copyReleaseApkToRoot") {
     }
     into(targetApkDir)
     rename { outputApkName }
-}
-
-tasks.matching { it.name == "assembleDebug" }.configureEach {
-    finalizedBy(copyDebugApkToRoot)
 }
 
 tasks.matching { it.name == "assembleRelease" }.configureEach {
