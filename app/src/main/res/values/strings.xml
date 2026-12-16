@@ -799,6 +799,17 @@
     <string name="recipe_base_servings_hint">How many servings this ingredient list makes</string>
     <string name="review_empty_ingredients_confirm_title">Save without ingredients?</string>
     <string name="review_empty_ingredients_confirm_body">AI parsed ingredients, but the list is currently empty. Save the recipe with 0 ingredients anyway?</string>
+    <string name="ingredient_new_sheet_title">New ingredient</string>
+    <string name="ingredient_field_name">NAME</string>
+    <string name="ingredient_field_amount">AMOUNT</string>
+    <string name="ingredient_action_add_more">Add another</string>
+    <string name="ingredient_action_add">Add</string>
+    <string name="ingredient_action_rename">Rename ingredient</string>
+    <string name="ingredient_action_undo">Undo</string>
+    <string name="ingredient_rename_dialog_title">Rename ingredient</string>
+    <string name="ai_option_text_or_link_short">From text or link</string>
+    <string name="changelog_1_3_8_title">1.3.8 — Unified Ingredient Editor &amp; “New Ingredient” Sheet, Standardized Headers, Status Bar Scrim &amp; UX Polish</string>
+    <string name="changelog_1_3_8_body">• Unified ingredient editor (UnifiedIngredientsCard + NewIngredientSheet) across Review Gate, Manual/Edit Recipe, and Menu Dish Detail: clean rows with tappable quantity pill, inline numeric editing with automatic unit conversion, ⋮ menu (rename / delete), swipe-to-delete with Undo, live autocomplete suggestions, smart quick-parse ("flour 200 g"), and batch entry via "Add another".\n• Unified compact ZbirkaTopBar header across Settings, Engineering Menu, Culinary Chat (removed redundant top bar avatar so title fits cleanly on 1 line), Shopping List, New/Edit Recipe, and New Menu.\n• Protective status bar background scrim with subtle bottom fade on Recipe Detail so scrolling titles and step badges never overlap system status bar icons.\n• Full-width "+ Add recipe" pop-up menu with non-truncated "From text or link" label, Settings gear icon on Home, and 750ms cover search typing debounce.</string>
     <string name="changelog_1_3_7_title">1.3.7 — Atomic DB Protection, Chat Save Auto-Routing, Keep-Screen-On Telemetry &amp; English Cover Cascade</string>
     <string name="changelog_1_3_7_body">• Critical DB persistence fix: globally unique ingredient IDs per recipe (prevents disappearing ingredients across imports), non-destructive Room upsert preserving collections, and ghost collection count cleanup.\n• Persistent rolling diagnostic log file (300 lines across restarts) and DB Persistence Self-Test button in Engineering Menu.\n• Culinary Chat: auto-routing save intents directly to Review Gate and preventing fake save confirmations.\n• Reliable Keep-Screen-On via ContextWrapper Activity unwrapping + runtime window flag telemetry in logs.\n• Strict active AI provider priority, Groq JSON schema retry fallback, and flexible non-numeric amount parsing in menus.\n• Automatic English cascade in Cover Search with instant English chip and hidden failed tiles.\n• Distinct Settings gear &amp; tag-filter icons on Home, Base Recipe Yield stepper on Review/Edit, wider non-breaking quantity column, and single drag handle on bottom sheets.</string>
     <string name="changelog_1_3_6_title">1.3.6 — Smooth Material Motion, Full Collection Management, Multi-Photo Picker, Compact Culinary Chat &amp; Menu Reminders</string>

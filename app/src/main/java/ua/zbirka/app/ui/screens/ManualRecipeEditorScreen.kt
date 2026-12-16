@@ -271,6 +271,14 @@ fun ManualRecipeEditorScreen(
     var showTitleOnlyAiSheet by remember { mutableStateOf(false) }
     var showUnsavedChangesSheet by remember { mutableStateOf(false) }
     var editingIngredientIdx by remember(draftId) { mutableStateOf<Int?>(null) }
+    var showNewIngredientSheet by remember { mutableStateOf(false) }
+    var deletedIngredientUndo by remember { mutableStateOf<Pair<Int, Ingredient>?>(null) }
+    LaunchedEffect(deletedIngredientUndo) {
+        if (deletedIngredientUndo != null) {
+            kotlinx.coroutines.delay(4_000L)
+            deletedIngredientUndo = null
+        }
+    }
     var editIngredientName by remember { mutableStateOf("") }
     var editIngredientQty by remember { mutableStateOf("") }
     LaunchedEffect(coverImagePath) {
@@ -1201,208 +1209,21 @@ fun ManualRecipeEditorScreen(
                     lang.isBlank() || lang.equals("uk", ignoreCase = true)
                 }
 
-                Column(
-                    modifier = Modifier.animateContentSize(
-                        animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(spacing.xs),
-                ) {
-                    ingredients.forEachIndexed { idx, ing ->
-                        val isEditingThis = editingIngredientIdx == idx
-                        if (isEditingThis) {
-                            val unitChips = remember(editIngredientName, ing.suggestedUnits, isUkEditorLocale) {
-                                ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy.suggestUnitsForIngredient(
-                                    ingredientName = editIngredientName.ifBlank { ing.name },
-                                    aiSuggestedUnits = ing.suggestedUnits,
-                                    isUkrainian = isUkEditorLocale,
-                                )
-                            }
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(shapes.button)
-                                    .background(colors.surface)
-                                    .border(sizes.borderThin, colors.accent, shapes.button)
-                                    .padding(spacing.sm),
-                                verticalArrangement = Arrangement.spacedBy(spacing.xs),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Box(modifier = Modifier.weight(1.4f)) {
-                                        SimpleInputBox(
-                                            value = editIngredientName,
-                                            onValueChange = { editIngredientName = it },
-                                            placeholder = stringResource(R.string.review_ingredient_name_hint),
-                                            onDone = { commitInlineIngredientEdit(idx) },
-                                        )
-                                    }
-                                    Box(modifier = Modifier.weight(1f)) {
-                                        SimpleInputBox(
-                                            value = editIngredientQty,
-                                            onValueChange = { editIngredientQty = it },
-                                            placeholder = stringResource(R.string.review_ingredient_qty_hint),
-                                            onDone = { commitInlineIngredientEdit(idx) },
-                                        )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .size(sizes.minTouchTarget)
-                                            .clip(CircleShape)
-                                            .background(colors.surfaceMuted)
-                                            .border(sizes.borderThin, colors.blockBorder, CircleShape)
-                                            .clickable {
-                                                editingIngredientIdx = null
-                                                editIngredientName = ""
-                                                editIngredientQty = ""
-                                            },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Rounded.Undo,
-                                            contentDescription = stringResource(R.string.ingredient_revert_cd),
-                                            tint = colors.inkMuted,
-                                            modifier = Modifier.size(sizes.iconSm),
-                                        )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .size(sizes.minTouchTarget)
-                                            .clip(CircleShape)
-                                            .background(colors.accent)
-                                            .clickable { commitInlineIngredientEdit(idx) },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = stringResource(R.string.action_save),
-                                            tint = colors.onAccent,
-                                            modifier = Modifier.size(sizes.iconSm),
-                                        )
-                                    }
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                                ) {
-                                    unitChips.forEach { unitLabel ->
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(shapes.chip)
-                                                .background(colors.surfaceMuted)
-                                                .border(sizes.borderThin, colors.blockBorder, shapes.chip)
-                                                .clickable {
-                                                    val converted = ua.zbirka.app.domain.policy.CulinaryUnitConverter.convertOnUnitChipTap(
-                                                        currentQtyText = editIngredientQty,
-                                                        targetUnitChip = unitLabel,
-                                                        ingredientName = editIngredientName.ifBlank { ing.name },
-                                                    )
-                                                    editIngredientQty = converted.formattedText
-                                                }
-                                                .padding(horizontal = spacing.sm, vertical = spacing.xxs),
-                                        ) {
-                                            Text(
-                                                text = unitLabel,
-                                                style = typography.caption,
-                                                color = colors.ink,
-                                                maxLines = 1,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        } else {
-                            val formattedIngQty = formatIngredientQuantity(ing)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(shapes.button)
-                                    .background(colors.surface)
-                                    .clickable {
-                                        editingIngredientIdx = idx
-                                        editIngredientName = ing.name
-                                        editIngredientQty = formattedIngQty
-                                    }
-                                    .padding(horizontal = spacing.md, vertical = spacing.xs),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy.capitalizeFirst(ing.name),
-                                    style = typography.body,
-                                    color = colors.ink,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Spacer(modifier = Modifier.width(spacing.sm))
-                                Text(
-                                    text = formattedIngQty,
-                                    style = typography.cardTitle,
-                                    color = colors.ink,
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .size(sizes.minTouchTarget)
-                                        .clip(CircleShape)
-                                        .clickable {
-                                            if (editingIngredientIdx == idx) editingIngredientIdx = null
-                                            ingredients = ingredients.filterIndexed { i, _ -> i != idx }
-                                        },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = null,
-                                        tint = colors.inkMuted,
-                                        modifier = Modifier.size(sizes.iconSm),
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(modifier = Modifier.weight(1f)) {
-                            SimpleInputBox(
-                                value = newIngredientRaw,
-                                onValueChange = { newIngredientRaw = it },
-                                placeholder = stringResource(R.string.editor_add_ingredient_hint),
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(sizes.searchBarHeight)
-                                .clip(shapes.button)
-                                .background(colors.accent)
-                                .clickable {
-                                    if (newIngredientRaw.isNotBlank()) {
-                                        val parsed = IngredientParser.parse(
-                                            newIngredientRaw,
-                                            id = "manual_ing_${UUID.randomUUID()}",
-                                        )
-                                        ingredients = ingredients + parsed
-                                        newIngredientRaw = ""
-                                    }
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = stringResource(R.string.editor_add_ingredient),
-                                tint = colors.onAccent,
-                                modifier = Modifier.size(sizes.iconMd),
-                            )
-                        }
-                    }
-                }
+                ua.zbirka.app.ui.components.UnifiedIngredientsCard(
+                    ingredients = ingredients,
+                    isUkrainian = isUkEditorLocale,
+                    activeEditIndex = editingIngredientIdx,
+                    onActiveEditIndexChange = { editingIngredientIdx = it },
+                    onUpdateIngredient = { idx, updated ->
+                        ingredients = ingredients.mapIndexed { i, item -> if (i == idx) updated else item }
+                    },
+                    onDeleteIngredient = { idx, removed ->
+                        deletedIngredientUndo = idx to removed
+                        ingredients = ingredients.filterIndexed { i, _ -> i != idx }
+                        if (editingIngredientIdx == idx) editingIngredientIdx = null
+                    },
+                    onOpenAddIngredientSheet = { showNewIngredientSheet = true },
+                )
 
                 // Linked prep-recipes collapsible accordion (collapsed by default)
                 if (existingRecipes.isNotEmpty()) {
@@ -1625,6 +1446,51 @@ fun ManualRecipeEditorScreen(
                     },
                     onDismiss = { showUnsavedChangesSheet = false },
                 )
+            }
+
+            if (showNewIngredientSheet) {
+                val libraryNames = remember(existingRecipes) {
+                    existingRecipes.flatMap { r -> r.allIngredients.map { it.name } }.distinct()
+                }
+                val sheetContext = androidx.compose.ui.platform.LocalContext.current
+                val isUkLoc = remember(sheetContext) {
+                    val lang = sheetContext.resources.configuration.locales[0]?.language.orEmpty()
+                    lang.isBlank() || lang.equals("uk", ignoreCase = true)
+                }
+                ua.zbirka.app.ui.components.NewIngredientSheet(
+                    isUkrainian = isUkLoc,
+                    suggestedLibraryNames = libraryNames,
+                    onAddIngredient = { newIng ->
+                        ingredients = ingredients + newIng
+                    },
+                    onDismiss = { showNewIngredientSheet = false },
+                )
+            }
+
+            val editorUndoEntry = deletedIngredientUndo
+            AnimatedVisibility(
+                visible = editorUndoEntry != null,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(horizontal = spacing.screenHorizontal, vertical = spacing.bottomBarClearance),
+            ) {
+                if (editorUndoEntry != null) {
+                    ua.zbirka.app.ui.components.ZbirkaNotificationBanner(
+                        message = stringResource(R.string.ingredient_deleted_snackbar, editorUndoEntry.second.name),
+                        actionLabel = stringResource(R.string.ingredient_action_undo),
+                        onActionClick = {
+                            val (restoreIdx, restoredIng) = editorUndoEntry
+                            val mutable = ingredients.toMutableList()
+                            mutable.add(restoreIdx.coerceIn(0, mutable.size), restoredIng)
+                            ingredients = mutable
+                            deletedIngredientUndo = null
+                        },
+                        fillWidth = true,
+                    )
+                }
             }
 
             if (showDeleteCoverConfirm) {

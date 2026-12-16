@@ -440,28 +440,10 @@ fun SettingsScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = spacing.screenHorizontal, vertical = spacing.sm),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(sizes.iconControl)
-                        .clip(shapes.iconControl)
-                        .background(colors.surface)
-                        .clickable(onClick = onBack),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = stringResource(R.string.action_back),
-                        tint = colors.ink,
-                        modifier = Modifier.size(sizes.iconMd),
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(spacing.md))
-
-                Text(
-                    text = stringResource(R.string.settings_title),
-                    style = typography.screenTitle,
-                    color = colors.ink,
+                ua.zbirka.app.ui.components.ZbirkaTopBar(
+                    title = stringResource(R.string.settings_title),
+                    onBack = onBack,
+                    applyHorizontalPadding = false,
                 )
 
                 Spacer(modifier = Modifier.height(spacing.md))

@@ -165,12 +165,14 @@ fun RecipeDetailScreen(
         }
     }
 
+    val scrollState = rememberScrollState()
+
     ZbirkaScreenSurface {
         Box(modifier = Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(scrollState)
                     .padding(bottom = spacing.bottomBarClearance),
             ) {
                 // Hero cover with floating top bar (clickable when recipe has a source URL, without play overlay)
@@ -913,6 +915,40 @@ fun RecipeDetailScreen(
                         )
                     }
                     Spacer(modifier = Modifier.height(spacing.md))
+                }
+            }
+
+            // Protective status bar scrim on scroll so titles & step badges never collide with system status bar icons
+            val statusScrimAlpha by androidx.compose.animation.core.animateFloatAsState(
+                targetValue = if (scrollState.value > 40) 1f else 0f,
+                animationSpec = androidx.compose.animation.core.tween(180),
+                label = "detail_status_scrim_alpha",
+            )
+            if (statusScrimAlpha > 0.01f) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth(),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(colors.background.copy(alpha = statusScrimAlpha))
+                            .statusBarsPadding(),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(spacing.md)
+                            .background(
+                                androidx.compose.ui.graphics.Brush.verticalGradient(
+                                    colors = listOf(
+                                        colors.background.copy(alpha = statusScrimAlpha),
+                                        androidx.compose.ui.graphics.Color.Transparent,
+                                    ),
+                                ),
+                            ),
+                    )
                 }
             }
 

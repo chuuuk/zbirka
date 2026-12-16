@@ -178,6 +178,8 @@ fun ReviewGateScreen(
     var showPhotoSearchSheet by remember { mutableStateOf(false) }
     val uncroppedSourceByPath = remember(reviewDraft.draft.id) { mutableStateMapOf<String, String>() }
     var focusedIngredientId by remember { mutableStateOf<String?>(null) }
+    var activeUnifiedIngIndex by remember(reviewDraft.draft.id) { mutableStateOf<Int?>(null) }
+    var showNewIngredientSheet by remember { mutableStateOf(false) }
     val ingredientEditSnapshots = remember(reviewDraft.draft.id) { mutableStateMapOf<String, Pair<Ingredient, String>>() }
     var focusedNewIngredient by remember { mutableStateOf(false) }
     var focusedStepIdx by remember { mutableStateOf<Int?>(null) }
@@ -802,443 +804,30 @@ fun ReviewGateScreen(
                     )
                 }
                 Spacer(modifier = Modifier.height(spacing.xs))
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(shapes.card)
-                        .background(colors.surface)
-                        .border(sizes.borderThin, colors.cardBorder, shapes.card)
-                        .padding(horizontal = spacing.md, vertical = spacing.xs),
-                ) {
-                    ingredients.forEachIndexed { idx, ing ->
-                        val ingConflicts = activeConflicts.filter {
+                val conflictsByIngId = remember(activeConflicts, ingredients) {
+                    ingredients.mapIndexed { idx, ing ->
+                        ing.id to activeConflicts.filter {
                             it.target == ImportConflictTarget.INGREDIENT && it.targetIndex == idx
                         }
-                        val formattedQty = formatIngredientQuantity(ing)
-                        val qtyText = ingredientQtyDrafts[ing.id] ?: formattedQty
-                        val isRowFocused = focusedIngredientId == ing.id
-
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = spacing.sm),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                BasicTextField(
-                                    value = ing.name,
-                                    onValueChange = { updatedName ->
-                                        ingredients = ingredients.mapIndexed { i, item ->
-                                            if (i == idx) item.copy(name = updatedName) else item
-                                        }
-                                    },
-                                    singleLine = false,
-                                    maxLines = 2,
-                                    textStyle = typography.body.copy(color = colors.ink),
-                                    cursorBrush = SolidColor(colors.accent),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .onFocusChanged { focusState ->
-                                            if (focusState.isFocused) {
-                                                if (!ingredientEditSnapshots.containsKey(ing.id)) {
-                                                    ingredientEditSnapshots[ing.id] = ing to qtyText
-                                                }
-                                                focusedIngredientId = ing.id
-                                            } else if (focusedIngredientId == ing.id) {
-                                                focusedIngredientId = null
-                                            }
-                                        },
-                                )
-
-                                if (ingConflicts.isNotEmpty()) {
-                                    Spacer(modifier = Modifier.width(spacing.xs))
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(shapes.chip)
-                                            .background(colors.warning)
-                                            .padding(horizontal = spacing.sm, vertical = spacing.xxs),
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.review_gate_badge_check),
-                                            style = typography.chip,
-                                            color = colors.onWarning,
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.width(spacing.sm))
-                                Box(
-                                    modifier = Modifier
-                                        .widthIn(
-                                            min = sizes.reviewQtyFieldWidth,
-                                            max = sizes.reviewQtyFieldExpandedMax,
-                                        )
-                                        .clip(shapes.badge)
-                                        .background(if (isRowFocused) colors.surfaceMuted else colors.surface)
-                                        .padding(horizontal = spacing.xs, vertical = spacing.xxs),
-                                    contentAlignment = Alignment.CenterEnd,
-                                ) {
-                                    if (qtyText.isEmpty()) {
-                                        Text(
-                                            text = stringResource(R.string.review_ingredient_qty_hint),
-                                            style = typography.caption,
-                                            color = colors.inkMuted,
-                                            textAlign = TextAlign.End,
-                                            maxLines = 1,
-                                        )
-                                    }
-                                    BasicTextField(
-                                        value = qtyText,
-                                        onValueChange = { updatedQty ->
-                                            ingredientQtyDrafts[ing.id] = updatedQty
-                                            ingredientBaseGrams.remove(ing.id)
-                                            val cleanQty = updatedQty.trim().takeUnless {
-                                                it.lowercase() in forbiddenQtyPlaceholders
-                                            }.orEmpty()
-                                            val parsedQty = IngredientParser.parseQuantityOnly(cleanQty)
-                                            ingredients = ingredients.mapIndexed { i, item ->
-                                                if (i == idx) {
-                                                    item.copy(
-                                                        amount = parsedQty.amount,
-                                                        amountMax = parsedQty.amountMax,
-                                                        unit = parsedQty.unit,
-                                                        customUnit = parsedQty.customUnit,
-                                                    )
-                                                } else {
-                                                    item
-                                                }
-                                            }
-                                        },
-                                        singleLine = false,
-                                        maxLines = 2,
-                                        textStyle = typography.cardTitle.copy(
-                                            color = colors.ink,
-                                            textAlign = TextAlign.End,
-                                        ),
-                                        cursorBrush = SolidColor(colors.accent),
-                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                                        keyboardActions = KeyboardActions(
-                                            onDone = {
-                                                ingConflicts.forEach { c -> gateState = gateState.markConflictResolved(c.id) }
-                                                focusManager.clearFocus()
-                                                keyboardController?.hide()
-                                                focusedIngredientId = null
-                                            },
-                                        ),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .onFocusChanged { focusState ->
-                                                if (focusState.isFocused) {
-                                                    focusedIngredientId = ing.id
-                                                } else if (focusedIngredientId == ing.id) {
-                                                    focusedIngredientId = null
-                                                }
-                                            },
-                                    )
-                                }
-
-                                if (isRowFocused) {
-                                    Spacer(modifier = Modifier.width(spacing.xxs))
-                                    Box(
-                                        modifier = Modifier
-                                            .size(sizes.stepBadge)
-                                            .clip(CircleShape)
-                                            .background(colors.surfaceMuted)
-                                            .border(sizes.borderThin, colors.blockBorder, CircleShape)
-                                            .clickable {
-                                                val snap = ingredientEditSnapshots.remove(ing.id)
-                                                if (snap != null) {
-                                                    ingredients = ingredients.mapIndexed { i, item ->
-                                                        if (i == idx) snap.first else item
-                                                    }
-                                                    ingredientQtyDrafts[ing.id] = snap.second
-                                                    ingredientBaseGrams.remove(ing.id)
-                                                }
-                                                focusManager.clearFocus()
-                                                keyboardController?.hide()
-                                                focusedIngredientId = null
-                                            },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Rounded.Undo,
-                                            contentDescription = stringResource(R.string.ingredient_revert_cd),
-                                            tint = colors.inkMuted,
-                                            modifier = Modifier.size(sizes.iconSm),
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(spacing.xxs))
-                                    Box(
-                                        modifier = Modifier
-                                            .size(sizes.stepBadge)
-                                            .clip(CircleShape)
-                                            .background(colors.accent)
-                                            .clickable {
-                                                ingredientEditSnapshots.remove(ing.id)
-                                                ingConflicts.forEach { c -> gateState = gateState.markConflictResolved(c.id) }
-                                                focusManager.clearFocus()
-                                                keyboardController?.hide()
-                                                focusedIngredientId = null
-                                            },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = stringResource(R.string.action_save),
-                                            tint = colors.onAccent,
-                                            modifier = Modifier.size(sizes.iconSm),
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Safe delete icon on opposite side + hybrid smart unit chips beneath the actively focused ingredient row
-                            if (isRowFocused) {
-                                val unitChips = remember(ing.name, ing.suggestedUnits, isUkLocale) {
-                                    SmartUnitSuggestionPolicy.suggestUnitsForIngredient(
-                                        ingredientName = ing.name,
-                                        aiSuggestedUnits = ing.suggestedUnits,
-                                        isUkrainian = isUkLocale,
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(spacing.xs))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(sizes.stepBadge)
-                                            .clip(CircleShape)
-                                            .background(colors.surfaceMuted)
-                                            .border(sizes.borderThin, colors.blockBorder, CircleShape)
-                                            .clickable {
-                                                deletedIngredientUndo = idx to ing
-                                                ingredientQtyDrafts.remove(ing.id)
-                                                ingredients = ingredients.filterIndexed { i, _ -> i != idx }
-                                                focusManager.clearFocus()
-                                                keyboardController?.hide()
-                                                focusedIngredientId = null
-                                            },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.DeleteOutline,
-                                            contentDescription = stringResource(R.string.action_delete),
-                                            tint = colors.inkMuted,
-                                            modifier = Modifier.size(sizes.iconSm),
-                                        )
-                                    }
-                                    Row(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                                    ) {
-                                        unitChips.forEach { chipUnit ->
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(shapes.chip)
-                                                    .background(colors.mascotButtonBackground)
-                                                    .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
-                                                    .clickable {
-                                                        val nextQty = applyUnitChip(qtyText, chipUnit, ing.id, ing.name)
-                                                        ingredientQtyDrafts[ing.id] = nextQty
-                                                        val parsedQty = IngredientParser.parseQuantityOnly(nextQty)
-                                                        ingredients = ingredients.mapIndexed { i, item ->
-                                                            if (i == idx) {
-                                                                item.copy(
-                                                                    amount = parsedQty.amount,
-                                                                    amountMax = parsedQty.amountMax,
-                                                                    unit = parsedQty.unit,
-                                                                    customUnit = parsedQty.customUnit,
-                                                                )
-                                                            } else {
-                                                                item
-                                                            }
-                                                        }
-                                                    }
-                                                    .padding(horizontal = spacing.sm, vertical = spacing.xxs),
-                                            ) {
-                                                Text(
-                                                    text = chipUnit,
-                                                    style = typography.caption,
-                                                    color = colors.accent,
-                                                    maxLines = 1,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            ingConflicts.forEach { conflict ->
-                                Spacer(modifier = Modifier.height(spacing.xs))
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(shapes.iconControl)
-                                        .background(colors.warningContainer)
-                                        .padding(horizontal = spacing.sm, vertical = spacing.xs),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = conflict.message,
-                                        style = typography.caption,
-                                        color = colors.onWarning,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Spacer(modifier = Modifier.width(spacing.xs))
-                                    Text(
-                                        text = stringResource(R.string.review_gate_accept_fix),
-                                        style = typography.chip,
-                                        color = colors.ink,
-                                        modifier = Modifier
-                                            .clip(shapes.chip)
-                                            .background(colors.surface)
-                                            .clickable { gateState = gateState.markConflictResolved(conflict.id) }
-                                            .padding(horizontal = spacing.sm, vertical = spacing.xxs),
-                                    )
-                                }
-                            }
-                        }
-
-                        HorizontalDivider(thickness = sizes.borderThin, color = colors.outline)
-                    }
-
-                    // Subtle inline "+ Add ingredient" row at bottom of ingredients card
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = spacing.sm),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                    ) {
-                        Box(modifier = Modifier.weight(1f)) {
-                            if (newIngredientName.isEmpty()) {
-                                Text(
-                                    text = stringResource(R.string.review_add_ingredient),
-                                    style = typography.caption,
-                                    color = colors.accent,
-                                )
-                            }
-                            BasicTextField(
-                                value = newIngredientName,
-                                onValueChange = { newIngredientName = it },
-                                singleLine = true,
-                                textStyle = typography.body.copy(color = colors.ink),
-                                cursorBrush = SolidColor(colors.accent),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .width(sizes.reviewQtyFieldWidth)
-                                .clip(shapes.badge)
-                                .background(colors.surfaceMuted)
-                                .padding(horizontal = spacing.xs, vertical = spacing.xxs),
-                            contentAlignment = Alignment.CenterEnd,
-                        ) {
-                            if (newIngredientQty.isEmpty()) {
-                                Text(
-                                    text = stringResource(R.string.review_ingredient_qty_hint),
-                                    style = typography.caption,
-                                    color = colors.inkMuted,
-                                    textAlign = TextAlign.End,
-                                    maxLines = 1,
-                                )
-                            }
-                            BasicTextField(
-                                value = newIngredientQty,
-                                onValueChange = { newIngredientQty = it },
-                                singleLine = true,
-                                textStyle = typography.caption.copy(
-                                    color = colors.ink,
-                                    textAlign = TextAlign.End,
-                                ),
-                                cursorBrush = SolidColor(colors.accent),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .onFocusChanged { focusedNewIngredient = it.isFocused },
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(sizes.stepBadge)
-                                .clip(CircleShape)
-                                .background(if (newIngredientName.isNotBlank()) colors.accent else colors.surfaceMuted)
-                                .clickable(enabled = newIngredientName.isNotBlank()) {
-                                    val safeQty = newIngredientQty.trim().takeUnless {
-                                        it.lowercase() in forbiddenQtyPlaceholders
-                                    }.orEmpty()
-                                    val combined = listOf(newIngredientName.trim(), safeQty)
-                                        .filter { it.isNotEmpty() }
-                                        .joinToString(" ")
-                                    val newId = "rev_ing_${UUID.randomUUID().toString().take(8)}"
-                                    val parsed = UnitTokenNormalizer.sanitizeIngredient(
-                                        IngredientParser.parse(combined, id = newId),
-                                    )
-                                    val finalIng = if (parsed.name.isBlank()) {
-                                        parsed.copy(name = newIngredientName.trim())
-                                    } else {
-                                        parsed
-                                    }
-                                    ingredients = SmartUnitSuggestionPolicy.deduplicateIngredients(ingredients + finalIng)
-                                    newIngredientName = ""
-                                    newIngredientQty = ""
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = stringResource(R.string.editor_add_ingredient),
-                                tint = if (newIngredientName.isNotBlank()) colors.onAccent else colors.inkMuted,
-                                modifier = Modifier.size(sizes.iconSm),
-                            )
-                        }
-                    }
-
-                    if (focusedNewIngredient || newIngredientName.isNotBlank()) {
-                        val quickUnitChips = remember(newIngredientName, isUkLocale) {
-                            SmartUnitSuggestionPolicy.suggestUnitsForIngredient(
-                                ingredientName = newIngredientName,
-                                isUkrainian = isUkLocale,
-                            )
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = spacing.sm)
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                        ) {
-                            quickUnitChips.forEach { chipUnit ->
-                                Box(
-                                    modifier = Modifier
-                                        .clip(shapes.chip)
-                                        .background(colors.mascotButtonBackground)
-                                        .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
-                                        .clickable {
-                                            newIngredientQty = applyUnitChip(newIngredientQty, chipUnit)
-                                        }
-                                        .padding(horizontal = spacing.sm, vertical = spacing.xxs),
-                                ) {
-                                    Text(
-                                        text = chipUnit,
-                                        style = typography.caption,
-                                        color = colors.accent,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    }.toMap()
                 }
+                ua.zbirka.app.ui.components.UnifiedIngredientsCard(
+                    ingredients = ingredients,
+                    isUkrainian = isUkLocale,
+                    activeEditIndex = activeUnifiedIngIndex,
+                    onActiveEditIndexChange = { activeUnifiedIngIndex = it },
+                    onUpdateIngredient = { idx, updated ->
+                        ingredients = ingredients.mapIndexed { i, item -> if (i == idx) updated else item }
+                    },
+                    onDeleteIngredient = { idx, removed ->
+                        deletedIngredientUndo = idx to removed
+                        ingredients = ingredients.filterIndexed { i, _ -> i != idx }
+                        if (activeUnifiedIngIndex == idx) activeUnifiedIngIndex = null
+                    },
+                    onOpenAddIngredientSheet = { showNewIngredientSheet = true },
+                    conflictsByIngredientId = conflictsByIngId,
+                    onMarkConflictResolved = { cId -> gateState = gateState.markConflictResolved(cId) },
+                )
 
                 // Steps section
                 Spacer(modifier = Modifier.height(spacing.lg))
@@ -1460,6 +1049,16 @@ fun ReviewGateScreen(
                 )
             }
 
+            if (showNewIngredientSheet) {
+                ua.zbirka.app.ui.components.NewIngredientSheet(
+                    isUkrainian = isUkLocale,
+                    onAddIngredient = { newIng ->
+                        ingredients = ingredients + newIng
+                    },
+                    onDismiss = { showNewIngredientSheet = false },
+                )
+            }
+
             if (showPhotoSearchSheet && onSearchWebPhotos != null && onDownloadWebCover != null) {
                 CoverPhotoSearchSheet(
                     initialQuery = title,
@@ -1487,7 +1086,7 @@ fun ReviewGateScreen(
                 if (undoEntry != null) {
                     ua.zbirka.app.ui.components.ZbirkaNotificationBanner(
                         message = stringResource(R.string.ingredient_deleted_snackbar, undoEntry.second.name),
-                        actionLabel = stringResource(R.string.action_undo),
+                        actionLabel = stringResource(R.string.ingredient_action_undo),
                         onActionClick = {
                             val (restoreIdx, restoredIng) = undoEntry
                             val mutable = ingredients.toMutableList()

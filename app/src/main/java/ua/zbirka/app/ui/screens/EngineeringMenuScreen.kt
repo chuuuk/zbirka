@@ -117,35 +117,12 @@ fun EngineeringMenuScreen(
                 .padding(horizontal = spacing.screenHorizontal, vertical = spacing.sm),
             verticalArrangement = Arrangement.spacedBy(spacing.md),
         ) {
-            // Header: Back + Title
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(sizes.iconControl)
-                        .clip(shapes.iconControl)
-                        .background(colors.surface)
-                        .border(sizes.borderThin, colors.cardBorder, shapes.iconControl)
-                        .clickable(onClick = onBack),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = stringResource(R.string.action_back),
-                        tint = colors.ink,
-                        modifier = Modifier.size(sizes.iconMd),
-                    )
-                }
-                Spacer(modifier = Modifier.width(spacing.sm))
-                Text(
-                    text = stringResource(R.string.engineering_menu_title),
-                    style = typography.screenTitle,
-                    color = colors.ink,
-                    modifier = Modifier.weight(1f),
-                )
-            }
+            // Header: Standardized compact single-line ZbirkaTopBar
+            ua.zbirka.app.ui.components.ZbirkaTopBar(
+                title = stringResource(R.string.engineering_menu_title),
+                onBack = onBack,
+                applyHorizontalPadding = false,
+            )
 
             // Accordion 1: Version & changelog
             EngineeringAccordionCard(
@@ -173,6 +150,17 @@ fun EngineeringMenuScreen(
                         )
                     }
 
+                    Text(
+                        text = stringResource(R.string.changelog_1_3_8_title),
+                        style = typography.cardTitle,
+                        color = colors.accent,
+                    )
+                    Text(
+                        text = stringResource(R.string.changelog_1_3_8_body),
+                        style = typography.caption,
+                        color = colors.ink,
+                    )
+                    Spacer(modifier = Modifier.height(spacing.xs))
                     Text(
                         text = stringResource(R.string.changelog_1_3_7_title),
                         style = typography.cardTitle,

@@ -296,60 +296,31 @@ fun AiCookingChatScreen(
                     .statusBarsPadding()
                     .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
             ) {
-                // Compact single-line top bar with inline miniature strawberry + clear-chat action
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = spacing.screenHorizontal, vertical = spacing.xs),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(sizes.iconControl)
-                            .clip(shapes.iconControl)
-                            .background(colors.surface)
-                            .clickable(onClick = onBack),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.action_back),
-                            tint = colors.ink,
-                            modifier = Modifier.size(sizes.iconMd),
-                        )
-                    }
-                    StrawberryMascot(
-                        mood = if (isThinking) StrawberryMascotMood.CELEBRATE else StrawberryMascotMood.CURIOUS,
-                        size = sizes.iconLg,
-                        useThemeAccent = true,
-                    )
-                    Text(
-                        text = stringResource(R.string.ai_chat_title),
-                        style = typography.sectionHeading,
-                        color = colors.ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (!isEmpty) {
-                        Box(
-                            modifier = Modifier
-                                .size(sizes.iconControl)
-                                .clip(shapes.iconControl)
-                                .background(colors.surface)
-                                .clickable(enabled = !isThinking) { showClearConfirm = true },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = stringResource(R.string.action_clear),
-                                tint = colors.inkMuted,
-                                modifier = Modifier.size(sizes.iconMd),
-                            )
+                // Compact single-line ZbirkaTopBar (no redundant avatar squeezing title)
+                ua.zbirka.app.ui.components.ZbirkaTopBar(
+                    title = stringResource(R.string.ai_chat_title),
+                    onBack = onBack,
+                    trailingAction = if (!isEmpty) {
+                        {
+                            Box(
+                                modifier = Modifier
+                                    .size(sizes.minTouchTarget)
+                                    .clip(CircleShape)
+                                    .background(colors.surface)
+                                    .border(sizes.borderThin, colors.cardBorder, CircleShape)
+                                    .clickable(enabled = !isThinking) { showClearConfirm = true },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = stringResource(R.string.action_clear),
+                                    tint = colors.inkMuted,
+                                    modifier = Modifier.size(sizes.iconMd),
+                                )
+                            }
                         }
-                    }
-                }
+                    } else null,
+                )
 
                 // Compact thinking status pill only while AI is actively generating
                 AnimatedVisibility(

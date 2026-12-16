@@ -72,8 +72,9 @@ fun AddRecipeActionSheet(
         Surface(
             modifier = Modifier
                 .navigationBarsPadding()
-                .padding(start = spacing.screenHorizontal, bottom = sizes.aiDropdownBottomOffset)
-                .width(sizes.aiDropdownWidth)
+                .fillMaxWidth()
+                .padding(horizontal = spacing.screenHorizontal)
+                .padding(bottom = sizes.aiDropdownBottomOffset)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -95,7 +96,7 @@ fun AddRecipeActionSheet(
                     onClick = onCreateManually,
                 )
                 PopoverActionButton(
-                    label = stringResource(R.string.add_popover_paste_text_ai),
+                    label = stringResource(R.string.ai_option_text_or_link_short),
                     useSparkleMascot = true,
                     highlighted = true,
                     onClick = onPasteTextAi,

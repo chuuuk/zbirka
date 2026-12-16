@@ -129,11 +129,11 @@ fun CoverPhotoSearchSheet(
         }
     }
 
-    // Live debounced auto-search (450ms) deduplicated by normalized query
+    // Live debounced auto-search (750ms) deduplicated by normalized query
     LaunchedEffect(query) {
         val clean = query.trim()
         if (clean.length >= 2) {
-            delay(450L)
+            delay(750L)
             triggerSearch(clean, hideKeyboard = false, force = false)
         }
     }
