@@ -1424,6 +1424,8 @@ private fun ZbirkaAppRoot(
         ZbirkaTheme(
             themeMode = settings.themeMode.toUiThemeMode(),
             accent = null,
+            customAccentArgb = settings.customAccentArgb,
+            customThemeBase = settings.customThemeBase,
         ) {
             val isLightTheme = !ZbirkaTheme.colors.isDark
             val hostView = LocalView.current
@@ -1868,6 +1870,7 @@ private fun ZbirkaAppRoot(
                                                     aiMenuAnchor = AiMenuAnchor.BOTTOM_END
                                                     showAiActionSheet = true
                                                 },
+                                                hasApiKey = hasApiKey,
                                                 onQuickManualClick = {
                                                     editorCoverImagePath = null
                                                     backStack = backStack.push(ZbirkaRoute.ManualEditor(draft = null))
@@ -2158,6 +2161,18 @@ private fun ZbirkaAppRoot(
                                 onUpdateThemeMode = { mode ->
                                     AppEventLogger.log("SETTINGS", "Theme mode -> $mode")
                                     scope.launch { container.settingsRepository.updateSettings { it.copy(themeMode = mode) } }
+                                },
+                                onUpdateCustomTheme = { argb, base ->
+                                    AppEventLogger.log("SETTINGS", "Custom theme -> argb=#${argb.toString(16)} base=$base")
+                                    scope.launch {
+                                        container.settingsRepository.updateSettings {
+                                            it.copy(
+                                                themeMode = ThemeModePreference.CUSTOM,
+                                                customAccentArgb = argb,
+                                                customThemeBase = base,
+                                            )
+                                        }
+                                    }
                                 },
                                 onUpdateAccent = { accent ->
                                     AppEventLogger.log("SETTINGS", "Accent -> $accent")
@@ -2724,6 +2739,7 @@ private fun ZbirkaAppRoot(
                                 selectedServings = route.selectedServings,
                                 activeTimers = activeTimers,
                                 isUkrainian = activeLanguageTag.startsWith("uk"),
+                                hasApiKey = hasApiKey,
                                 onExit = { backStack = backStack.pop() },
                                 onStartTimer = { label, seconds ->
                                     AppEventLogger.log("TIMER", "Started '$label' (${seconds}s)")
@@ -2927,6 +2943,25 @@ private fun ZbirkaAppRoot(
                                     shoppingItems = shoppingItems,
                                     isUkrainian = activeLanguageTag.startsWith("uk"),
                                     hasApiKey = hasApiKey,
+                                    onGenerateMenuTips = { menuTitle, guests, dishTitles ->
+                                        if (configuredProviders.isEmpty()) {
+                                            Result.failure(IllegalStateException("No API key"))
+                                        } else {
+                                            runAcrossConfiguredProviders { prov, key, model, fallbacks, baseUrl ->
+                                                container.geminiAiImportClient.generateMenuTips(
+                                                    apiKey = key,
+                                                    modelName = model,
+                                                    menuTitle = menuTitle,
+                                                    guestCount = guests,
+                                                    dishTitles = dishTitles,
+                                                    targetLanguageTag = activeLanguageTag,
+                                                    provider = prov,
+                                                    customBaseUrl = baseUrl,
+                                                    fallbackModels = fallbacks,
+                                                )
+                                            }
+                                        }
+                                    },
                                     onGenerateDishIngredients = { dishName, guests ->
                                         if (configuredProviders.isEmpty()) {
                                             Result.failure(
@@ -3359,6 +3394,11 @@ private fun ZbirkaAppRoot(
                 ) {
                     AddRecipeActionSheet(
                         onDismiss = { showAddRecipeSheet = false },
+                        hasApiKey = hasApiKey,
+                        onOpenSettings = {
+                            showAddRecipeSheet = false
+                            backStack = backStack.push(ZbirkaRoute.Settings)
+                        },
                         onCreateManually = {
                             showAddRecipeSheet = false
                             editorCoverImagePath = null
@@ -4228,6 +4268,7 @@ private fun ThemeModePreference.toUiThemeMode(): ZbirkaThemeMode = when (this) {
     ThemeModePreference.DARK -> ZbirkaThemeMode.Dark
     ThemeModePreference.OLED -> ZbirkaThemeMode.Oled
     ThemeModePreference.SYSTEM -> ZbirkaThemeMode.System
+    ThemeModePreference.CUSTOM -> ZbirkaThemeMode.Custom
 }
 
 private fun AccentPreference.toUiAccent(): ZbirkaAccent = when (this) {

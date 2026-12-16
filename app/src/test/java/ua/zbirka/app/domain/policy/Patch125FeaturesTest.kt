@@ -137,8 +137,8 @@ class Patch125FeaturesTest {
             dayOfMonth = 10,
             isUkrainian = true,
         )
-        assertTrue(chatPool.any { it == "Гарнір до крем-супу" })
-        assertTrue(chatPool.any { it == "Соус до грудки" })
+        assertTrue(chatPool.any { it == "Вечеря за 20 хв" })
+        assertTrue(chatPool.any { it == "Страва з гарбуза" })
         assertFalse(chatPool.any { it.contains("гарбузовий", ignoreCase = true) })
         assertFalse(chatPool.any { it.contains("куряча", ignoreCase = true) })
 

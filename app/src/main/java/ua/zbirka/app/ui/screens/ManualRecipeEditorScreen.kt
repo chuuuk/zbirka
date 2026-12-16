@@ -795,6 +795,14 @@ fun ManualRecipeEditorScreen(
                         if (editingIngredientIdx == idx) editingIngredientIdx = null
                     },
                     onOpenAddIngredientSheet = { showNewIngredientSheet = true },
+                    onReorderIngredients = { fromIdx, toIdx ->
+                        val mutable = ingredients.toMutableList()
+                        if (fromIdx in mutable.indices && toIdx in mutable.indices) {
+                            val moved = mutable.removeAt(fromIdx)
+                            mutable.add(toIdx, moved)
+                            ingredients = mutable
+                        }
+                    },
                 )
 
                 Spacer(modifier = Modifier.height(spacing.md))

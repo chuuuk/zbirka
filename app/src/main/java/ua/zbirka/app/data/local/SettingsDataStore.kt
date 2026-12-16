@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -28,6 +29,8 @@ private val Context.zbirkaSettingsDataStore: DataStore<Preferences> by preferenc
 
 object SettingsPreferencesCodec {
     val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
+    val KEY_CUSTOM_ACCENT_ARGB = longPreferencesKey("custom_accent_argb")
+    val KEY_CUSTOM_THEME_BASE = stringPreferencesKey("custom_theme_base")
     val KEY_ACCENT = stringPreferencesKey("accent")
     val KEY_VIEW_MODE = stringPreferencesKey("view_mode")
     val KEY_GRID_COLUMNS = intPreferencesKey("grid_columns")
@@ -124,11 +127,17 @@ object SettingsPreferencesCodec {
             favoritesOnlyFilter = prefs[KEY_FAVORITES_ONLY_FILTER] ?: defaults.favoritesOnlyFilter,
             selectedTagFilter = prefs[KEY_SELECTED_TAG_FILTER]?.takeIf { it.isNotBlank() },
             selectedCustomListId = prefs[KEY_SELECTED_CUSTOM_LIST_ID]?.takeIf { it.isNotBlank() },
+            customAccentArgb = prefs[KEY_CUSTOM_ACCENT_ARGB] ?: defaults.customAccentArgb,
+            customThemeBase = prefs[KEY_CUSTOM_THEME_BASE]
+                ?.let { runCatching { ua.zbirka.app.domain.model.CustomThemeBase.valueOf(it) }.getOrNull() }
+                ?: defaults.customThemeBase,
         )
     }
 
     fun encode(settings: AppSettings, target: MutablePreferences) {
         target[KEY_THEME_MODE] = settings.themeMode.name
+        target[KEY_CUSTOM_ACCENT_ARGB] = settings.customAccentArgb
+        target[KEY_CUSTOM_THEME_BASE] = settings.customThemeBase.name
         target[KEY_ACCENT] = settings.accent.name
         target[KEY_VIEW_MODE] = settings.viewMode.name
         target[KEY_GRID_COLUMNS] = settings.gridColumns.coerceIn(2, 3)

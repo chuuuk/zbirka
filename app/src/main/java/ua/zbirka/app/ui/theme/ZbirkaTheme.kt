@@ -26,6 +26,8 @@ val LocalZbirkaShapes = staticCompositionLocalOf { ZbirkaShapes() }
 fun ZbirkaTheme(
     themeMode: ZbirkaThemeMode = ZbirkaThemeMode.Light,
     accent: ZbirkaAccent? = null,
+    customAccentArgb: Long = 0xFF3355FFL,
+    customThemeBase: ua.zbirka.app.domain.model.CustomThemeBase = ua.zbirka.app.domain.model.CustomThemeBase.LIGHT,
     content: @Composable () -> Unit,
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -33,6 +35,8 @@ fun ZbirkaTheme(
         mode = themeMode,
         isSystemDark = systemDark,
         accentOverride = accent,
+        customAccentArgb = customAccentArgb,
+        customThemeBase = customThemeBase,
     )
     val themeColorSpec = tween<androidx.compose.ui.graphics.Color>(
         durationMillis = ZbirkaMotion.THEME_TRANSITION_MS,

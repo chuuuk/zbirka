@@ -53,6 +53,13 @@ enum class ThemeModePreference {
     DARK,
     OLED,
     SYSTEM,
+    CUSTOM,
+}
+
+enum class CustomThemeBase {
+    LIGHT,
+    DARK,
+    OLED,
 }
 
 enum class AccentPreference {
@@ -173,6 +180,8 @@ data class AppSettings(
     val favoritesOnlyFilter: Boolean = false,
     val selectedTagFilter: String? = null,
     val selectedCustomListId: String? = null,
+    val customAccentArgb: Long = 0xFF3355FFL,
+    val customThemeBase: CustomThemeBase = CustomThemeBase.LIGHT,
 ) {
     fun profileFor(provider: AiProvider): AiProviderProfile {
         aiProviderProfiles[provider]?.let { return it }

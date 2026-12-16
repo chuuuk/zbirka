@@ -115,6 +115,7 @@ import ua.zbirka.app.domain.model.ThemeModePreference
 import ua.zbirka.app.domain.model.UpdateCheckResult
 import ua.zbirka.app.domain.repository.BackupExportResult
 import ua.zbirka.app.domain.repository.BackupRestoreSummary
+import ua.zbirka.app.ui.components.CustomAccentPickerSheet
 import ua.zbirka.app.ui.components.LibraryBulkDeleteSheet
 import ua.zbirka.app.ui.components.ZbirkaScreenSurface
 import ua.zbirka.app.ui.theme.ZbirkaAccent
@@ -174,6 +175,7 @@ fun SettingsScreen(
     maskedKeysByProvider: Map<AiProvider, String> = maskedApiKeyHint?.let { mapOf(settings.aiProvider to it) }.orEmpty(),
     onBack: () -> Unit,
     onUpdateThemeMode: (ThemeModePreference) -> Unit,
+    onUpdateCustomTheme: (accentArgb: Long, base: ua.zbirka.app.domain.model.CustomThemeBase) -> Unit = { _, _ -> },
     onUpdateAccent: (AccentPreference) -> Unit,
     onUpdateLanguage: (AppLocale) -> Unit,
     onUpdateAlwaysShowReview: (Boolean) -> Unit,
@@ -242,6 +244,7 @@ fun SettingsScreen(
     var showBulkDeleteSheet by remember { mutableStateOf(false) }
     var showCleanEmptyConfirm by remember { mutableStateOf(false) }
     var resetLibraryStep by remember { mutableStateOf(0) }
+    var showCustomAccentSheet by remember { mutableStateOf(false) }
     val activeMenusCount = remember(allMenus) { allMenus.count { !it.isDraft } }
     val emptyRecipeIds = remember(allRecipes) {
         allRecipes
@@ -557,6 +560,7 @@ fun SettingsScreen(
                         }
 
                         val systemSelected = settings.themeMode == ThemeModePreference.SYSTEM
+                        val customSelected = settings.themeMode == ThemeModePreference.CUSTOM
                         val systemBg by animateColorAsState(
                             targetValue = if (systemSelected) colors.accent else colors.inactiveSelectorSurface,
                             animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
@@ -572,24 +576,71 @@ fun SettingsScreen(
                             animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
                             label = "system_theme_ink",
                         )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = sizes.minTouchTarget)
-                                .clip(shapes.iconControl)
-                                .background(systemBg)
-                                .border(sizes.borderThin, systemBorder, shapes.iconControl)
-                                .clickable { onUpdateThemeMode(ThemeModePreference.SYSTEM) }
-                                .padding(horizontal = spacing.sm),
-                            contentAlignment = Alignment.Center,
+                        val customBg by animateColorAsState(
+                            targetValue = if (customSelected) colors.accent else colors.inactiveSelectorSurface,
+                            animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
+                            label = "custom_theme_bg",
+                        )
+                        val customBorder by animateColorAsState(
+                            targetValue = if (customSelected) colors.accent else colors.blockBorder,
+                            animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
+                            label = "custom_theme_border",
+                        )
+                        val customInk by animateColorAsState(
+                            targetValue = if (customSelected) colors.onAccent else colors.ink,
+                            animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
+                            label = "custom_theme_ink",
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                         ) {
-                            Text(
-                                text = stringResource(R.string.settings_theme_system),
-                                style = typography.chip,
-                                color = systemInk,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = sizes.minTouchTarget)
+                                    .clip(shapes.iconControl)
+                                    .background(systemBg)
+                                    .border(sizes.borderThin, systemBorder, shapes.iconControl)
+                                    .clickable { onUpdateThemeMode(ThemeModePreference.SYSTEM) }
+                                    .padding(horizontal = spacing.sm),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.settings_theme_system),
+                                    style = typography.chip,
+                                    color = systemInk,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = sizes.minTouchTarget)
+                                    .clip(shapes.iconControl)
+                                    .background(customBg)
+                                    .border(sizes.borderThin, customBorder, shapes.iconControl)
+                                    .clickable { showCustomAccentSheet = true }
+                                    .padding(horizontal = spacing.sm),
+                                horizontalArrangement = Arrangement.spacedBy(spacing.xs, Alignment.CenterHorizontally),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(sizes.iconSm)
+                                        .clip(CircleShape)
+                                        .background(androidx.compose.ui.graphics.Color(settings.customAccentArgb))
+                                        .border(sizes.borderThin, customInk.copy(alpha = 0.4f), CircleShape),
+                                )
+                                Text(
+                                    text = stringResource(R.string.theme_custom),
+                                    style = typography.chip,
+                                    color = customInk,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
                         }
                     }
 
@@ -1641,6 +1692,18 @@ fun SettingsScreen(
                             .padding(horizontal = spacing.xs, vertical = spacing.xs),
                     )
                 }
+            }
+
+            if (showCustomAccentSheet) {
+                CustomAccentPickerSheet(
+                    initialArgb = settings.customAccentArgb,
+                    initialBase = settings.customThemeBase,
+                    onSave = { argb, base ->
+                        onUpdateCustomTheme(argb, base)
+                        showCustomAccentSheet = false
+                    },
+                    onDismiss = { showCustomAccentSheet = false },
+                )
             }
 
             if (showAboutInfoDialog) {

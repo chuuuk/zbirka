@@ -407,21 +407,35 @@ fun MenuDishDetailSheet(
                     verticalArrangement = Arrangement.spacedBy(spacing.xxs),
                 ) {
                     if (isEditingTitle && linkedRecipe == null) {
+                        val titleFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+                        var titleFieldValue by remember(isEditingTitle) {
+                            mutableStateOf(
+                                androidx.compose.ui.text.input.TextFieldValue(
+                                    text = titleDraft,
+                                    selection = androidx.compose.ui.text.TextRange(titleDraft.length),
+                                ),
+                            )
+                        }
+                        LaunchedEffect(isEditingTitle) {
+                            runCatching { titleFocusRequester.requestFocus() }
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(shapes.iconControl)
-                                .background(colors.background)
-                                .border(sizes.borderThin, colors.accent, shapes.iconControl)
-                                .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                                .clip(shapes.badge)
+                                .background(colors.surfaceMuted)
+                                .padding(horizontal = spacing.xs, vertical = spacing.xxs),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                         ) {
                             BasicTextField(
-                                value = titleDraft,
-                                onValueChange = { titleDraft = it },
+                                value = titleFieldValue,
+                                onValueChange = {
+                                    titleFieldValue = it
+                                    titleDraft = it.text
+                                },
                                 singleLine = false,
-                                maxLines = 2,
+                                maxLines = 3,
                                 textStyle = typography.sectionHeading.copy(color = colors.ink),
                                 cursorBrush = SolidColor(colors.accent),
                                 keyboardOptions = KeyboardOptions(
@@ -429,7 +443,9 @@ fun MenuDishDetailSheet(
                                     imeAction = ImeAction.Done,
                                 ),
                                 keyboardActions = KeyboardActions(onDone = { commitTitleEdit() }),
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .focusRequester(titleFocusRequester),
                             )
                             Box(
                                 modifier = Modifier
@@ -448,7 +464,7 @@ fun MenuDishDetailSheet(
                             }
                         }
                     } else {
-                        Row(
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(shapes.badge)
@@ -461,9 +477,8 @@ fun MenuDishDetailSheet(
                                     } else {
                                         Modifier
                                     },
-                                ),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                                )
+                                .padding(vertical = spacing.xxs),
                         ) {
                             Text(
                                 text = SmartUnitSuggestionPolicy.capitalizeFirst(titleDraft.ifBlank { dishTitle }),
@@ -471,16 +486,7 @@ fun MenuDishDetailSheet(
                                 color = colors.ink,
                                 maxLines = 3,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
                             )
-                            if (linkedRecipe == null) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Edit,
-                                    contentDescription = stringResource(R.string.menu_rename_item_title),
-                                    tint = colors.inkMuted,
-                                    modifier = Modifier.size(sizes.iconSm),
-                                )
-                            }
                         }
                     }
 
@@ -506,7 +512,7 @@ fun MenuDishDetailSheet(
 
                 // When ingredients exist, show compact strawberry icon pill in header;
                 // when empty, dish title gets full width and "Підібрати класичний склад" sits below the toggle row.
-                if (onGenerateDishIngredients != null && liveIngredients.isNotEmpty()) {
+                if (hasApiKey && onGenerateDishIngredients != null && liveIngredients.isNotEmpty()) {
                     Box(
                         modifier = Modifier
                             .heightIn(min = sizes.minTouchTarget)
@@ -994,6 +1000,14 @@ fun MenuDishDetailSheet(
                             if (activeUnifiedIngIndex == idx) activeUnifiedIngIndex = null
                         },
                         onOpenAddIngredientSheet = { showNewIngredientSheet = true },
+                        onReorderIngredients = { fromIdx, toIdx ->
+                            val mutable = liveIngredients.toMutableList()
+                            if (fromIdx in mutable.indices && toIdx in mutable.indices) {
+                                val moved = mutable.removeAt(fromIdx)
+                                mutable.add(toIdx, moved)
+                                commitIngredients(mutable)
+                            }
+                        },
                     )
                 }
                 if (liveIngredients.isEmpty()) {

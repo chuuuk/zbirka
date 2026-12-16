@@ -476,7 +476,7 @@
     <string name="action_ok">OK</string>
 
     <!-- Language -->
-    <string name="language_system">System default</string>
+    <string name="language_system">System</string>
     <string name="language_ukrainian">Ukrainian</string>
     <string name="language_english">English</string>
     <string name="editor_enter_manually_divider">Enter manually</string>
@@ -834,6 +834,33 @@
     <string name="cover_action_search_short">Search</string>
     <string name="cover_action_delete_cd">Delete cover</string>
     <string name="instagram_login_wall_error">Instagram blocked text access for this video. Import the recipe via screenshot or pasted text instead.</string>
+    <string name="theme_custom">Custom</string>
+    <string name="theme_custom_sheet_title">Custom accent color</string>
+    <string name="theme_custom_hue">Hue</string>
+    <string name="theme_custom_saturation">Saturation</string>
+    <string name="theme_custom_brightness">Brightness</string>
+    <string name="theme_custom_base_light">Light base</string>
+    <string name="theme_custom_base_dark">Dark base</string>
+    <string name="theme_custom_base_oled">OLED base</string>
+    <string name="theme_custom_save">Save color</string>
+    <string name="theme_custom_preview_btn">Cook</string>
+    <string name="theme_custom_preview_chip">Breakfast</string>
+    <string name="chat_recipe_save_short">To Zbirka</string>
+    <string name="review_servings_ai_estimated_hint">Estimated by AI from ingredient weights</string>
+    <string name="ai_not_connected_title">AI not connected</string>
+    <string name="ai_not_connected_quick_add_body">These features use AI. Add an API key in Settings to enable them.</string>
+    <string name="ai_not_connected_chat_body">Without an API key I cannot suggest recipes, ingredient swaps, or oven temperatures. Add a key in Settings — it takes a minute.</string>
+    <string name="ai_not_connected_open_settings">Open Settings</string>
+    <string name="ai_not_connected_configure_pill">Configure</string>
+    <string name="ai_not_connected_where_key">Where to get an API key?</string>
+    <string name="ai_not_connected_input_hint">Connect AI to write…</string>
+    <string name="ai_not_connected_reply_title">Cannot reply yet</string>
+    <string name="ai_not_connected_add_key">Add API key</string>
+    <string name="ai_not_connected_later">Later</string>
+    <string name="ai_key_help_title">How to get a free API key</string>
+    <string name="ai_key_help_body">1. Google Gemini: visit aistudio.google.com/apikey, sign in with Google, and tap "Create API key" (free tier available).\n\n2. Groq (ultra-fast): visit console.groq.com/keys and create a free key.\n\n3. Paste your key in Settings → AI Assistant &amp; Models. It is stored encrypted locally on your device only.</string>
+    <string name="changelog_1_4_1_title">1.4.1 — Custom HSV Accent Theme, Gesture-Driven Ingredient Editor, Cook Mode Assistant Sheet &amp; Local-First No-Key Mode</string>
+    <string name="changelog_1_4_1_body">• Home: filled 6-tooth Settings gear icon, 16dp rounded-square search bar matching adjacent cards, clean 16dp-clipped card swipe, and Quick Preview cover action buttons.\n• Settings: Custom accent color theme with native Compose HSV picker, live strawberry mascot preview, and Light/Dark/OLED base toggle; fixed "System" English language label.\n• Culinary Chat &amp; Import: pure time/season/holiday starter chips, concise "To Zbirka" save button, dynamic context-aware quick_replies, unified WarningAmber icons across offline banners &amp; Check badges, AI-estimated servings Check badge, and cleaner culinary translations.\n• Gesture-driven UnifiedIngredientsCard (no ⋮): tap name for full-width inline rename + ✓, tap qty for clean 4dp-spaced single-row unit chips + BringIntoView, jitter-free long-press drag reorder, and smooth swipe-left delete with Undo.\n• Seamless MenuDishDetailSheet title editing without font jump, cached AI-generated Menu tips, Cook Mode assistant bottom sheet with step-aware chips, and graceful local-first degradation when no AI key is configured.</string>
     <string name="changelog_1_4_0_title">1.4.0 — Redesigned Culinary Chat with Structured Recipe Cards &amp; Local History, Home “Sections” Bar, Inline Rename &amp; Import Guards</string>
     <string name="changelog_1_4_0_body">• Complete Culinary Chat redesign: lightweight hero collapsing smoothly on IME open, persistent 36dp strawberry avatar with in-feed pulsing typing bubble, native structured recipe cards with live servings scaling and offline save, contextual follow-up chips, offline banner &amp; retry, Recipe Detail context attachment, and local history for up to 5 threads.\n• Home Screen: replaced horizontal section chips with a centered "Sections" capsule + dropdown alongside compact sort and view controls, fixed left-swipe card edge clipping, added 40dp quick-action buttons on Quick Preview cover, and filtered "Recipe of the Day" to full dishes only.\n• Unified Ingredients &amp; Editor polish: inline ingredient renaming (fixing nested sheet dismissal), maxWidth=136dp active qty pill with BringIntoView scroll, clean number+unit spacing &amp; cursor-end placement, compact single-row cover action bar, Ingredients placed above Steps, and "Saved to Zbirka!".\n• Import &amp; AI quality guards: Instagram embed/captioned fallback with clear UI guidance, name-matched "Check" warnings, strict "Spicy" tagging only for spicy ingredients, and pure Ukrainian copy.</string>
     <string name="changelog_1_3_8_title">1.3.8 — Unified Ingredient Editor &amp; “New Ingredient” Sheet, Standardized Headers, Status Bar Scrim &amp; UX Polish</string>

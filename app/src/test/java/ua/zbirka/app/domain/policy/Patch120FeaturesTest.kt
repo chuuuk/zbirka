@@ -25,10 +25,10 @@ class Patch120FeaturesTest {
             dayOfMonth = 24,
             isUkrainian = true,
         )
-        assertTrue(winterBreakfastUk.any { it.contains("борщ", ignoreCase = true) })
+        assertTrue(winterBreakfastUk.none { it.contains("борщ", ignoreCase = true) })
         assertTrue(winterBreakfastUk.any { it.contains("снідан", ignoreCase = true) })
         assertTrue(winterBreakfastUk.any { it.contains("святков", ignoreCase = true) })
-        assertTrue(winterBreakfastUk.any { it.contains("зимов", ignoreCase = true) })
+        assertTrue(winterBreakfastUk.any { it.contains("зимов", ignoreCase = true) || it.contains("зігріваюч", ignoreCase = true) })
 
         val summerDinnerEn = ContextualChatChipPolicy.buildPromptPool(
             recentRecipeTitles = emptyList(),

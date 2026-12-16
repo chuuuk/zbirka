@@ -11,6 +11,7 @@ enum class ZbirkaThemeMode {
     Dark,
     Oled,
     System,
+    Custom,
 }
 
 enum class ZbirkaAccent(
@@ -319,14 +320,40 @@ fun zbirkaThemeColors(
     mode: ZbirkaThemeMode,
     isSystemDark: Boolean = false,
     accentOverride: ZbirkaAccent? = null,
+    customAccentArgb: Long = 0xFF3355FFL,
+    customThemeBase: ua.zbirka.app.domain.model.CustomThemeBase = ua.zbirka.app.domain.model.CustomThemeBase.LIGHT,
 ): ZbirkaColors {
+    if (mode == ZbirkaThemeMode.Custom) {
+        val base = when (customThemeBase) {
+            ua.zbirka.app.domain.model.CustomThemeBase.LIGHT -> zbirkaLightColors(null)
+            ua.zbirka.app.domain.model.CustomThemeBase.DARK -> zbirkaDarkColors(null)
+            ua.zbirka.app.domain.model.CustomThemeBase.OLED -> zbirkaThemeColors(ZbirkaThemeMode.Oled, isSystemDark = true)
+        }
+        val accentColor = Color(customAccentArgb)
+        val r = accentColor.red
+        val g = accentColor.green
+        val b = accentColor.blue
+        val luminance = 0.2126f * r + 0.7152f * g + 0.0722f * b
+        val onAccentColor = if (luminance > 0.56f) Color(0xFF141517) else Color(0xFFFFFFFF)
+        val isDarkBase = customThemeBase != ua.zbirka.app.domain.model.CustomThemeBase.LIGHT
+        return base.copy(
+            accent = accentColor,
+            onAccent = onAccentColor,
+            snackbarAction = accentColor,
+            sparkleIcon = accentColor,
+            bannerBackground = accentColor.copy(alpha = if (isDarkBase) 0.18f else 0.10f),
+            mascotButtonBackground = accentColor.copy(alpha = if (isDarkBase) 0.22f else 0.12f),
+            mascotBadgeBackground = accentColor.copy(alpha = if (isDarkBase) 0.22f else 0.12f),
+            mascotBadgeBorder = accentColor.copy(alpha = if (isDarkBase) 0.42f else 0.28f),
+        )
+    }
     val resolved = if (mode == ZbirkaThemeMode.System) {
         if (isSystemDark) ZbirkaThemeMode.Dark else ZbirkaThemeMode.Light
     } else {
         mode
     }
     return when (resolved) {
-        ZbirkaThemeMode.Light -> zbirkaLightColors(accentOverride)
+        ZbirkaThemeMode.Light, ZbirkaThemeMode.Custom -> zbirkaLightColors(accentOverride)
         ZbirkaThemeMode.Lavender -> ZbirkaColors(
             background = ZbirkaPalette.LavenderBackground,
             surface = ZbirkaPalette.LavenderSurface,

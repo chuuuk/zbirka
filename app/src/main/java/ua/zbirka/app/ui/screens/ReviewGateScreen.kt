@@ -52,6 +52,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -167,6 +168,9 @@ fun ReviewGateScreen(
     var steps by remember(reviewDraft.draft.id) { mutableStateOf(reviewDraft.draft.steps) }
     var baseServings by remember(reviewDraft.draft.id) {
         mutableStateOf((reviewDraft.draft.servings ?: 2).coerceIn(1, 50))
+    }
+    var servingsNeedsCheck by remember(reviewDraft.draft.id) {
+        mutableStateOf(reviewDraft.draft.servingsEstimated)
     }
     val initialAiIngredientCount = remember(reviewDraft.draft.id) {
         reviewDraft.draft.ingredientGroups.sumOf { it.ingredients.size }
@@ -735,13 +739,45 @@ fun ReviewGateScreen(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(spacing.xxs),
                     ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.recipe_base_servings_label),
+                                style = typography.cardTitle,
+                                color = colors.ink,
+                            )
+                            if (servingsNeedsCheck) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(shapes.chip)
+                                        .background(colors.warningContainer)
+                                        .padding(horizontal = spacing.xs, vertical = spacing.xxs),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.WarningAmber,
+                                        contentDescription = null,
+                                        tint = colors.onWarning,
+                                        modifier = Modifier.size(sizes.iconXs),
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.review_gate_badge_check),
+                                        style = typography.overline,
+                                        color = colors.onWarning,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
                         Text(
-                            text = stringResource(R.string.recipe_base_servings_label),
-                            style = typography.cardTitle,
-                            color = colors.ink,
-                        )
-                        Text(
-                            text = stringResource(R.string.recipe_base_servings_hint),
+                            text = if (servingsNeedsCheck) {
+                                stringResource(R.string.review_servings_ai_estimated_hint)
+                            } else {
+                                stringResource(R.string.recipe_base_servings_hint)
+                            },
                             style = typography.caption,
                             color = colors.inkMuted,
                         )
@@ -755,7 +791,10 @@ fun ReviewGateScreen(
                                 .size(sizes.stepBadge)
                                 .clip(CircleShape)
                                 .background(colors.surfaceMuted)
-                                .clickable(enabled = baseServings > 1) { baseServings = (baseServings - 1).coerceAtLeast(1) },
+                                .clickable(enabled = baseServings > 1) {
+                                    baseServings = (baseServings - 1).coerceAtLeast(1)
+                                    servingsNeedsCheck = false
+                                },
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
@@ -774,7 +813,10 @@ fun ReviewGateScreen(
                                 .size(sizes.stepBadge)
                                 .clip(CircleShape)
                                 .background(colors.accent)
-                                .clickable(enabled = baseServings < 50) { baseServings = (baseServings + 1).coerceAtMost(50) },
+                                .clickable(enabled = baseServings < 50) {
+                                    baseServings = (baseServings + 1).coerceAtMost(50)
+                                    servingsNeedsCheck = false
+                                },
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
@@ -838,6 +880,14 @@ fun ReviewGateScreen(
                         if (activeUnifiedIngIndex == idx) activeUnifiedIngIndex = null
                     },
                     onOpenAddIngredientSheet = { showNewIngredientSheet = true },
+                    onReorderIngredients = { fromIdx, toIdx ->
+                        val mutable = ingredients.toMutableList()
+                        if (fromIdx in mutable.indices && toIdx in mutable.indices) {
+                            val moved = mutable.removeAt(fromIdx)
+                            mutable.add(toIdx, moved)
+                            ingredients = mutable
+                        }
+                    },
                     conflictsByIngredientId = conflictsByIngId,
                     onMarkConflictResolved = { cId -> gateState = gateState.markConflictResolved(cId) },
                 )

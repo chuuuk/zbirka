@@ -127,6 +127,7 @@ fun MenuDetailScreen(
     isUkrainian: Boolean = true,
     hasApiKey: Boolean = false,
     onGenerateDishIngredients: (suspend (dishName: String, guests: Int) -> Result<List<Ingredient>>)? = null,
+    onGenerateMenuTips: (suspend (menuTitle: String, guests: Int, dishTitles: List<String>) -> Result<List<String>>)? = null,
     onBack: () -> Unit,
     onUpdateMenu: (Menu) -> Unit,
     onOpenShoppingList: () -> Unit,
@@ -239,9 +240,32 @@ fun MenuDetailScreen(
     val approxDurationLabel = remember(totalMinutes, isUkrainian) {
         MenuDishLinkPolicy.formatApproxDuration(totalMinutes, isUkrainian)
     }
-    val contextualTips = remember(menu, recipesById, isUkrainian) {
+    val menuTipsContext = androidx.compose.ui.platform.LocalContext.current
+    val tipsCache = remember(menuTipsContext) { ua.zbirka.app.data.local.MenuTipsCache(menuTipsContext) }
+    val dishTitlesForTips = remember(menu, recipesById) {
+        menu.allDishes.map { d -> MenuDishLinkPolicy.resolveDishTitle(d, recipesById) }.filter { it.isNotBlank() }
+    }
+    val dishListHash = remember(menu.title, menu.guestCount, dishTitlesForTips) {
+        (menu.title + "|" + menu.guestCount + "|" + dishTitlesForTips.joinToString("|")).hashCode()
+    }
+    val tipLangTag = if (isUkrainian) "uk" else "en"
+    val fallbackTips = remember(menu, recipesById, isUkrainian) {
         MenuDishLinkPolicy.buildContextualMenuTips(menu, recipesById, isUkrainian)
     }
+    var aiCachedTips by remember(menu.id, dishListHash, tipLangTag) {
+        mutableStateOf(tipsCache.getTips(menu.id.value, dishListHash, tipLangTag))
+    }
+    LaunchedEffect(menu.id, dishListHash, tipLangTag, hasApiKey) {
+        if (hasApiKey && onGenerateMenuTips != null && aiCachedTips == null && dishTitlesForTips.isNotEmpty()) {
+            onGenerateMenuTips(menu.title, menu.guestCount, dishTitlesForTips).onSuccess { generated ->
+                if (generated.isNotEmpty()) {
+                    tipsCache.saveTips(menu.id.value, dishListHash, tipLangTag, generated)
+                    aiCachedTips = generated
+                }
+            }
+        }
+    }
+    val contextualTips = aiCachedTips?.takeIf { it.isNotEmpty() } ?: fallbackTips
     var tipIndex by remember(menu.id) { mutableIntStateOf(0) }
     var tipResetToken by remember(menu.id) { mutableIntStateOf(0) }
     LaunchedEffect(menu.id, contextualTips.size, tipResetToken) {
@@ -652,44 +676,46 @@ fun MenuDetailScreen(
                         }
                     }
 
-                    // 3. Context-aware dynamic mascot tips rotating every 75s (ripple exclusively on tip bubble, top-aligned strawberry)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.Top,
-                        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-                    ) {
-                        StrawberryMascot(
-                            mood = StrawberryMascotMood.SOUS_CHEF,
-                            size = sizes.iconControl,
-                            useThemeAccent = true,
-                            showHalo = false,
-                            modifier = Modifier.padding(top = spacing.sm),
-                        )
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(shapes.card)
-                                .background(colors.surface)
-                                .border(sizes.borderThin, colors.cardBorder, shapes.card)
-                                .clickable(enabled = contextualTips.size > 1) {
-                                    tipIndex = (tipIndex + 1) % contextualTips.size
-                                    tipResetToken += 1
-                                }
-                                .padding(horizontal = spacing.md, vertical = spacing.sm),
+                    // 3. Context-aware dynamic AI mascot tips (hidden when AI is not configured; clean sequential fade transition)
+                    if (hasApiKey) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                         ) {
-                            AnimatedContent(
-                                targetState = activeContextualTip,
-                                transitionSpec = {
-                                    fadeIn(tween(ZbirkaMotion.CONTENT_TRANSITION_MS, easing = FastOutSlowInEasing)) togetherWith
-                                        fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing))
-                                },
-                                label = "menu_dynamic_tip",
-                            ) { tipText ->
-                                Text(
-                                    text = tipText,
-                                    style = typography.bodyMedium,
-                                    color = colors.ink,
-                                )
+                            StrawberryMascot(
+                                mood = StrawberryMascotMood.SOUS_CHEF,
+                                size = sizes.iconControl,
+                                useThemeAccent = true,
+                                showHalo = false,
+                                modifier = Modifier.padding(top = spacing.sm),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(shapes.card)
+                                    .background(colors.surface)
+                                    .border(sizes.borderThin, colors.cardBorder, shapes.card)
+                                    .clickable(enabled = contextualTips.size > 1) {
+                                        tipIndex = (tipIndex + 1) % contextualTips.size
+                                        tipResetToken += 1
+                                    }
+                                    .padding(horizontal = spacing.md, vertical = spacing.sm),
+                            ) {
+                                AnimatedContent(
+                                    targetState = activeContextualTip,
+                                    transitionSpec = {
+                                        fadeIn(tween(200, delayMillis = 120, easing = FastOutSlowInEasing)) togetherWith
+                                            fadeOut(tween(120, easing = FastOutSlowInEasing))
+                                    },
+                                    label = "menu_dynamic_tip",
+                                ) { tipText ->
+                                    Text(
+                                        text = tipText,
+                                        style = typography.bodyMedium,
+                                        color = colors.ink,
+                                    )
+                                }
                             }
                         }
                     }

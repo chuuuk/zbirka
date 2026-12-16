@@ -53,6 +53,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -201,6 +202,7 @@ fun RecipesHomeScreen(
     onNewRecipeClick: () -> Unit,
     onAiImportClick: () -> Unit,
     onOpenAiMenu: () -> Unit = onAiImportClick,
+    hasApiKey: Boolean = true,
     onQuickManualClick: () -> Unit = onNewRecipeClick,
     onQuickVoiceClick: () -> Unit = onNewRecipeClick,
     onQuickPhotoClick: () -> Unit = onNewRecipeClick,
@@ -356,7 +358,7 @@ fun RecipesHomeScreen(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Settings,
+                                        imageVector = Icons.Filled.Settings,
                                         contentDescription = stringResource(R.string.settings_title),
                                         tint = colors.ink,
                                         modifier = Modifier.size(sizes.iconMd),
@@ -408,9 +410,9 @@ fun RecipesHomeScreen(
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(sizes.searchBarHeight)
-                                        .clip(shapes.card)
+                                        .clip(shapes.iconControl)
                                         .background(colors.surface)
-                                        .border(sizes.borderThin, colors.blockBorder, shapes.card)
+                                        .border(sizes.borderThin, colors.blockBorder, shapes.iconControl)
                                         .padding(horizontal = spacing.md),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
@@ -932,19 +934,21 @@ fun RecipesHomeScreen(
                         )
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .size(sizes.primaryActionHeight)
-                            .clip(shapes.buttonLarge)
-                            .background(colors.mascotButtonBackground)
-                            .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.buttonLarge)
-                            .clickable(onClick = onOpenAiMenu),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        SparkleStrawberryIcon(
-                            tint = colors.accent,
-                            size = sizes.iconLg,
-                        )
+                    if (hasApiKey) {
+                        Box(
+                            modifier = Modifier
+                                .size(sizes.primaryActionHeight)
+                                .clip(shapes.buttonLarge)
+                                .background(colors.mascotButtonBackground)
+                                .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.buttonLarge)
+                                .clickable(onClick = onOpenAiMenu),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            SparkleStrawberryIcon(
+                                tint = colors.accent,
+                                size = sizes.iconLg,
+                            )
+                        }
                     }
                 }
             }

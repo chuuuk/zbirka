@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PhotoCamera
@@ -52,8 +54,11 @@ fun AddRecipeActionSheet(
     onDismiss: () -> Unit,
     onCreateManually: () -> Unit,
     onPasteTextAi: () -> Unit,
+    hasApiKey: Boolean = true,
+    onOpenSettings: () -> Unit = {},
 ) {
     val colors = ZbirkaTheme.colors
+    val typography = ZbirkaTheme.typography
     val spacing = ZbirkaTheme.spacing
     val sizes = ZbirkaTheme.sizes
     val shapes = ZbirkaTheme.shapes
@@ -89,6 +94,51 @@ fun AddRecipeActionSheet(
                 modifier = Modifier.padding(spacing.xs),
                 verticalArrangement = Arrangement.spacedBy(spacing.xxs),
             ) {
+                if (!hasApiKey) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shapes.button)
+                            .background(colors.warningContainer)
+                            .padding(spacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.WarningAmber,
+                                contentDescription = null,
+                                tint = colors.onWarning,
+                                modifier = Modifier.size(sizes.iconSm),
+                            )
+                            Text(
+                                text = stringResource(R.string.ai_not_connected_title),
+                                style = typography.cardTitle,
+                                color = colors.onWarning,
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.ai_not_connected_quick_add_body),
+                            style = typography.caption,
+                            color = colors.onWarning,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(shapes.chip)
+                                .background(colors.accent)
+                                .clickable(onClick = onOpenSettings)
+                                .padding(horizontal = spacing.md, vertical = spacing.xs),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.ai_not_connected_open_settings),
+                                style = typography.caption,
+                                color = colors.onAccent,
+                            )
+                        }
+                    }
+                }
                 PopoverActionButton(
                     label = stringResource(R.string.add_popover_manual),
                     icon = Icons.Rounded.Edit,
@@ -97,9 +147,10 @@ fun AddRecipeActionSheet(
                 )
                 PopoverActionButton(
                     label = stringResource(R.string.ai_option_text_or_link_short),
-                    useSparkleMascot = true,
-                    highlighted = true,
-                    onClick = onPasteTextAi,
+                    icon = if (hasApiKey) null else Icons.Outlined.Lock,
+                    useSparkleMascot = hasApiKey,
+                    highlighted = hasApiKey,
+                    onClick = if (hasApiKey) onPasteTextAi else onOpenSettings,
                 )
             }
         }

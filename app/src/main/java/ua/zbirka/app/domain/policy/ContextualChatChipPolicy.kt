@@ -42,65 +42,42 @@ object ContextualChatChipPolicy {
         (month == 12 && dayOfMonth >= 15) || (month == 1 && dayOfMonth <= 10)
 
     fun buildPromptPool(
-        recentRecipeTitles: List<String>,
+        recentRecipeTitles: List<String> = emptyList(),
         hourOfDay: Int,
         month: Int,
         dayOfMonth: Int,
         isUkrainian: Boolean,
+        dayOfWeek: Int = 1,
     ): List<String> {
         val prompts = LinkedHashSet<String>()
         val mealPeriod = resolveMealPeriod(hourOfDay)
         val season = resolveSeason(month)
+        val isWeekend = dayOfWeek == 6 || dayOfWeek == 7
 
-        // 1. Valid contextual prompts from recently viewed full dishes (skip doughs/desserts/broken adjectives like "бите")
-        val nonSideDishes = listOf("бите", "тіст", "маринад", "соус", "заготовк", "основ", "торт", "десерт", "печив", "крем для", "вафл", "млинц")
-        val cleanRecent = recentRecipeTitles
-            .map { it.trim() }
-            .filter { title ->
-                title.isNotEmpty() && nonSideDishes.none { bad -> title.lowercase().contains(bad) }
-            }
-            .distinctBy { UkrainianSearchNormalizer.normalize(it) }
-            .take(2)
-        cleanRecent.forEachIndexed { index, title ->
-            val shortTitle = shortenDishName(title)
-            if (shortTitle.length >= 4 && !shortTitle.lowercase().endsWith("е")) {
-                if (isUkrainian) {
-                    val inflected = UkrainianCaseInflector.toGenitive(shortTitle)
-                    val prompt = if (index == 0) "Гарнір до $inflected" else "Соус до $inflected"
-                    prompts.add(prompt)
-                } else {
-                    val prompt = if (index == 0) "Side for $shortTitle" else "Sauce for $shortTitle"
-                    prompts.add(prompt)
-                }
-            }
-        }
-
-        // Core natural Ukrainian starter chips
-        if (isUkrainian) {
-            prompts.addAll(listOf("Вечеря за 20 хв", "Соус до тіста", "Святкова страва", "Десерт до свята"))
-        } else {
-            prompts.addAll(listOf("20-min dinner", "Sauce for dough", "Holiday dish", "Festive dessert"))
-        }
-
-        // 2. Short time-of-day prompts
+        // 1. Time-of-day culinary prompts (purely contextual, never slicing user recipe titles)
         val timePrompts = if (isUkrainian) {
             when (mealPeriod) {
                 MealPeriod.BREAKFAST -> listOf("Швидкий сніданок", "Ситний сніданок")
-                MealPeriod.LUNCH -> listOf("Легкий обід", "Швидкий суп")
-                MealPeriod.DINNER -> listOf("Ідея вечері", "Вечеря за 20 хв")
+                MealPeriod.LUNCH -> listOf("Ідея для обіду", "Зігріваючий суп")
+                MealPeriod.DINNER -> listOf("Вечеря за 20 хв", "Ідея вечері")
                 MealPeriod.LATE_PREP -> listOf("Заготовка на завтра", "Легкий перекус")
             }
         } else {
             when (mealPeriod) {
                 MealPeriod.BREAKFAST -> listOf("Quick breakfast", "Hearty breakfast")
-                MealPeriod.LUNCH -> listOf("Light lunch", "Quick soup")
-                MealPeriod.DINNER -> listOf("Dinner idea", "20-min dinner")
+                MealPeriod.LUNCH -> listOf("Lunch idea", "Warming soup")
+                MealPeriod.DINNER -> listOf("20-min dinner", "Dinner idea")
                 MealPeriod.LATE_PREP -> listOf("Prep for tomorrow", "Light snack")
             }
         }
         prompts.addAll(timePrompts)
 
-        // 3. Short holiday & seasonal prompts
+        // 2. Weekend prompt
+        if (isWeekend) {
+            prompts.add(if (isUkrainian) "Випічка на вихідні" else "Weekend baking")
+        }
+
+        // 3. Holiday & seasonal prompts
         if (isWinterHolidayWindow(month, dayOfMonth)) {
             if (isUkrainian) {
                 prompts.add("Святкова страва")
@@ -113,16 +90,16 @@ object ContextualChatChipPolicy {
 
         val seasonalPrompts = if (isUkrainian) {
             when (season) {
-                CulinarySeason.WINTER -> listOf("Зимовий суп", "Страва з цитрусів")
-                CulinarySeason.SPRING -> listOf("Весняний салат", "Молоді овочі")
-                CulinarySeason.SUMMER -> listOf("Літні ягоди", "Холодний суп")
+                CulinarySeason.WINTER -> listOf("Зігріваючий суп", "Страва з цитрусів")
+                CulinarySeason.SPRING -> listOf("Сезонний салат", "Молоді овочі")
+                CulinarySeason.SUMMER -> listOf("Сезонний салат", "Літні ягоди")
                 CulinarySeason.AUTUMN -> listOf("Страва з гарбуза", "Осіння випічка")
             }
         } else {
             when (season) {
-                CulinarySeason.WINTER -> listOf("Cozy winter soup", "Citrus recipe")
-                CulinarySeason.SPRING -> listOf("Spring salad", "Fresh veggies")
-                CulinarySeason.SUMMER -> listOf("Summer berries", "Chilled soup")
+                CulinarySeason.WINTER -> listOf("Warming soup", "Citrus recipe")
+                CulinarySeason.SPRING -> listOf("Seasonal salad", "Fresh veggies")
+                CulinarySeason.SUMMER -> listOf("Seasonal salad", "Summer berries")
                 CulinarySeason.AUTUMN -> listOf("Pumpkin dish", "Autumn baking")
             }
         }
@@ -131,25 +108,25 @@ object ContextualChatChipPolicy {
         // 4. Short, varied-width general culinary fallbacks
         val fallbacks = if (isUkrainian) {
             listOf(
-                "Заміна вершків",
-                "Соковите м'ясо",
+                "Вечеря за 20 хв",
                 "Соус до пасти",
+                "Соковите м'ясо",
                 "Що до чаю?",
-                "Баланс смаку",
-                "Вечеря з куркою",
+                "Заміна вершків",
                 "Швидкий салат",
                 "Ідея з сиру",
+                "Святкова страва",
             )
         } else {
             listOf(
-                "Cream swap",
-                "Juicy meat tip",
+                "20-min dinner",
                 "Quick pasta sauce",
+                "Juicy meat tip",
                 "Tea-time bake",
-                "Balance flavor",
-                "Chicken dinner",
+                "Cream swap",
                 "Crisp salad",
                 "Cheese idea",
+                "Holiday dish",
             )
         }
         prompts.addAll(fallbacks)
@@ -167,11 +144,5 @@ object ContextualChatChipPolicy {
         val safePage = page.coerceAtLeast(0)
         val start = (safePage * safeBatch) % pool.size
         return List(safeBatch) { idx -> pool[(start + idx) % pool.size] }.distinct()
-    }
-
-    private fun shortenDishName(raw: String): String {
-        val core = DishMetadataPolicy.resolveDishCore(raw)
-        val clean = core.ifBlank { raw.trim().split(Regex("\\s+")).firstOrNull().orEmpty() }
-        return if (clean.length <= 14) clean else clean.take(14)
     }
 }

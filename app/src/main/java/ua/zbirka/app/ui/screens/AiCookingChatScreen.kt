@@ -56,6 +56,7 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -242,13 +243,13 @@ fun AiCookingChatScreen(
     }
 
     val now = remember { LocalDateTime.now() }
-    val allPrompts = remember(recentRecipeTitles, isUkrainian, now.hour, now.monthValue, now.dayOfMonth) {
+    val allPrompts = remember(isUkrainian, now.hour, now.monthValue, now.dayOfMonth, now.dayOfWeek) {
         ContextualChatChipPolicy.buildPromptPool(
-            recentRecipeTitles = recentRecipeTitles,
             hourOfDay = now.hour,
             month = now.monthValue,
             dayOfMonth = now.dayOfMonth,
             isUkrainian = isUkrainian,
+            dayOfWeek = now.dayOfWeek.value,
         )
     }
     val visiblePrompts = remember(allPrompts) { allPrompts.take(5) }
@@ -258,6 +259,7 @@ fun AiCookingChatScreen(
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showNewChatConfirm by remember { mutableStateOf(false) }
     var showHistorySheet by remember { mutableStateOf(false) }
+    var showApiKeyHelpSheet by remember { mutableStateOf(false) }
 
     fun persistActiveThread(currentMessages: List<ChatMessage>) {
         if (currentMessages.isEmpty()) return
@@ -449,20 +451,29 @@ fun AiCookingChatScreen(
                     } else null,
                 )
 
-                // Soft yellow offline banner
+                // Soft yellow offline banner with unified WarningAmber icon
                 AnimatedVisibility(visible = !isOnline) {
-                    Box(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = spacing.screenHorizontal, vertical = spacing.xxs)
                             .clip(shapes.button)
                             .background(colors.warningContainer)
                             .padding(horizontal = spacing.md, vertical = spacing.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                     ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WarningAmber,
+                            contentDescription = null,
+                            tint = colors.onWarning,
+                            modifier = Modifier.size(sizes.iconMd),
+                        )
                         Text(
                             text = stringResource(R.string.chat_offline_banner),
                             style = typography.caption,
                             color = colors.onWarning,
+                            modifier = Modifier.weight(1f),
                         )
                     }
                 }
@@ -504,6 +515,46 @@ fun AiCookingChatScreen(
                     }
                 }
 
+                // Compact yellow banner when viewing existing chat history without an API key
+                AnimatedVisibility(visible = !hasApiKey && !isEmpty) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = spacing.screenHorizontal, vertical = spacing.xxs)
+                            .clip(shapes.button)
+                            .background(colors.warningContainer)
+                            .padding(horizontal = spacing.md, vertical = spacing.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WarningAmber,
+                            contentDescription = null,
+                            tint = colors.onWarning,
+                            modifier = Modifier.size(sizes.iconMd),
+                        )
+                        Text(
+                            text = stringResource(R.string.ai_not_connected_title),
+                            style = typography.caption,
+                            color = colors.onWarning,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(shapes.chip)
+                                .background(colors.accent)
+                                .clickable(onClick = onOpenSettings)
+                                .padding(horizontal = spacing.sm, vertical = spacing.xxs),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.ai_not_connected_configure_pill),
+                                style = typography.caption,
+                                color = colors.onAccent,
+                            )
+                        }
+                    }
+                }
+
                 // Main feed or lightweight Empty Hero
                 Box(
                     modifier = Modifier
@@ -519,30 +570,101 @@ fun AiCookingChatScreen(
                             verticalArrangement = Arrangement.Center,
                         ) {
                             if (!hasApiKey) {
-                                MissingApiKeyCard(onOpenSettings = onOpenSettings)
+                                // Muted official StrawberryMascot + small yellow WarningAmber badge
+                                Box(contentAlignment = Alignment.BottomEnd) {
+                                    Box(modifier = Modifier.graphicsLayer { alpha = 0.55f }) {
+                                        StrawberryMascot(
+                                            mood = StrawberryMascotMood.WELCOME,
+                                            size = sizes.mascotLg,
+                                            useThemeAccent = false,
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(sizes.stepBadge)
+                                            .clip(CircleShape)
+                                            .background(colors.warningContainer)
+                                            .border(sizes.borderAccent, colors.background, CircleShape),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.WarningAmber,
+                                            contentDescription = null,
+                                            tint = colors.onWarning,
+                                            modifier = Modifier.size(sizes.iconSm),
+                                        )
+                                    }
+                                }
                                 Spacer(modifier = Modifier.height(spacing.md))
-                            }
-                            StrawberryMascot(
-                                mood = StrawberryMascotMood.WELCOME,
-                                size = if (isImeVisible) sizes.mascotMd else sizes.mascotLg,
-                                useThemeAccent = true,
-                            )
-                            AnimatedVisibility(
-                                visible = !isImeVisible,
-                                enter = fadeIn(tween(200, easing = FastOutSlowInEasing)) +
-                                    expandVertically(tween(200, easing = FastOutSlowInEasing)),
-                                exit = fadeOut(tween(180, easing = FastOutSlowInEasing)) +
-                                    shrinkVertically(tween(200, easing = FastOutSlowInEasing)),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.chat_hero_welcome),
-                                    style = typography.body,
-                                    color = colors.inkMuted,
-                                    textAlign = TextAlign.Center,
+                                Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(top = spacing.md, start = spacing.md, end = spacing.md),
+                                        .clip(shapes.card)
+                                        .background(colors.warningContainer)
+                                        .padding(spacing.md),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.ai_not_connected_title),
+                                        style = typography.sectionHeading,
+                                        color = colors.onWarning,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.ai_not_connected_chat_body),
+                                        style = typography.body,
+                                        color = colors.onWarning,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(spacing.md))
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(sizes.primaryActionHeight)
+                                        .clip(shapes.buttonLarge)
+                                        .background(colors.accent)
+                                        .clickable(onClick = onOpenSettings),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.ai_not_connected_open_settings),
+                                        style = typography.button,
+                                        color = colors.onAccent,
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(spacing.xs))
+                                TextButton(onClick = { showApiKeyHelpSheet = true }) {
+                                    Text(
+                                        text = stringResource(R.string.ai_not_connected_where_key),
+                                        style = typography.bodyMedium,
+                                        color = colors.accent,
+                                    )
+                                }
+                            } else {
+                                StrawberryMascot(
+                                    mood = StrawberryMascotMood.WELCOME,
+                                    size = if (isImeVisible) sizes.mascotMd else sizes.mascotLg,
+                                    useThemeAccent = true,
                                 )
+                                AnimatedVisibility(
+                                    visible = !isImeVisible,
+                                    enter = fadeIn(tween(200, easing = FastOutSlowInEasing)) +
+                                        expandVertically(tween(200, easing = FastOutSlowInEasing)),
+                                    exit = fadeOut(tween(180, easing = FastOutSlowInEasing)) +
+                                        shrinkVertically(tween(200, easing = FastOutSlowInEasing)),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.chat_hero_welcome),
+                                        style = typography.body,
+                                        color = colors.inkMuted,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = spacing.md, start = spacing.md, end = spacing.md),
+                                    )
+                                }
                             }
                         }
                     } else {
@@ -555,12 +677,6 @@ fun AiCookingChatScreen(
                             ),
                             verticalArrangement = Arrangement.spacedBy(spacing.sm),
                         ) {
-                            if (!hasApiKey) {
-                                item(key = "missing_api_key") {
-                                    MissingApiKeyCard(onOpenSettings = onOpenSettings)
-                                }
-                            }
-
                             items(messages, key = { it.id }) { msg ->
                                 if (msg.isUser) {
                                     Row(
@@ -686,6 +802,7 @@ fun AiCookingChatScreen(
                                                 ChatStructuredRecipeCard(
                                                     card = card,
                                                     isUkrainian = isUkrainian,
+                                                    isFollowUpEnabled = isOnline && hasApiKey && !isThinking,
                                                     onSaveOffline = { scaledServings ->
                                                         if (onSaveStructuredRecipe != null) {
                                                             onSaveStructuredRecipe(card.toRecipeDraft(scaledServings))
@@ -729,7 +846,9 @@ fun AiCookingChatScreen(
                             color = colors.inkMuted,
                         )
                         FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer { alpha = if (hasApiKey && isOnline) 1f else 0.45f },
                             horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                             verticalArrangement = Arrangement.spacedBy(spacing.xs),
                             maxLines = 2,
@@ -741,14 +860,14 @@ fun AiCookingChatScreen(
                                         .clip(shapes.chip)
                                         .background(colors.surface)
                                         .border(sizes.borderThin, colors.cardBorder, shapes.chip)
-                                        .clickable(enabled = !isThinking && isOnline) { sendQuestion(prompt) }
+                                        .clickable(enabled = hasApiKey && !isThinking && isOnline) { sendQuestion(prompt) }
                                         .padding(horizontal = spacing.md, vertical = spacing.xs),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(
                                         text = prompt,
                                         style = typography.chip,
-                                        color = colors.ink,
+                                        color = if (hasApiKey && isOnline) colors.ink else colors.inkMuted,
                                         maxLines = 1,
                                         softWrap = false,
                                     )
@@ -780,21 +899,24 @@ fun AiCookingChatScreen(
                     ) {
                         if (inputText.isEmpty()) {
                             Text(
-                                text = stringResource(R.string.ai_chat_placeholder),
+                                text = stringResource(
+                                    if (hasApiKey) R.string.ai_chat_placeholder else R.string.ai_not_connected_input_hint,
+                                ),
                                 style = typography.body,
                                 color = colors.inkMuted,
                             )
                         }
                         BasicTextField(
                             value = inputText,
-                            onValueChange = { inputText = it },
+                            onValueChange = { if (hasApiKey) inputText = it },
+                            enabled = hasApiKey,
                             textStyle = typography.body.copy(color = colors.ink),
                             cursorBrush = SolidColor(colors.accent),
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
 
-                    val canSend = inputText.isNotBlank() && !isThinking
+                    val canSend = hasApiKey && inputText.isNotBlank() && !isThinking
                     Box(
                         modifier = Modifier
                             .size(sizes.primaryActionHeight)
@@ -809,6 +931,53 @@ fun AiCookingChatScreen(
                             tint = if (canSend) colors.onAccent else colors.inkMuted,
                             modifier = Modifier.size(sizes.iconMd),
                         )
+                    }
+                }
+            }
+
+            if (showApiKeyHelpSheet) {
+                ModalBottomSheet(
+                    onDismissRequest = { showApiKeyHelpSheet = false },
+                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                    shape = shapes.sheetTop,
+                    containerColor = colors.background,
+                    scrimColor = colors.scrim,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = spacing.screenHorizontal, vertical = spacing.md),
+                        verticalArrangement = Arrangement.spacedBy(spacing.md),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.ai_key_help_title),
+                            style = typography.sectionHeading,
+                            color = colors.ink,
+                        )
+                        Text(
+                            text = stringResource(R.string.ai_key_help_body),
+                            style = typography.body,
+                            color = colors.inkMuted,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(sizes.primaryActionHeight)
+                                .clip(shapes.buttonLarge)
+                                .background(colors.accent)
+                                .clickable {
+                                    showApiKeyHelpSheet = false
+                                    onOpenSettings()
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.ai_not_connected_open_settings),
+                                style = typography.button,
+                                color = colors.onAccent,
+                            )
+                        }
                     }
                 }
             }
@@ -1044,6 +1213,7 @@ private fun InFeedTypingBubble() {
 private fun ChatStructuredRecipeCard(
     card: ChatRecipeCardData,
     isUkrainian: Boolean,
+    isFollowUpEnabled: Boolean = true,
     onSaveOffline: (scaledServings: Int) -> Unit,
     onFollowUpClick: (String) -> Unit,
 ) {
@@ -1166,30 +1336,32 @@ private fun ChatStructuredRecipeCard(
                 }
             }
 
-            // Actions: Primary blue "Зберегти у Збірку" + Secondary outlined "Порції"
+            // Actions: Primary blue concise "У Збірку" + Secondary outlined "Порції: N"
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(spacing.xs),
             ) {
                 Box(
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(1.1f)
                         .heightIn(min = sizes.minTouchTarget)
                         .clip(shapes.buttonLarge)
                         .background(colors.accent)
                         .clickable { onSaveOffline(currentServings) }
-                        .padding(horizontal = spacing.md, vertical = spacing.xs),
+                        .padding(horizontal = spacing.sm, vertical = spacing.xs),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = stringResource(R.string.chat_recipe_save_btn),
+                        text = stringResource(R.string.chat_recipe_save_short),
                         style = typography.button,
                         color = colors.onAccent,
                         maxLines = 1,
+                        softWrap = false,
                     )
                 }
                 Box(
                     modifier = Modifier
+                        .weight(0.9f)
                         .heightIn(min = sizes.minTouchTarget)
                         .clip(shapes.buttonLarge)
                         .background(colors.background)
@@ -1197,7 +1369,7 @@ private fun ChatStructuredRecipeCard(
                         .clickable {
                             currentServings = if (currentServings >= 12) 1 else currentServings + 1
                         }
-                        .padding(horizontal = spacing.md, vertical = spacing.xs),
+                        .padding(horizontal = spacing.sm, vertical = spacing.xs),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -1205,19 +1377,43 @@ private fun ChatStructuredRecipeCard(
                         style = typography.button,
                         color = colors.ink,
                         maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }
         }
 
-        // Contextual follow-up chips below recipe card
-        val followUps = listOf(
-            stringResource(R.string.chat_followup_replace),
-            stringResource(R.string.chat_followup_fewer_servings),
-            stringResource(R.string.chat_followup_no_oven),
-        )
+        // Dynamic context-aware follow-up chips below recipe card (never suggesting "Без духовки" if no oven)
+        val defaultReplace = stringResource(R.string.chat_followup_replace)
+        val defaultFewer = stringResource(R.string.chat_followup_fewer_servings)
+        val defaultNoOven = stringResource(R.string.chat_followup_no_oven)
+        val followUps = remember(card.quickReplies, card.temperatureC, isUkrainian) {
+            val fromAi = card.quickReplies
+                .filter { chip ->
+                    if (card.temperatureC == null) {
+                        val lower = chip.lowercase()
+                        !lower.contains("духов") && !lower.contains("oven")
+                    } else {
+                        true
+                    }
+                }
+                .take(3)
+            if (fromAi.size >= 2) {
+                fromAi
+            } else if (card.temperatureC != null) {
+                listOf(defaultReplace, defaultFewer, defaultNoOven)
+            } else {
+                listOf(
+                    defaultReplace,
+                    defaultFewer,
+                    if (isUkrainian) "Швидший варіант" else "Faster version",
+                )
+            }
+        }
         FlowRow(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer { alpha = if (isFollowUpEnabled) 1f else 0.45f },
             horizontalArrangement = Arrangement.spacedBy(spacing.xs),
             verticalArrangement = Arrangement.spacedBy(spacing.xs),
         ) {
@@ -1227,13 +1423,13 @@ private fun ChatStructuredRecipeCard(
                         .clip(shapes.chip)
                         .background(colors.surface)
                         .border(sizes.borderThin, colors.cardBorder, shapes.chip)
-                        .clickable { onFollowUpClick(label) }
+                        .clickable(enabled = isFollowUpEnabled) { onFollowUpClick(label) }
                         .padding(horizontal = spacing.md, vertical = spacing.xs),
                 ) {
                     Text(
                         text = label,
                         style = typography.caption,
-                        color = colors.ink,
+                        color = if (isFollowUpEnabled) colors.ink else colors.inkMuted,
                         maxLines = 1,
                     )
                 }

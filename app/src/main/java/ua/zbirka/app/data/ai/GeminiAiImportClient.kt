@@ -74,6 +74,7 @@ data class GeminiRecipeResponseDto(
     val dishCore: String? = null,
     val dishType: String? = null,
     val servings: Int? = null,
+    val servingsEstimated: Boolean? = null,
     val prepTimeMinutes: Int? = null,
     val cookTimeMinutes: Int? = null,
     val difficulty: String? = null,
@@ -316,7 +317,9 @@ object GeminiResponseParser {
                     .map { ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy.normalizeUnitToUkrainian(it) }
                     .filter { it.isNotEmpty() }
                     .distinct()
-                val cleanName = SmartUnitSuggestionPolicy.capitalizeFirst(item.name)
+                val cleanName = SmartUnitSuggestionPolicy.capitalizeFirst(
+                    CookingChatFormatter.sanitizeUkrainianPurity(item.name),
+                )
                 Ingredient(
                     id = "ai_ing_$idx",
                     name = cleanName,
@@ -381,7 +384,9 @@ object GeminiResponseParser {
                 Step(
                     order = idx + 1,
                     title = s.title?.trim()?.takeIf { it.isNotEmpty() },
-                    instruction = MetricUnitNormalizer.normalizeTemperaturesInText(s.instruction.trim()),
+                    instruction = CookingChatFormatter.sanitizeUkrainianPurity(
+                        MetricUnitNormalizer.normalizeTemperaturesInText(s.instruction.trim()),
+                    ),
                     timerSeconds = s.timerSeconds?.takeIf { it > 0 },
                 )
             }
@@ -437,6 +442,7 @@ object GeminiResponseParser {
                 prepTimeMinutes = dto.prepTimeMinutes?.takeIf { it >= 0 },
                 cookTimeMinutes = dto.cookTimeMinutes?.takeIf { it >= 0 },
                 servings = dto.servings?.takeIf { it > 0 } ?: 2,
+                servingsEstimated = dto.servingsEstimated ?: false,
                 sourceType = sourceType,
                 sourceUrl = sourceUrl,
                 ingredientGroups = groupedIngredients,
@@ -536,7 +542,7 @@ class GeminiAiImportClient : AiImportClient {
             If the input (photo, video, link, voice transcript, or text) is NOT a recipe, NOT cooking content, and NOT a food menu (e.g., random objects, selfies, landscapes, memes, unreadable blur, gibberish, or unrelated text), DO NOT invent, guess, or hallucinate fake ingredients, steps, or dishes. Return contentKind = "NOT_A_RECIPE", title = "", ingredients = [], steps = [].
             Return strictly valid JSON with keys:
             contentKind ("RECIPE"|"MENU"|"NOT_A_RECIPE"),
-            title (string), description (string), dishCore (core dish noun without generic adjectives, e.g. "різотто", "буябес"), dishType (single category like "суп", "паста", "салат", "десерт", "випічка", "сніданок", "закуска", "напій", "основне"), servings (int), prepTimeMinutes (int), cookTimeMinutes (int),
+            title (string), description (string), dishCore (core dish noun without generic adjectives, e.g. "різотто", "буябес"), dishType (single category like "суп", "паста", "салат", "десерт", "випічка", "сніданок", "закуска", "напій", "основне"), servings (int — calibrate realistically to home-cooking portions: ~400–500g meat/pasta = 3–4 servings, NOT inflated 6–8), servingsEstimated (boolean — true if servings were NOT explicitly stated in the source and were estimated from ingredient weights, false if explicitly stated), prepTimeMinutes (int), cookTimeMinutes (int),
             difficulty ("EASY"|"MEDIUM"|"HARD"),
             tags (2–4 concise capitalized practical tags: course category like "Перша страва"/"Основне"/"Гарнір"/"Салат"/"Закуска"/"Сніданок"/"Випічка"/"Десерт"/"Напій"/"Соус", cooking method if applicable like "Аерогриль"/"Духовка"/"На сковорідці"/"Без випікання"/"На швидку руку", and dietary/occasion trait if applicable like "Вегетаріанське"/"Пісне"/"Гостре"/"До святкового столу"; NEVER repeat words from the title; ALWAYS include "Десерт" for any sweet dish, cake, or pastry),
             ingredients ([{name, group, amount, unit, note, suggestedUnits: string[] (3-4 tailored culinary units for this ingredient; when $targetLang is Ukrainian, return EXCLUSIVELY Ukrainian units such as "г", "кг", "мл", "л", "шт", "ст. л.", "ч. л.", "дрібка", "пучок", "зубчик", "за смаком" — NEVER English tokens like "pinch", "tsp", "tbsp", "to_taste", "pcs", "g"), confidence: "HIGH"|"LOW", conflictNote}]),
@@ -1040,6 +1046,61 @@ class GeminiAiImportClient : AiImportClient {
             require(deduplicated.isNotEmpty()) { "No ingredients returned." }
             AppEventLogger.log("AI", "Generated ${deduplicated.size} ingredients for menu dish '$cleanDish' ($safeGuests guests)")
             deduplicated
+        }
+    }
+
+    /**
+     * Generates 3-4 short, natural, dish-specific host tips for a menu (cached locally by menuId + dishListHash).
+     */
+    suspend fun generateMenuTips(
+        apiKey: String,
+        modelName: String,
+        menuTitle: String,
+        guestCount: Int,
+        dishTitles: List<String>,
+        targetLanguageTag: String,
+        provider: AiProvider = AiProvider.GEMINI,
+        customBaseUrl: String = "",
+        fallbackModels: List<String> = AiModelConfig.getFallbackModels(),
+    ): Result<List<String>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val isUkrainian = targetLanguageTag.lowercase().startsWith("uk")
+            val targetLang = if (isUkrainian) "natural, idiomatic Ukrainian (zero Russianisms)" else "natural English"
+            val dishSummary = dishTitles.filter { it.isNotBlank() }.take(14).joinToString(", ")
+            val prompt = """
+                You are a practical host & culinary planner. Write 4 short, actionable, friendly menu prep tips in $targetLang for this menu:
+                Menu: "${menuTitle.trim()}"
+                Guests: ${guestCount.coerceAtLeast(1)}
+                Dishes: ${dishSummary.ifBlank { "(general holiday menu)" }}
+                Rules:
+                - Each tip must be 1 concise sentence (max 110 characters), practical, and specific to these dishes (prep-ahead order, oven timing, serving temperature, or drink/table pairing).
+                - Natural grammar ONLY (never awkwardly splice dish titles).
+                - Plain text only (no markdown, no numbering).
+                Return ONLY valid JSON: {"tips": ["tip 1", "tip 2", "tip 3", "tip 4"]}
+            """.trimIndent()
+            val safeModel = AiModelConfig.sanitizeModelName(modelName, provider)
+            val responseText = invokeProviderTextOrMultimodal(
+                provider = provider,
+                customBaseUrl = customBaseUrl,
+                apiKey = apiKey,
+                primaryModel = safeModel,
+                fallbackModels = fallbackModels,
+                systemInstruction = null,
+                userPrompt = prompt,
+                imageFiles = emptyList(),
+                expectJson = true,
+                readTimeoutMs = 30_000,
+                logCategory = "AI",
+            )
+            val cleaned = GeminiResponseParser.stripMarkdownFences(responseText)
+            val obj = json.parseToJsonElement(cleaned) as? JsonObject
+            val tips = (obj?.get("tips") as? JsonArray).orEmpty().mapNotNull { elem ->
+                (elem as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                    ?.let { CookingChatFormatter.sanitizeUkrainianPurity(it) }
+            }.distinct().take(4)
+            require(tips.isNotEmpty()) { "No menu tips returned." }
+            AppEventLogger.log("AI", "Generated ${tips.size} menu tips for '$menuTitle'")
+            tips
         }
     }
 
@@ -2088,8 +2149,8 @@ object CookingChatFormatter {
             6. SCOPE GUARDRAIL: Focus strictly on cooking, recipes, ingredients, substitutions, kitchen techniques, food safety, and meal planning. If asked an off-topic non-culinary question, politely decline in one short sentence and steer back to cooking.
             7. STRUCTURED JSON OUTPUT: Return ONLY a valid JSON object:
                - For a complete recipe, return:
-                 {"type":"recipe","title":"...","servings":4,"time_min":45,"temperature_c":180,"ingredients":[{"name":"...","amount":500,"unit":"г"}],"steps":["..."],"intro":"1-2 short warm sentences introducing the dish"}
-                 Allowed units: г, мл, шт, ст. л., ч. л. (leave amount null and unit "за смаком" for salt/pepper to taste). Omit temperature_c (or null) if no oven is used.
+                 {"type":"recipe","title":"...","servings":4,"time_min":45,"temperature_c":180,"ingredients":[{"name":"...","amount":500,"unit":"г"}],"steps":["..."],"intro":"1-2 short warm sentences introducing the dish","quick_replies":["Замінити інгредієнт","...","..."]}
+                 Allowed units: г, мл, шт, ст. л., ч. л. (leave amount null and unit "за смаком" for salt/pepper to taste). Omit temperature_c (or null) if no oven is used. Provide 3 short, natural, dish-specific "quick_replies" (2–4 words each; NEVER suggest "Без духовки" / "No oven" if temperature_c is null).
                - For general cooking advice, substitutions, boiling times, temperatures, or short tips, return:
                  {"type":"text","reply":"..."}
         """.trimIndent()
@@ -2123,6 +2184,10 @@ object CookingChatFormatter {
                 val parsedSteps = (parsedObj["steps"] as? JsonArray).orEmpty().mapNotNull { elem ->
                     (elem as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }?.let { sanitizeUkrainianPurity(it) }
                 }
+                val parsedQuickReplies = (parsedObj["quick_replies"] as? JsonArray).orEmpty().mapNotNull { elem ->
+                    (elem as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() && it.length <= 36 }
+                        ?.let { sanitizeUkrainianPurity(it) }
+                }.distinct().take(3)
                 if (title.isNotBlank() && parsedIngredients.isNotEmpty() && parsedSteps.isNotEmpty()) {
                     val card = ua.zbirka.app.data.local.ChatRecipeCardData(
                         title = title,
@@ -2132,6 +2197,7 @@ object CookingChatFormatter {
                         ingredients = parsedIngredients,
                         steps = parsedSteps,
                         intro = intro,
+                        quickReplies = parsedQuickReplies,
                     )
                     val fallbackText = intro.ifBlank { title }
                     return CookingChatAnswer(text = fallbackText, isRecipe = true, recipeCard = card)
@@ -2156,12 +2222,29 @@ object CookingChatFormatter {
 
     fun sanitizeUkrainianPurity(text: String): String {
         if (text.isBlank()) return text
-        return text
+        var result = text
             .replace(Regex("\\bOlie\\b", RegexOption.IGNORE_CASE), "Олія")
+            .replace(Regex("\\bМел(о|ий|ений)\\s+яловичий\\s+фарш\\b", RegexOption.IGNORE_CASE), "Яловичий фарш")
+            .replace(Regex("\\b(ground|minced)\\s+beef\\b", RegexOption.IGNORE_CASE), "Яловичий фарш")
             .replace(Regex("\\bнежн(ій|ий|а|е|і|ою|ому)\\b", RegexOption.IGNORE_CASE), "ніжн$1")
             .replace(Regex("\\bнарядн(им|ий|а|е|і|о)\\b", RegexOption.IGNORE_CASE), "святков$1")
             .replace(Regex("\\bгірк(ий|ого|ому)\\s+соус", RegexOption.IGNORE_CASE), "гостр$1 соус")
             .replace(Regex("\\bдо\\s+рецепта\\b", RegexOption.IGNORE_CASE), "за рецептом")
+            .replace(Regex("\\bі(варіть|тушкуйте|додайте|перемішайте|подавайте|обсмажте|запікайте|посоліть)\\b", RegexOption.IGNORE_CASE), "і $1")
+        // Fix Ukrainian singular/plural declension for "зубчик" (2–4 -> зубчики, 5–20 -> зубчиків)
+        result = Regex("(\\d+)\\s+зубчик\\b", RegexOption.IGNORE_CASE).replace(result) { match ->
+            val n = match.groupValues[1].toIntOrNull() ?: return@replace match.value
+            val mod100 = n % 100
+            val mod10 = n % 10
+            val word = when {
+                mod100 in 11..14 -> "зубчиків"
+                mod10 == 1 -> "зубчик"
+                mod10 in 2..4 -> "зубчики"
+                else -> "зубчиків"
+            }
+            "${match.groupValues[1]} $word"
+        }
+        return result
     }
 
     fun cleanResponse(rawText: String, isFollowUp: Boolean): String {

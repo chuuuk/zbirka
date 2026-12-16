@@ -59,6 +59,7 @@ data class ZbirkaSizes(
     val detailHeroHeight: Dp = 280.dp,
     val stepBadge: Dp = 32.dp,
     val checkboxSize: Dp = 24.dp,
+    val iconXs: Dp = 14.dp,
     val iconSm: Dp = 18.dp,
     val iconMd: Dp = 22.dp,
     val iconLg: Dp = 26.dp,

@@ -126,6 +126,7 @@ data class RecipeDraft(
     val prepTimeMinutes: Int? = null,
     val cookTimeMinutes: Int? = null,
     val servings: Int? = null,
+    val servingsEstimated: Boolean = false,
     val coverImagePath: String? = null,
     val sourceType: SourceType = SourceType.MANUAL,
     val sourceUrl: String? = null,

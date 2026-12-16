@@ -36,6 +36,8 @@ data class ChatRecipeCardData(
     val ingredients: List<ChatRecipeIngredient> = emptyList(),
     val steps: List<String> = emptyList(),
     val intro: String = "",
+    @SerialName("quick_replies")
+    val quickReplies: List<String> = emptyList(),
 ) {
     fun toRecipeDraft(targetServings: Int = servings): RecipeDraft {
         val base = servings.coerceAtLeast(1)
