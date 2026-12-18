@@ -52,7 +52,9 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -62,6 +64,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,12 +78,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.launch
 import ua.zbirka.app.R
+import ua.zbirka.app.ui.components.SparkleStrawberryIcon
 import ua.zbirka.app.data.remote.WebImageCandidate
 import ua.zbirka.app.domain.model.ImportConflict
 import ua.zbirka.app.domain.model.ImportConflictTarget
@@ -129,10 +135,12 @@ fun ReviewGateScreen(
     onDownloadWebCover: (suspend (imageUrl: String) -> Result<String>)? = null,
     onRegenerateWithCaption: ((captionText: String) -> Unit)? = null,
     onSaveDraftOnBack: ((RecipeDraft) -> Unit)? = null,
+    onGenerateTags: (suspend (RecipeDraft) -> Result<List<String>>)? = null,
     onCancel: () -> Unit,
     onConfirmSave: (RecipeDraft) -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val colors = ZbirkaTheme.colors
@@ -187,6 +195,8 @@ fun ReviewGateScreen(
     val ingredientEditSnapshots = remember(reviewDraft.draft.id) { mutableStateMapOf<String, Pair<Ingredient, String>>() }
     var focusedNewIngredient by remember { mutableStateOf(false) }
     var focusedStepIdx by remember { mutableStateOf<Int?>(null) }
+    var editingStepIdx by remember { mutableStateOf<Int?>(null) }
+    var timerDialogStepIdx by remember { mutableStateOf<Int?>(null) }
     val ingredientQtyDrafts = remember(reviewDraft.draft.id) { mutableStateMapOf<String, String>() }
     var newIngredientName by remember { mutableStateOf("") }
     var newIngredientQty by remember { mutableStateOf("") }
@@ -195,14 +205,21 @@ fun ReviewGateScreen(
     var videoCaptionDraft by remember(reviewDraft.draft.id) { mutableStateOf("") }
     var deletedIngredientUndo by remember { mutableStateOf<Pair<Int, Ingredient>?>(null) }
 
+    var tagsText by remember(reviewDraft.draft.id) {
+        mutableStateOf(reviewDraft.draft.tags.joinToString(", ") { it.name })
+    }
+    var isGeneratingTags by remember { mutableStateOf(false) }
+    var tagError by remember { mutableStateOf<String?>(null) }
+
     androidx.compose.runtime.LaunchedEffect(deletedIngredientUndo) {
         if (deletedIngredientUndo != null) {
             kotlinx.coroutines.delay(4_000L)
             deletedIngredientUndo = null
         }
     }
-    val isUkLocale = remember(context) {
-        context.resources.configuration.locales[0]?.language?.startsWith("uk", ignoreCase = true) ?: true
+    val config = androidx.compose.ui.platform.LocalConfiguration.current
+    val isUkLocale = remember(config) {
+        config.locales[0]?.language?.startsWith("uk", ignoreCase = true) ?: true
     }
     val forbiddenQtyPlaceholders = remember {
         setOf("кількість", "amount", "напр. 200 г", "e.g. 200 g")
@@ -234,7 +251,20 @@ fun ReviewGateScreen(
         }.distinct()
     }
 
-    val editedDraft = remember(title, description, effectiveCoverPath, ingredients, steps, baseServings, reviewDraft.draft) {
+    val parsedTags = remember(tagsText) {
+        tagsText.split(',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .map { name ->
+                ua.zbirka.app.domain.model.Tag(
+                    id = "tag_${ua.zbirka.app.domain.policy.UkrainianSearchNormalizer.normalize(name)}",
+                    name = name,
+                    normalizedName = ua.zbirka.app.domain.policy.UkrainianSearchNormalizer.normalize(name),
+                )
+            }
+    }
+
+    val editedDraft = remember(title, description, effectiveCoverPath, ingredients, steps, parsedTags, baseServings, reviewDraft.draft) {
         reviewDraft.draft.copy(
             title = title,
             description = description,
@@ -246,6 +276,7 @@ fun ReviewGateScreen(
                 emptyList()
             },
             steps = steps.mapIndexed { idx, s -> s.copy(order = idx + 1) },
+            tags = parsedTags,
             updatedAtEpochMs = System.currentTimeMillis(),
         )
     }
@@ -913,7 +944,6 @@ fun ReviewGateScreen(
 
                 Column(verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
                     steps.forEachIndexed { idx, step ->
-                        val isStepFocused = focusedStepIdx == idx
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -937,45 +967,72 @@ fun ReviewGateScreen(
                                 )
                             }
                             Spacer(modifier = Modifier.width(spacing.sm))
-                            BasicTextField(
-                                value = step.instruction,
-                                onValueChange = { updatedText ->
-                                    steps = steps.mapIndexed { i, item ->
-                                        if (i == idx) item.copy(instruction = updatedText) else item
-                                    }
-                                },
-                                textStyle = typography.body.copy(color = colors.ink),
-                                cursorBrush = SolidColor(colors.accent),
+                            Column(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .onFocusChanged { focusState ->
-                                        if (focusState.isFocused) {
-                                            focusedStepIdx = idx
-                                        } else if (focusedStepIdx == idx) {
-                                            focusedStepIdx = null
-                                        }
-                                    },
-                            )
-                            if (isStepFocused) {
-                                Spacer(modifier = Modifier.width(spacing.xs))
-                                Box(
+                                    .clickable { editingStepIdx = idx },
+                            ) {
+                                if (!step.title.isNullOrBlank()) {
+                                    Text(
+                                        text = step.title.orEmpty(),
+                                        style = typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = colors.ink,
+                                    )
+                                    Spacer(modifier = Modifier.height(spacing.xxs))
+                                }
+                                Text(
+                                    text = step.instruction.ifBlank { stringResource(R.string.editor_add_step_hint) },
+                                    style = typography.body,
+                                    color = if (step.instruction.isNotBlank()) colors.ink else colors.inkMuted,
+                                )
+
+                                Spacer(modifier = Modifier.height(spacing.xs))
+                                val timerSec = step.timerSeconds
+                                Row(
                                     modifier = Modifier
-                                        .size(sizes.stepBadge)
-                                        .clip(CircleShape)
-                                        .clickable {
-                                            steps = steps.filterIndexed { i, _ -> i != idx }
-                                                .mapIndexed { i, s -> s.copy(order = i + 1) }
-                                            focusedStepIdx = null
-                                        },
-                                    contentAlignment = Alignment.Center,
+                                        .clip(shapes.chip)
+                                        .background(if (timerSec != null && timerSec > 0) colors.accent.copy(alpha = 0.12f) else colors.surfaceMuted)
+                                        .border(sizes.borderThin, if (timerSec != null && timerSec > 0) colors.accent.copy(alpha = 0.3f) else colors.cardBorder, shapes.chip)
+                                        .clickable { timerDialogStepIdx = idx }
+                                        .padding(horizontal = spacing.sm, vertical = spacing.xxs),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = stringResource(R.string.cd_remove_item),
-                                        tint = colors.inkMuted,
+                                        imageVector = if (timerSec != null && timerSec > 0) Icons.Rounded.Timer else Icons.Rounded.Add,
+                                        contentDescription = null,
+                                        tint = if (timerSec != null && timerSec > 0) colors.accent else colors.inkMuted,
                                         modifier = Modifier.size(sizes.iconSm),
                                     )
+                                    Text(
+                                        text = if (timerSec != null && timerSec > 0) {
+                                            val timerMin = ((timerSec + 59) / 60).coerceAtLeast(1)
+                                            if (timerSec < 60) "$timerSec сек" else stringResource(R.string.meta_minutes, timerMin)
+                                        } else {
+                                            stringResource(R.string.cook_mode_add_timer_chip)
+                                        },
+                                        style = typography.caption,
+                                        color = if (timerSec != null && timerSec > 0) colors.accent else colors.inkMuted,
+                                    )
                                 }
+                            }
+                            Spacer(modifier = Modifier.width(spacing.xs))
+                            Box(
+                                modifier = Modifier
+                                    .size(sizes.stepBadge)
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        steps = steps.filterIndexed { i, _ -> i != idx }
+                                            .mapIndexed { i, s -> s.copy(order = i + 1) }
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.cd_remove_item),
+                                    tint = colors.inkMuted,
+                                    modifier = Modifier.size(sizes.iconSm),
+                                )
                             }
                         }
                     }
@@ -1029,6 +1086,97 @@ fun ReviewGateScreen(
                             )
                         }
                     }
+                }
+
+                // Tags section right below Steps and above bottom pinned bar
+                Spacer(modifier = Modifier.height(spacing.lg))
+                Text(
+                    text = stringResource(R.string.editor_field_tags),
+                    style = typography.overline,
+                    color = colors.inkMuted,
+                )
+                Spacer(modifier = Modifier.height(spacing.xs))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(sizes.searchBarHeight)
+                        .clip(shapes.button)
+                        .background(colors.surface)
+                        .border(sizes.borderThin, colors.cardBorder, shapes.button)
+                        .padding(start = spacing.md, end = spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (tagsText.isEmpty()) {
+                            Text(
+                                text = "Супи, Українська",
+                                style = typography.body,
+                                color = colors.inkMuted,
+                            )
+                        }
+                        BasicTextField(
+                            value = tagsText,
+                            onValueChange = {
+                                tagsText = it
+                                if (tagError != null) tagError = null
+                            },
+                            singleLine = true,
+                            textStyle = typography.body.copy(color = colors.ink),
+                            cursorBrush = SolidColor(colors.accent),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (onGenerateTags != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(sizes.minTouchTarget)
+                                .clip(shapes.iconControl)
+                                .background(colors.accent.copy(alpha = 0.12f))
+                                .clickable(enabled = !isGeneratingTags) {
+                                    tagError = null
+                                    scope.launch {
+                                        isGeneratingTags = true
+                                        val res = onGenerateTags(editedDraft)
+                                        isGeneratingTags = false
+                                        res.onSuccess { suggested ->
+                                            val existing = tagsText.split(',')
+                                                .map { it.trim() }
+                                                .filter { it.isNotEmpty() }
+                                            val seen = existing.map { ua.zbirka.app.domain.policy.UkrainianSearchNormalizer.normalize(it) }.toMutableSet()
+                                            val merged = existing + suggested.filter { seen.add(ua.zbirka.app.domain.policy.UkrainianSearchNormalizer.normalize(it)) }
+                                            tagsText = merged.joinToString(", ")
+                                        }.onFailure { err ->
+                                            tagError = err.message ?: "Помилка генерування тегів"
+                                        }
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (isGeneratingTags) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(sizes.iconSm),
+                                    strokeWidth = sizes.borderAccent,
+                                    color = colors.accent,
+                                )
+                            } else {
+                                SparkleStrawberryIcon(
+                                    tint = colors.accent,
+                                    size = sizes.iconMd,
+                                )
+                            }
+                        }
+                    }
+                }
+                tagError?.let { errText ->
+                    Spacer(modifier = Modifier.height(spacing.xxs))
+                    Text(
+                        text = errText,
+                        style = typography.caption,
+                        color = colors.onWarning,
+                    )
                 }
             }
 
@@ -1316,6 +1464,339 @@ fun ReviewGateScreen(
                         }
                     },
                 )
+            }
+
+            editingStepIdx?.let { idx ->
+                if (idx in steps.indices) {
+                    StepEditModalDialog(
+                        step = steps[idx],
+                        onDismiss = { editingStepIdx = null },
+                        onSave = { newTitle, newInstruction, newTimerSec ->
+                            steps = steps.mapIndexed { i, s ->
+                                if (i == idx) s.copy(title = newTitle, instruction = newInstruction, timerSeconds = newTimerSec) else s
+                            }
+                            editingStepIdx = null
+                        },
+                    )
+                }
+            }
+
+            timerDialogStepIdx?.let { idx ->
+                if (idx in steps.indices) {
+                    StepTimerModalDialog(
+                        currentTimerSeconds = steps[idx].timerSeconds,
+                        onDismiss = { timerDialogStepIdx = null },
+                        onSaveTimer = { newTimerSec ->
+                            steps = steps.mapIndexed { i, s ->
+                                if (i == idx) s.copy(timerSeconds = newTimerSec) else s
+                            }
+                            timerDialogStepIdx = null
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun StepEditModalDialog(
+    step: Step,
+    onDismiss: () -> Unit,
+    onSave: (title: String?, instruction: String, timerSeconds: Int?) -> Unit,
+) {
+    val colors = ZbirkaTheme.colors
+    val typography = ZbirkaTheme.typography
+    val spacing = ZbirkaTheme.spacing
+    val sizes = ZbirkaTheme.sizes
+    val shapes = ZbirkaTheme.shapes
+
+    var titleText by remember { mutableStateOf(step.title.orEmpty()) }
+    var instructionText by remember { mutableStateOf(step.instruction) }
+    var timerSec by remember { mutableStateOf(step.timerSeconds) }
+    var showTimerSubDialog by remember { mutableStateOf(false) }
+
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shapes.card)
+                .background(colors.background)
+                .border(sizes.borderThin, colors.cardBorder, shapes.card)
+                .padding(spacing.md),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                Text(
+                    text = stringResource(R.string.editor_edit_step_title),
+                    style = typography.sectionHeading,
+                    color = colors.ink,
+                )
+
+                Text(
+                    text = stringResource(R.string.editor_step_title_hint),
+                    style = typography.caption,
+                    color = colors.inkMuted,
+                )
+                BasicTextField(
+                    value = titleText,
+                    onValueChange = { titleText = it },
+                    singleLine = true,
+                    textStyle = typography.body.copy(color = colors.ink),
+                    cursorBrush = SolidColor(colors.accent),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(shapes.button)
+                        .background(colors.surface)
+                        .border(sizes.borderThin, colors.cardBorder, shapes.button)
+                        .padding(horizontal = spacing.md, vertical = spacing.sm),
+                )
+
+                Text(
+                    text = stringResource(R.string.editor_add_step_hint),
+                    style = typography.caption,
+                    color = colors.inkMuted,
+                )
+                BasicTextField(
+                    value = instructionText,
+                    onValueChange = { instructionText = it },
+                    textStyle = typography.body.copy(color = colors.ink),
+                    cursorBrush = SolidColor(colors.accent),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = sizes.newIngredientAmountWidth, max = sizes.dialogNotesMaxHeight)
+                        .clip(shapes.card)
+                        .background(colors.surface)
+                        .border(sizes.borderThin, colors.cardBorder, shapes.card)
+                        .padding(spacing.md),
+                )
+
+                Row(
+                    modifier = Modifier
+                        .clip(shapes.chip)
+                        .background(if (timerSec != null && timerSec!! > 0) colors.accent.copy(alpha = 0.12f) else colors.surfaceMuted)
+                        .border(sizes.borderThin, if (timerSec != null && timerSec!! > 0) colors.accent.copy(alpha = 0.3f) else colors.cardBorder, shapes.chip)
+                        .clickable { showTimerSubDialog = true }
+                        .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+                ) {
+                    Icon(
+                        imageVector = if (timerSec != null && timerSec!! > 0) Icons.Rounded.Timer else Icons.Rounded.Add,
+                        contentDescription = null,
+                        tint = if (timerSec != null && timerSec!! > 0) colors.accent else colors.inkMuted,
+                        modifier = Modifier.size(sizes.iconSm),
+                    )
+                    Text(
+                        text = if (timerSec != null && timerSec!! > 0) {
+                            val timerMin = ((timerSec!! + 59) / 60).coerceAtLeast(1)
+                            if (timerSec!! < 60) "${timerSec!!} сек" else stringResource(R.string.meta_minutes, timerMin)
+                        } else {
+                            stringResource(R.string.cook_mode_add_timer_chip)
+                        },
+                        style = typography.caption,
+                        color = if (timerSec != null && timerSec!! > 0) colors.accent else colors.inkMuted,
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(shapes.button)
+                            .clickable { onDismiss() }
+                            .padding(horizontal = spacing.md, vertical = spacing.sm),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.action_cancel),
+                            style = typography.button,
+                            color = colors.inkMuted,
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(spacing.xs))
+                    Box(
+                        modifier = Modifier
+                            .clip(shapes.buttonLarge)
+                            .background(colors.accent)
+                            .clickable {
+                                onSave(
+                                    titleText.trim().takeIf { it.isNotEmpty() },
+                                    instructionText.trim(),
+                                    timerSec,
+                                )
+                            }
+                            .padding(horizontal = spacing.md, vertical = spacing.sm),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.action_save),
+                            style = typography.button,
+                            color = colors.onAccent,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showTimerSubDialog) {
+        StepTimerModalDialog(
+            currentTimerSeconds = timerSec,
+            onDismiss = { showTimerSubDialog = false },
+            onSaveTimer = { newSec ->
+                timerSec = newSec
+                showTimerSubDialog = false
+            },
+        )
+    }
+}
+
+@Composable
+fun StepTimerModalDialog(
+    currentTimerSeconds: Int?,
+    onDismiss: () -> Unit,
+    onSaveTimer: (Int?) -> Unit,
+) {
+    val colors = ZbirkaTheme.colors
+    val typography = ZbirkaTheme.typography
+    val spacing = ZbirkaTheme.spacing
+    val sizes = ZbirkaTheme.sizes
+    val shapes = ZbirkaTheme.shapes
+
+    val initialIsSec = currentTimerSeconds != null && currentTimerSeconds > 0 && currentTimerSeconds < 60
+    var isSecondsUnit by remember { mutableStateOf(initialIsSec) }
+
+    val initialValStr = remember(currentTimerSeconds) {
+        if (currentTimerSeconds == null || currentTimerSeconds <= 0) ""
+        else if (initialIsSec) currentTimerSeconds.toString()
+        else ((currentTimerSeconds + 59) / 60).toString()
+    }
+    var valText by remember { mutableStateOf(initialValStr) }
+
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shapes.card)
+                .background(colors.background)
+                .border(sizes.borderThin, colors.cardBorder, shapes.card)
+                .padding(spacing.md),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                Text(
+                    text = stringResource(R.string.editor_step_timer_prompt),
+                    style = typography.sectionHeading,
+                    color = colors.ink,
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                ) {
+                    BasicTextField(
+                        value = valText,
+                        onValueChange = { valText = it.filter(Char::isDigit) },
+                        singleLine = true,
+                        textStyle = typography.body.copy(color = colors.ink),
+                        cursorBrush = SolidColor(colors.accent),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(shapes.button)
+                            .background(colors.surface)
+                            .border(sizes.borderThin, colors.cardBorder, shapes.button)
+                            .padding(horizontal = spacing.md, vertical = spacing.sm),
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .clip(shapes.chip)
+                            .background(colors.surfaceMuted)
+                            .border(sizes.borderThin, colors.cardBorder, shapes.chip)
+                            .padding(spacing.xxs),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(shapes.chip)
+                                .background(if (!isSecondsUnit) colors.accent else colors.surfaceMuted)
+                                .clickable { isSecondsUnit = false }
+                                .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                        ) {
+                            Text(
+                                text = "хв",
+                                style = typography.caption,
+                                color = if (!isSecondsUnit) colors.onAccent else colors.ink,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(shapes.chip)
+                                .background(if (isSecondsUnit) colors.accent else colors.surfaceMuted)
+                                .clickable { isSecondsUnit = true }
+                                .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                        ) {
+                            Text(
+                                text = "сек",
+                                style = typography.caption,
+                                color = if (isSecondsUnit) colors.onAccent else colors.ink,
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(shapes.chip)
+                            .background(colors.surfaceMuted)
+                            .border(sizes.borderThin, colors.cardBorder, shapes.chip)
+                            .clickable { onSaveTimer(null) }
+                            .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.action_no_timer),
+                            style = typography.caption,
+                            color = colors.onWarning,
+                        )
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                        Box(
+                            modifier = Modifier
+                                .clip(shapes.button)
+                                .clickable { onDismiss() }
+                                .padding(horizontal = spacing.md, vertical = spacing.sm),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.action_cancel),
+                                style = typography.button,
+                                color = colors.inkMuted,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(shapes.buttonLarge)
+                                .background(colors.accent)
+                                .clickable {
+                                    val num = valText.toIntOrNull()?.takeIf { it > 0 }
+                                    val newSec = if (num == null) null else if (isSecondsUnit) num else num * 60
+                                    onSaveTimer(newSec)
+                                }
+                                .padding(horizontal = spacing.md, vertical = spacing.sm),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.action_save),
+                                style = typography.button,
+                                color = colors.onAccent,
+                            )
+                        }
+                    }
+                }
             }
         }
     }

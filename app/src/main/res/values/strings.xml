@@ -173,6 +173,11 @@
     <string name="editor_add_step_hint">Describe this step…</string>
     <string name="editor_add_step">Add step</string>
     <string name="editor_step_timer_min">Timer (min)</string>
+    <string name="editor_step_timer_sec">Timer (sec)</string>
+    <string name="action_no_timer">No timer</string>
+    <string name="editor_step_title_hint">Step title (optional)</string>
+    <string name="editor_edit_step_title">Edit step</string>
+    <string name="editor_step_timer_prompt">Set step timer</string>
     <string name="editor_linked_recipes">Linked prep-recipes</string>
     <string name="editor_save_to_zbirka">Save to Zbirka</string>
 

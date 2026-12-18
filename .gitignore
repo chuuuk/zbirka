@@ -3,6 +3,7 @@
 .kotlin
 /apk
 /local.properties
+/keystore.properties
 /.idea
 .DS_Store
 /build

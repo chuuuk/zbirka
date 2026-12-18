@@ -2132,6 +2132,22 @@ private fun ZbirkaAppRoot(
                                         scope.launch { container.draftRepository.saveDraft(editedDraft) }
                                     }
                                 },
+                                onGenerateTags = { draft ->
+                                    val apiKey = container.secretStore.readApiKey(settings.aiProvider)
+                                    if (apiKey == null) {
+                                        Result.failure(IllegalStateException(localizedContext.getString(R.string.settings_ai_key_missing)))
+                                    } else {
+                                        container.geminiAiImportClient.suggestRecipeTags(
+                                            apiKey = apiKey,
+                                            modelName = settings.aiModelName,
+                                            draft = draft,
+                                            targetLanguageTag = activeLanguageTag,
+                                            provider = settings.aiProvider,
+                                            customBaseUrl = settings.aiCustomBaseUrl,
+                                            fallbackModels = activeFallbacks,
+                                        )
+                                    }
+                                },
                                 onCancel = {
                                     editorCoverImagePath = null
                                     coverExplicitlyRemoved = false

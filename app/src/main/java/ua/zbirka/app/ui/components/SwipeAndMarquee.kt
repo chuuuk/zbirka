@@ -36,6 +36,8 @@ import androidx.compose.ui.unit.IntOffset
 import ua.zbirka.app.R
 import ua.zbirka.app.ui.theme.ZbirkaMotion
 import ua.zbirka.app.ui.theme.ZbirkaTheme
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -70,6 +72,7 @@ fun SwipeToDeleteRow(
         animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS),
         label = "swipe_delete_offset",
     )
+    val currentOffset = if (abs(animatedOffsetPx) < 1f) 0f else animatedOffsetPx
 
     Box(
         modifier = modifier
@@ -79,13 +82,19 @@ fun SwipeToDeleteRow(
             .clipToBounds(),
     ) {
         // Compact Delete action button matching the bottom AI button size, vertically centered to the right
-        // Drawn FIRST (behind card) and composed ONLY while actively swiped left
-        if (animatedOffsetPx < -4f) {
+        // Drawn FIRST (behind card) and composed strictly when swiped left past -24f threshold
+        if (currentOffset < -24f) {
+            val deleteProgress = ((abs(currentOffset) - 24f) / (revealWidthPx - 24f).coerceAtLeast(1f)).coerceIn(0f, 1f)
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .padding(end = spacing.xxs)
                     .size(sizes.primaryActionHeight)
+                    .graphicsLayer {
+                        alpha = deleteProgress
+                        scaleX = 0.7f + 0.3f * deleteProgress
+                        scaleY = 0.7f + 0.3f * deleteProgress
+                    }
                     .clip(shapes.buttonLarge)
                     .background(colors.accent)
                     .clickable {
@@ -107,7 +116,7 @@ fun SwipeToDeleteRow(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .offset { IntOffset(animatedOffsetPx.roundToInt(), 0) }
+                .offset { IntOffset(currentOffset.roundToInt(), 0) }
                 .pointerInput(revealWidthPx) {
                     detectHorizontalDragGestures(
                         onDragEnd = {

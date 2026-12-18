@@ -286,6 +286,50 @@ object GeminiResponseParser {
         isLenient = true
     }
 
+    private val STEP_DURATION_REGEX = Regex(
+        """(\d+)\s*(хв|хвилин|хвилини|хвилину|сек|секунд|секунди|с|год|годин|години|годину|min|minutes|sec|seconds|h|hrs|hours)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val STEP_SPACING_FIX_REGEX = Regex(
+        """(\d+)\s*(хв|хвилин|хвилини|хвилину|сек|секунд|секунди|с|год|годин|години|годину)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun postProcessStep(s: GeminiStepDto, index: Int): Step {
+        var rawText = s.instruction.trim()
+        rawText = STEP_SPACING_FIX_REGEX.replace(rawText) { match ->
+            "${match.groupValues[1]} ${match.groupValues[2]}"
+        }
+
+        val cleanInstruction = CookingChatFormatter.sanitizeUkrainianPurity(
+            MetricUnitNormalizer.normalizeTemperaturesInText(rawText)
+        )
+
+        val match = STEP_DURATION_REGEX.find(cleanInstruction)
+        val explicitTimerSeconds: Int? = if (match != null) {
+            val count = match.groupValues[1].toIntOrNull() ?: 0
+            val unitStr = match.groupValues[2].lowercase()
+            when {
+                unitStr.startsWith("год") || unitStr.startsWith("h") -> count * 3600
+                unitStr.startsWith("сек") || unitStr == "с" || unitStr.startsWith("sec") -> count
+                else -> count * 60
+            }
+        } else {
+            null
+        }
+
+        val cleanTitle = s.title?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            CookingChatFormatter.sanitizeUkrainianPurity(it)
+        }
+
+        return Step(
+            order = index + 1,
+            title = cleanTitle,
+            instruction = cleanInstruction,
+            timerSeconds = explicitTimerSeconds?.takeIf { it > 0 },
+        )
+    }
+
     fun parse(
         rawModelText: String,
         sourceType: SourceType,
@@ -295,9 +339,14 @@ object GeminiResponseParser {
         val cleaned = stripMarkdownFences(rawModelText)
         val dto = json.decodeFromString<GeminiRecipeResponseDto>(cleaned)
 
-        if (dto.contentKind.equals("NOT_A_RECIPE", ignoreCase = true) ||
+        val hasValidPayload = (dto.ingredients.isNotEmpty() && dto.steps.isNotEmpty()) ||
+            (dto.detectedMenu != null && dto.detectedMenu.courses.isNotEmpty()) ||
+            (dto.detectedMenu != null && dto.detectedMenu.totalDishes > 0)
+
+        if (!hasValidPayload && (
+            dto.contentKind.equals("NOT_A_RECIPE", ignoreCase = true) ||
             dto.contentKind.equals("UNRECOGNIZED", ignoreCase = true)
-        ) {
+        )) {
             throw NotARecipeException()
         }
 
@@ -381,14 +430,7 @@ object GeminiResponseParser {
         val steps = dto.steps
             .filter { it.instruction.isNotBlank() }
             .mapIndexed { idx, s ->
-                Step(
-                    order = idx + 1,
-                    title = s.title?.trim()?.takeIf { it.isNotEmpty() },
-                    instruction = CookingChatFormatter.sanitizeUkrainianPurity(
-                        MetricUnitNormalizer.normalizeTemperaturesInText(s.instruction.trim()),
-                    ),
-                    timerSeconds = s.timerSeconds?.takeIf { it > 0 },
-                )
+                postProcessStep(s, idx)
             }
 
         val rawTags = dto.tags
@@ -547,7 +589,7 @@ class GeminiAiImportClient : AiImportClient {
             tags (2–4 concise capitalized practical tags: course category like "Перша страва"/"Основне"/"Гарнір"/"Салат"/"Закуска"/"Сніданок"/"Випічка"/"Десерт"/"Напій"/"Соус", cooking method if applicable like "Аерогриль"/"Духовка"/"На сковорідці"/"Без випікання"/"На швидку руку", and dietary/occasion trait if applicable like "Вегетаріанське"/"Пісне"/"Гостре"/"До святкового столу"; NEVER repeat words from the title; ALWAYS include "Десерт" for any sweet dish, cake, or pastry),
             ingredients ([{name, group, amount, unit, note, suggestedUnits: string[] (3-4 tailored culinary units for this ingredient; when $targetLang is Ukrainian, return EXCLUSIVELY Ukrainian units such as "г", "кг", "мл", "л", "шт", "ст. л.", "ч. л.", "дрібка", "пучок", "зубчик", "за смаком" — NEVER English tokens like "pinch", "tsp", "tbsp", "to_taste", "pcs", "g"), confidence: "HIGH"|"LOW", conflictNote}]),
             When a recipe has distinct dish components (e.g. marinade, coating, sauce, dough, filling, base), populate each ingredient's "group" with the concise component header in $targetLang instead of repeating the component prefix inside "name"; leave "group" null for standard single-list recipes.
-            steps ([{title, instruction, timerSeconds}]),
+            steps ([{title, instruction, timerSeconds}] — STRICT TIMER RULE: Strictly set timerSeconds to null for any step without an explicit duration stated in the text, such as mixing, piping, dusting, transferring, or stirring; NEVER invent or hallucinate timers if no explicit duration is written),
             cropBox ([ymin, xmin, ymax, xmax] in 0..1000 if a dish photo crop is identifiable, else null),
             conflicts ([{target: "INGREDIENT"|"STEP"|"GENERAL", targetIndex, message, suggestedValue}]),
             detectedMenu ({title, eventDateIso, guestCount, notes, courses: [{title, dishTitles: string[]}]} | null).

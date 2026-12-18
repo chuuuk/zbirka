@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -1507,12 +1508,14 @@ private fun ViewModeSwitcher(
 ) {
     val colors = ZbirkaTheme.colors
     val spacing = ZbirkaTheme.spacing
+    val sizes = ZbirkaTheme.sizes
     val shapes = ZbirkaTheme.shapes
 
     Row(
         modifier = Modifier
             .clip(shapes.iconControl)
             .background(colors.surface)
+            .border(sizes.borderThin, androidx.compose.material3.MaterialTheme.colorScheme.outlineVariant, shapes.iconControl)
             .padding(spacing.xxs),
         horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
     ) {

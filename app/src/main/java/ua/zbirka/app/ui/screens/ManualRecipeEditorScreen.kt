@@ -97,9 +97,11 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import java.io.File
 import kotlinx.coroutines.launch
 import ua.zbirka.app.R
@@ -293,6 +295,8 @@ fun ManualRecipeEditorScreen(
     var newStepTimerMin by remember { mutableStateOf("") }
     var showManualStepEntry by remember { mutableStateOf(false) }
     var linkedRecipesExpanded by remember(draftId) { mutableStateOf(false) }
+    var editingStepIdx by remember(draftId) { mutableStateOf<Int?>(null) }
+    var timerDialogStepIdx by remember(draftId) { mutableStateOf<Int?>(null) }
 
     var isGenerating by remember { mutableStateOf(false) }
     var isGeneratingTags by remember { mutableStateOf(false) }
@@ -453,9 +457,9 @@ fun ManualRecipeEditorScreen(
         handleEditorBack()
     }
 
-    val editorContextForOil = LocalContext.current
-    val isUkForOil = remember(editorContextForOil) {
-        val lang = editorContextForOil.resources.configuration.locales.get(0)?.language.orEmpty()
+    val editorConfigForOil = androidx.compose.ui.platform.LocalConfiguration.current
+    val isUkForOil = remember(editorConfigForOil) {
+        val lang = editorConfigForOil.locales[0]?.language.orEmpty()
         lang.isBlank() || lang.equals("uk", ignoreCase = true)
     }
 
@@ -838,34 +842,52 @@ fun ManualRecipeEditorScreen(
                                 Text(text = (idx + 1).toString(), style = typography.stepBadge, color = colors.onAccent)
                             }
                             Spacer(modifier = Modifier.width(spacing.sm))
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { editingStepIdx = idx },
+                            ) {
+                                if (!step.title.isNullOrBlank()) {
+                                    Text(
+                                        text = step.title.orEmpty(),
+                                        style = typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = colors.ink,
+                                    )
+                                    Spacer(modifier = Modifier.height(spacing.xxs))
+                                }
                                 Text(
                                     text = step.instruction,
                                     style = typography.body,
                                     color = colors.ink,
-                                    maxLines = 4,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
+                                Spacer(modifier = Modifier.height(spacing.xxs))
                                 val timerSec = step.timerSeconds
-                                if (timerSec != null && timerSec > 0) {
-                                    val timerMin = ((timerSec + 59) / 60).coerceAtLeast(1)
-                                    Spacer(modifier = Modifier.height(spacing.xxs))
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Timer,
-                                            contentDescription = null,
-                                            tint = colors.accent,
-                                            modifier = Modifier.size(sizes.iconSm),
-                                        )
-                                        Text(
-                                            text = stringResource(R.string.meta_minutes, timerMin),
-                                            style = typography.caption,
-                                            color = colors.accent,
-                                        )
-                                    }
+                                Row(
+                                    modifier = Modifier
+                                        .clip(shapes.chip)
+                                        .background(if (timerSec != null && timerSec > 0) colors.accent.copy(alpha = 0.12f) else colors.surfaceMuted)
+                                        .border(sizes.borderThin, if (timerSec != null && timerSec > 0) colors.accent.copy(alpha = 0.3f) else colors.cardBorder, shapes.chip)
+                                        .clickable { timerDialogStepIdx = idx }
+                                        .padding(horizontal = spacing.sm, vertical = spacing.xxs),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+                                ) {
+                                    Icon(
+                                        imageVector = if (timerSec != null && timerSec > 0) Icons.Rounded.Timer else Icons.Rounded.Add,
+                                        contentDescription = null,
+                                        tint = if (timerSec != null && timerSec > 0) colors.accent else colors.inkMuted,
+                                        modifier = Modifier.size(sizes.iconSm),
+                                    )
+                                    Text(
+                                        text = if (timerSec != null && timerSec > 0) {
+                                            val timerMin = ((timerSec + 59) / 60).coerceAtLeast(1)
+                                            if (timerSec < 60) "$timerSec сек" else stringResource(R.string.meta_minutes, timerMin)
+                                        } else {
+                                            stringResource(R.string.cook_mode_add_timer_chip)
+                                        },
+                                        style = typography.caption,
+                                        color = if (timerSec != null && timerSec > 0) colors.accent else colors.inkMuted,
+                                    )
                                 }
                             }
                             if (idx > 0) {
@@ -877,7 +899,7 @@ fun ManualRecipeEditorScreen(
                                             val list = steps.toMutableList()
                                             val moved = list.removeAt(idx)
                                             list.add(idx - 1, moved)
-                                            steps = list
+                                            steps = list.mapIndexed { i, s -> s.copy(order = i + 1) }
                                         },
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -893,7 +915,7 @@ fun ManualRecipeEditorScreen(
                                             val list = steps.toMutableList()
                                             val moved = list.removeAt(idx)
                                             list.add(idx + 1, moved)
-                                            steps = list
+                                            steps = list.mapIndexed { i, s -> s.copy(order = i + 1) }
                                         },
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -904,7 +926,7 @@ fun ManualRecipeEditorScreen(
                                 modifier = Modifier
                                     .size(sizes.minTouchTarget)
                                     .clip(CircleShape)
-                                    .clickable { steps = steps.filterIndexed { i, _ -> i != idx } },
+                                    .clickable { steps = steps.filterIndexed { i, _ -> i != idx }.mapIndexed { i, s -> s.copy(order = i + 1) } },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(Icons.Rounded.Close, null, tint = colors.inkMuted, modifier = Modifier.size(sizes.iconSm))
@@ -1535,6 +1557,36 @@ fun ManualRecipeEditorScreen(
                         }
                     },
                 )
+            }
+
+            editingStepIdx?.let { idx ->
+                if (idx in steps.indices) {
+                    StepEditModalDialog(
+                        step = steps[idx],
+                        onDismiss = { editingStepIdx = null },
+                        onSave = { newTitle, newInstruction, newTimerSec ->
+                            steps = steps.mapIndexed { i, s ->
+                                if (i == idx) s.copy(title = newTitle, instruction = newInstruction, timerSeconds = newTimerSec) else s
+                            }
+                            editingStepIdx = null
+                        },
+                    )
+                }
+            }
+
+            timerDialogStepIdx?.let { idx ->
+                if (idx in steps.indices) {
+                    StepTimerModalDialog(
+                        currentTimerSeconds = steps[idx].timerSeconds,
+                        onDismiss = { timerDialogStepIdx = null },
+                        onSaveTimer = { newTimerSec ->
+                            steps = steps.mapIndexed { i, s ->
+                                if (i == idx) s.copy(timerSeconds = newTimerSec) else s
+                            }
+                            timerDialogStepIdx = null
+                        },
+                    )
+                }
             }
         }
     }

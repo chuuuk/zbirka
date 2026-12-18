@@ -21,11 +21,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BookmarkAdd
-import androidx.compose.material.icons.rounded.CreateNewFolder
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.BookmarkAdd
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -38,7 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -175,35 +175,9 @@ fun QuickPreviewSheet(
                             style = typography.sectionHeading,
                             color = colors.ink,
                             maxLines = 3,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                        if (onAddToCollection != null) {
-                            Row(
-                                modifier = Modifier
-                                    .clip(shapes.chip)
-                                    .background(colors.surfaceMuted)
-                                    .border(sizes.borderThin, colors.cardBorder, shapes.chip)
-                                    .clickable { onAddToCollection(recipe) }
-                                    .padding(horizontal = spacing.sm, vertical = spacing.xs),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CreateNewFolder,
-                                    contentDescription = null,
-                                    tint = colors.accent,
-                                    modifier = Modifier.size(sizes.iconSm),
-                                )
-                                Text(
-                                    text = stringResource(R.string.quick_preview_add_to_collection),
-                                    style = typography.caption,
-                                    color = colors.ink,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                            }
-                        }
                     }
                 }
 
@@ -259,14 +233,14 @@ fun QuickPreviewSheet(
                                 Box(
                                     modifier = Modifier
                                         .size(sizes.quickPreviewActionSize)
-                                        .clip(shapes.iconControl)
+                                        .clip(RoundedCornerShape(sizes.iconXs))
                                         .background(colors.surface)
-                                        .border(sizes.borderThin, colors.cardBorder, shapes.iconControl)
+                                        .border(sizes.borderThin, colors.cardBorder, RoundedCornerShape(sizes.iconXs))
                                         .clickable { onAddToCollection(recipe) },
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.BookmarkAdd,
+                                        imageVector = Icons.Outlined.BookmarkAdd,
                                         contentDescription = stringResource(R.string.quick_preview_add_to_collection),
                                         tint = colors.ink,
                                         modifier = Modifier.size(sizes.iconSm),
@@ -277,14 +251,14 @@ fun QuickPreviewSheet(
                                 Box(
                                     modifier = Modifier
                                         .size(sizes.quickPreviewActionSize)
-                                        .clip(shapes.iconControl)
+                                        .clip(RoundedCornerShape(sizes.iconXs))
                                         .background(colors.surface)
-                                        .border(sizes.borderThin, colors.cardBorder, shapes.iconControl)
+                                        .border(sizes.borderThin, colors.cardBorder, RoundedCornerShape(sizes.iconXs))
                                         .clickable { onToggleFavorite(recipe) },
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
-                                        imageVector = if (recipe.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                        imageVector = if (recipe.isFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                                         contentDescription = stringResource(R.string.filter_favorites),
                                         tint = if (recipe.isFavorite) colors.accent else colors.ink,
                                         modifier = Modifier.size(sizes.iconSm),
@@ -301,7 +275,7 @@ fun QuickPreviewSheet(
                             style = typography.body,
                             color = colors.ink,
                             maxLines = 3,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(bottom = spacing.md),
                         )
                     }

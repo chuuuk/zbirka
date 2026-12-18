@@ -173,6 +173,11 @@
     <string name="editor_add_step_hint">Опиши цей крок…</string>
     <string name="editor_add_step">Додати крок</string>
     <string name="editor_step_timer_min">Таймер (хв)</string>
+    <string name="editor_step_timer_sec">Таймер (сек)</string>
+    <string name="action_no_timer">Без таймера</string>
+    <string name="editor_step_title_hint">Заголовок кроку (необов\'язково)</string>
+    <string name="editor_edit_step_title">Редагувати крок</string>
+    <string name="editor_step_timer_prompt">Налаштувати таймер кроку</string>
     <string name="editor_linked_recipes">Пов’язані рецепти-заготовки</string>
     <string name="editor_save_to_zbirka">Зберегти в Збірку</string>
 
