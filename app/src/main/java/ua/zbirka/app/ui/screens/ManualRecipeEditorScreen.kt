@@ -53,7 +53,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Undo
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -872,16 +871,18 @@ fun ManualRecipeEditorScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
                                 ) {
-                                    Icon(
-                                        imageVector = if (timerSec != null && timerSec > 0) Icons.Rounded.Timer else Icons.Rounded.Add,
-                                        contentDescription = null,
-                                        tint = if (timerSec != null && timerSec > 0) colors.accent else colors.inkMuted,
-                                        modifier = Modifier.size(sizes.iconSm),
-                                    )
+                                    if (timerSec != null && timerSec > 0) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Timer,
+                                            contentDescription = null,
+                                            tint = colors.accent,
+                                            modifier = Modifier.size(sizes.iconSm),
+                                        )
+                                    }
                                     Text(
                                         text = if (timerSec != null && timerSec > 0) {
                                             val timerMin = ((timerSec + 59) / 60).coerceAtLeast(1)
-                                            if (timerSec < 60) "$timerSec сек" else stringResource(R.string.meta_minutes, timerMin)
+                                            if (timerSec < 60) "$timerSec ${stringResource(R.string.unit_sec_short)}" else stringResource(R.string.meta_minutes, timerMin)
                                         } else {
                                             stringResource(R.string.cook_mode_add_timer_chip)
                                         },

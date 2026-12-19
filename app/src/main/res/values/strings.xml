@@ -172,6 +172,9 @@
     <string name="editor_add_ingredient">Add ingredient</string>
     <string name="editor_add_step_hint">Describe this step…</string>
     <string name="editor_add_step">Add step</string>
+    <string name="unit_min_short">min</string>
+    <string name="unit_sec_short">sec</string>
+    <string name="error_generating_tags">Error generating tags</string>
     <string name="editor_step_timer_min">Timer (min)</string>
     <string name="editor_step_timer_sec">Timer (sec)</string>
     <string name="action_no_timer">No timer</string>

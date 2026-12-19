@@ -998,16 +998,18 @@ fun ReviewGateScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
                                 ) {
-                                    Icon(
-                                        imageVector = if (timerSec != null && timerSec > 0) Icons.Rounded.Timer else Icons.Rounded.Add,
-                                        contentDescription = null,
-                                        tint = if (timerSec != null && timerSec > 0) colors.accent else colors.inkMuted,
-                                        modifier = Modifier.size(sizes.iconSm),
-                                    )
+                                    if (timerSec != null && timerSec > 0) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Timer,
+                                            contentDescription = null,
+                                            tint = colors.accent,
+                                            modifier = Modifier.size(sizes.iconSm),
+                                        )
+                                    }
                                     Text(
                                         text = if (timerSec != null && timerSec > 0) {
                                             val timerMin = ((timerSec + 59) / 60).coerceAtLeast(1)
-                                            if (timerSec < 60) "$timerSec сек" else stringResource(R.string.meta_minutes, timerMin)
+                                            if (timerSec < 60) "$timerSec ${stringResource(R.string.unit_sec_short)}" else stringResource(R.string.meta_minutes, timerMin)
                                         } else {
                                             stringResource(R.string.cook_mode_add_timer_chip)
                                         },
@@ -1130,6 +1132,7 @@ fun ReviewGateScreen(
                         )
                     }
                     if (onGenerateTags != null) {
+                        val defaultTagError = stringResource(R.string.error_generating_tags)
                         Box(
                             modifier = Modifier
                                 .size(sizes.minTouchTarget)
@@ -1149,7 +1152,7 @@ fun ReviewGateScreen(
                                             val merged = existing + suggested.filter { seen.add(ua.zbirka.app.domain.policy.UkrainianSearchNormalizer.normalize(it)) }
                                             tagsText = merged.joinToString(", ")
                                         }.onFailure { err ->
-                                            tagError = err.message ?: "Помилка генерування тегів"
+                                            tagError = err.message ?: defaultTagError
                                         }
                                     }
                                 },
@@ -1580,16 +1583,18 @@ fun StepEditModalDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
                 ) {
-                    Icon(
-                        imageVector = if (timerSec != null && timerSec!! > 0) Icons.Rounded.Timer else Icons.Rounded.Add,
-                        contentDescription = null,
-                        tint = if (timerSec != null && timerSec!! > 0) colors.accent else colors.inkMuted,
-                        modifier = Modifier.size(sizes.iconSm),
-                    )
+                    if (timerSec != null && timerSec!! > 0) {
+                        Icon(
+                            imageVector = Icons.Rounded.Timer,
+                            contentDescription = null,
+                            tint = colors.accent,
+                            modifier = Modifier.size(sizes.iconSm),
+                        )
+                    }
                     Text(
                         text = if (timerSec != null && timerSec!! > 0) {
                             val timerMin = ((timerSec!! + 59) / 60).coerceAtLeast(1)
-                            if (timerSec!! < 60) "${timerSec!!} сек" else stringResource(R.string.meta_minutes, timerMin)
+                            if (timerSec!! < 60) "${timerSec!!} ${stringResource(R.string.unit_sec_short)}" else stringResource(R.string.meta_minutes, timerMin)
                         } else {
                             stringResource(R.string.cook_mode_add_timer_chip)
                         },
@@ -1724,7 +1729,7 @@ fun StepTimerModalDialog(
                                 .padding(horizontal = spacing.sm, vertical = spacing.xs),
                         ) {
                             Text(
-                                text = "хв",
+                                text = stringResource(R.string.unit_min_short),
                                 style = typography.caption,
                                 color = if (!isSecondsUnit) colors.onAccent else colors.ink,
                             )
@@ -1737,7 +1742,7 @@ fun StepTimerModalDialog(
                                 .padding(horizontal = spacing.sm, vertical = spacing.xs),
                         ) {
                             Text(
-                                text = "сек",
+                                text = stringResource(R.string.unit_sec_short),
                                 style = typography.caption,
                                 color = if (isSecondsUnit) colors.onAccent else colors.ink,
                             )
@@ -1745,56 +1750,59 @@ fun StepTimerModalDialog(
                     }
                 }
 
+                Box(
+                    modifier = Modifier
+                        .clip(shapes.chip)
+                        .background(colors.surfaceMuted)
+                        .border(sizes.borderThin, colors.cardBorder, shapes.chip)
+                        .clickable { onSaveTimer(null) }
+                        .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                ) {
+                    Text(
+                        text = stringResource(R.string.action_no_timer),
+                        style = typography.caption,
+                        color = colors.onWarning,
+                    )
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
                         modifier = Modifier
-                            .clip(shapes.chip)
-                            .background(colors.surfaceMuted)
-                            .border(sizes.borderThin, colors.cardBorder, shapes.chip)
-                            .clickable { onSaveTimer(null) }
-                            .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                            .clip(shapes.button)
+                            .clickable { onDismiss() }
+                            .padding(horizontal = spacing.md, vertical = spacing.sm),
                     ) {
                         Text(
-                            text = stringResource(R.string.action_no_timer),
-                            style = typography.caption,
-                            color = colors.onWarning,
+                            text = stringResource(R.string.action_cancel),
+                            style = typography.button,
+                            color = colors.inkMuted,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
-                        Box(
-                            modifier = Modifier
-                                .clip(shapes.button)
-                                .clickable { onDismiss() }
-                                .padding(horizontal = spacing.md, vertical = spacing.sm),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.action_cancel),
-                                style = typography.button,
-                                color = colors.inkMuted,
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(shapes.buttonLarge)
-                                .background(colors.accent)
-                                .clickable {
-                                    val num = valText.toIntOrNull()?.takeIf { it > 0 }
-                                    val newSec = if (num == null) null else if (isSecondsUnit) num else num * 60
-                                    onSaveTimer(newSec)
-                                }
-                                .padding(horizontal = spacing.md, vertical = spacing.sm),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.action_save),
-                                style = typography.button,
-                                color = colors.onAccent,
-                            )
-                        }
+                    Spacer(modifier = Modifier.width(spacing.xs))
+                    Box(
+                        modifier = Modifier
+                            .clip(shapes.buttonLarge)
+                            .background(colors.accent)
+                            .clickable {
+                                val num = valText.toIntOrNull()?.takeIf { it > 0 }
+                                val newSec = if (num == null) null else if (isSecondsUnit) num else num * 60
+                                onSaveTimer(newSec)
+                            }
+                            .padding(horizontal = spacing.md, vertical = spacing.sm),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.action_save),
+                            style = typography.button,
+                            color = colors.onAccent,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                     }
                 }
             }

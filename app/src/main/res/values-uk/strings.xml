@@ -172,6 +172,9 @@
     <string name="editor_add_ingredient">Додати продукт</string>
     <string name="editor_add_step_hint">Опиши цей крок…</string>
     <string name="editor_add_step">Додати крок</string>
+    <string name="unit_min_short">хв</string>
+    <string name="unit_sec_short">сек</string>
+    <string name="error_generating_tags">Помилка генерування тегів</string>
     <string name="editor_step_timer_min">Таймер (хв)</string>
     <string name="editor_step_timer_sec">Таймер (сек)</string>
     <string name="action_no_timer">Без таймера</string>

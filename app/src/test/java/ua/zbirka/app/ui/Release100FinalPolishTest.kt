@@ -74,8 +74,8 @@ class Release100FinalPolishTest {
         } else {
             File("build.gradle.kts").readText()
         }
-        assertTrue(gradleKts.contains("""val appVersionName = "1.4.3""""))
-        assertTrue(gradleKts.contains("val appVersionCode = 34"))
+        assertTrue(gradleKts.contains("""val appVersionName = "1.4.3.1""""))
+        assertTrue(gradleKts.contains("val appVersionCode = 35"))
 
         val ukXml = File("src/main/res/values-uk/strings.xml").readText()
         val enXml = File("src/main/res/values/strings.xml").readText()
