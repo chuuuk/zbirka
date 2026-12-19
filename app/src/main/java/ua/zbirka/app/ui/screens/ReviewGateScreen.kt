@@ -1,6 +1,7 @@
 package ua.zbirka.app.ui.screens
 
 import android.graphics.BitmapFactory
+import kotlin.math.roundToInt
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
@@ -1008,8 +1009,12 @@ fun ReviewGateScreen(
                                     }
                                     Text(
                                         text = if (timerSec != null && timerSec > 0) {
-                                            val timerMin = ((timerSec + 59) / 60).coerceAtLeast(1)
-                                            if (timerSec < 60) "$timerSec ${stringResource(R.string.unit_sec_short)}" else stringResource(R.string.meta_minutes, timerMin)
+                                            formatStepTimer(
+                                                seconds = timerSec,
+                                                secUnit = stringResource(R.string.unit_sec_short),
+                                                minUnit = stringResource(R.string.unit_min_short),
+                                                hourUnit = stringResource(R.string.unit_hour_short),
+                                            )
                                         } else {
                                             stringResource(R.string.cook_mode_add_timer_chip)
                                         },
@@ -1593,8 +1598,12 @@ fun StepEditModalDialog(
                     }
                     Text(
                         text = if (timerSec != null && timerSec!! > 0) {
-                            val timerMin = ((timerSec!! + 59) / 60).coerceAtLeast(1)
-                            if (timerSec!! < 60) "${timerSec!!} ${stringResource(R.string.unit_sec_short)}" else stringResource(R.string.meta_minutes, timerMin)
+                            formatStepTimer(
+                                seconds = timerSec!!,
+                                secUnit = stringResource(R.string.unit_sec_short),
+                                minUnit = stringResource(R.string.unit_min_short),
+                                hourUnit = stringResource(R.string.unit_hour_short),
+                            )
                         } else {
                             stringResource(R.string.cook_mode_add_timer_chip)
                         },
@@ -1657,6 +1666,17 @@ fun StepEditModalDialog(
     }
 }
 
+enum class TimerUnit { SEC, MIN, HOUR }
+
+fun formatStepTimer(seconds: Int, secUnit: String, minUnit: String, hourUnit: String): String {
+    return when {
+        seconds < 60 -> "$seconds $secUnit"
+        seconds >= 3600 && seconds % 3600 == 0 -> "${seconds / 3600} $hourUnit"
+        seconds >= 3600 && seconds % 1800 == 0 -> "${seconds / 3600}.${(seconds % 3600) / 360} $hourUnit"
+        else -> "${(seconds + 59) / 60} $minUnit"
+    }
+}
+
 @Composable
 fun StepTimerModalDialog(
     currentTimerSeconds: Int?,
@@ -1669,15 +1689,58 @@ fun StepTimerModalDialog(
     val sizes = ZbirkaTheme.sizes
     val shapes = ZbirkaTheme.shapes
 
-    val initialIsSec = currentTimerSeconds != null && currentTimerSeconds > 0 && currentTimerSeconds < 60
-    var isSecondsUnit by remember { mutableStateOf(initialIsSec) }
+    val initialUnit = remember(currentTimerSeconds) {
+        if (currentTimerSeconds != null && currentTimerSeconds > 0) {
+            when {
+                currentTimerSeconds < 60 -> TimerUnit.SEC
+                currentTimerSeconds >= 3600 && currentTimerSeconds % 1800 == 0 -> TimerUnit.HOUR
+                else -> TimerUnit.MIN
+            }
+        } else {
+            TimerUnit.MIN
+        }
+    }
+    var selectedUnit by remember { mutableStateOf(initialUnit) }
 
-    val initialValStr = remember(currentTimerSeconds) {
+    fun parseToSeconds(text: String, unit: TimerUnit): Double? {
+        val sanitized = text.replace(',', '.').trim()
+        val num = sanitized.toDoubleOrNull() ?: return null
+        if (num <= 0) return null
+        return when (unit) {
+            TimerUnit.SEC -> num
+            TimerUnit.MIN -> num * 60.0
+            TimerUnit.HOUR -> num * 3600.0
+        }
+    }
+
+    fun formatUnitValue(seconds: Double, targetUnit: TimerUnit): String {
+        val valInTarget = when (targetUnit) {
+            TimerUnit.SEC -> seconds
+            TimerUnit.MIN -> seconds / 60.0
+            TimerUnit.HOUR -> seconds / 3600.0
+        }
+        val rounded = Math.round(valInTarget * 100.0) / 100.0
+        return if (rounded % 1.0 == 0.0) {
+            rounded.toLong().toString()
+        } else {
+            rounded.toString().removeSuffix(".0")
+        }
+    }
+
+    val initialValStr = remember(currentTimerSeconds, initialUnit) {
         if (currentTimerSeconds == null || currentTimerSeconds <= 0) ""
-        else if (initialIsSec) currentTimerSeconds.toString()
-        else ((currentTimerSeconds + 59) / 60).toString()
+        else formatUnitValue(currentTimerSeconds.toDouble(), initialUnit)
     }
     var valText by remember { mutableStateOf(initialValStr) }
+
+    fun switchUnit(targetUnit: TimerUnit) {
+        if (selectedUnit == targetUnit) return
+        val sec = parseToSeconds(valText, selectedUnit)
+        if (sec != null && sec > 0) {
+            valText = formatUnitValue(sec, targetUnit)
+        }
+        selectedUnit = targetUnit
+    }
 
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         Box(
@@ -1702,7 +1765,14 @@ fun StepTimerModalDialog(
                 ) {
                     BasicTextField(
                         value = valText,
-                        onValueChange = { valText = it.filter(Char::isDigit) },
+                        onValueChange = { input ->
+                            val filtered = if (selectedUnit == TimerUnit.HOUR) {
+                                input.filter { c -> c.isDigit() || c == '.' || c == ',' }
+                            } else {
+                                input.filter(Char::isDigit)
+                            }
+                            valText = filtered
+                        },
                         singleLine = true,
                         textStyle = typography.body.copy(color = colors.ink),
                         cursorBrush = SolidColor(colors.accent),
@@ -1724,27 +1794,40 @@ fun StepTimerModalDialog(
                         Box(
                             modifier = Modifier
                                 .clip(shapes.chip)
-                                .background(if (!isSecondsUnit) colors.accent else colors.surfaceMuted)
-                                .clickable { isSecondsUnit = false }
-                                .padding(horizontal = spacing.sm, vertical = spacing.xs),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.unit_min_short),
-                                style = typography.caption,
-                                color = if (!isSecondsUnit) colors.onAccent else colors.ink,
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(shapes.chip)
-                                .background(if (isSecondsUnit) colors.accent else colors.surfaceMuted)
-                                .clickable { isSecondsUnit = true }
+                                .background(if (selectedUnit == TimerUnit.SEC) colors.accent else colors.surfaceMuted)
+                                .clickable { switchUnit(TimerUnit.SEC) }
                                 .padding(horizontal = spacing.sm, vertical = spacing.xs),
                         ) {
                             Text(
                                 text = stringResource(R.string.unit_sec_short),
                                 style = typography.caption,
-                                color = if (isSecondsUnit) colors.onAccent else colors.ink,
+                                color = if (selectedUnit == TimerUnit.SEC) colors.onAccent else colors.ink,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(shapes.chip)
+                                .background(if (selectedUnit == TimerUnit.MIN) colors.accent else colors.surfaceMuted)
+                                .clickable { switchUnit(TimerUnit.MIN) }
+                                .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.unit_min_short),
+                                style = typography.caption,
+                                color = if (selectedUnit == TimerUnit.MIN) colors.onAccent else colors.ink,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(shapes.chip)
+                                .background(if (selectedUnit == TimerUnit.HOUR) colors.accent else colors.surfaceMuted)
+                                .clickable { switchUnit(TimerUnit.HOUR) }
+                                .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.unit_hour_short),
+                                style = typography.caption,
+                                color = if (selectedUnit == TimerUnit.HOUR) colors.onAccent else colors.ink,
                             )
                         }
                     }
@@ -1790,8 +1873,8 @@ fun StepTimerModalDialog(
                             .clip(shapes.buttonLarge)
                             .background(colors.accent)
                             .clickable {
-                                val num = valText.toIntOrNull()?.takeIf { it > 0 }
-                                val newSec = if (num == null) null else if (isSecondsUnit) num else num * 60
+                                val secDouble = parseToSeconds(valText, selectedUnit)
+                                val newSec = secDouble?.roundToInt()?.takeIf { it > 0 }
                                 onSaveTimer(newSec)
                             }
                             .padding(horizontal = spacing.md, vertical = spacing.sm),

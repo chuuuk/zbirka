@@ -54,8 +54,8 @@ class FilterAndSortRecipesUseCase : DomainUseCase {
 
         return when (filter.sortOption) {
             RecipeSortOption.RECENT -> filtered.sortedWith(
-                compareByDescending<Recipe> { it.updatedAtEpochMs }
-                    .thenByDescending { it.createdAtEpochMs }
+                compareByDescending<Recipe> { if (it.createdAtEpochMs > 0L) it.createdAtEpochMs else it.updatedAtEpochMs }
+                    .thenByDescending { it.updatedAtEpochMs }
                     .thenBy { UkrainianSearchNormalizer.normalize(it.title) },
             )
             RecipeSortOption.ALPHABETICAL -> filtered.sortedBy {

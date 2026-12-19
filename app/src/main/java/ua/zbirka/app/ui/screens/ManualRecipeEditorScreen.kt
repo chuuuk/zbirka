@@ -250,6 +250,7 @@ fun ManualRecipeEditorScreen(
     var description by remember(draftId) { mutableStateOf(initialDraft?.description.orEmpty()) }
     var prepMinutesText by remember(draftId) { mutableStateOf(initialDraft?.prepTimeMinutes?.toString().orEmpty()) }
     var cookMinutesText by remember(draftId) { mutableStateOf(initialDraft?.cookTimeMinutes?.toString().orEmpty()) }
+    var servingsText by remember(draftId) { mutableStateOf((initialDraft?.servings ?: 2).toString()) }
     var servings by remember(draftId) { mutableIntStateOf(initialDraft?.servings ?: 2) }
     var servingsEdited by remember(draftId) { mutableStateOf(initialDraft?.servings != null) }
     var difficulty by remember(draftId) { mutableStateOf(initialDraft?.difficulty ?: Difficulty.MEDIUM) }
@@ -294,6 +295,7 @@ fun ManualRecipeEditorScreen(
     var newStepTimerMin by remember { mutableStateOf("") }
     var showManualStepEntry by remember { mutableStateOf(false) }
     var linkedRecipesExpanded by remember(draftId) { mutableStateOf(false) }
+    var linkedRecipeSearchQuery by remember(draftId) { mutableStateOf("") }
     var editingStepIdx by remember(draftId) { mutableStateOf<Int?>(null) }
     var timerDialogStepIdx by remember(draftId) { mutableStateOf<Int?>(null) }
 
@@ -325,7 +327,11 @@ fun ManualRecipeEditorScreen(
             difficulty = difficulty,
             prepTimeMinutes = prepMinutesText.toIntOrNull(),
             cookTimeMinutes = cookMinutesText.toIntOrNull(),
-            servings = if (includeDefaultServings || servingsEdited) servings else null,
+            servings = if (includeDefaultServings || servingsEdited) {
+                servingsText.toIntOrNull()?.takeIf { it > 0 } ?: servings
+            } else {
+                null
+            },
             coverImagePath = activeCoverImagePath,
             sourceType = initialDraft?.sourceType ?: SourceType.MANUAL,
             sourceUrl = initialDraft?.sourceUrl,
@@ -374,6 +380,7 @@ fun ManualRecipeEditorScreen(
                     merged.servings?.let {
                         servings = it.coerceAtLeast(1)
                         servingsEdited = true
+                        servingsText = servings.toString()
                     }
                     difficulty = merged.difficulty
                     tagsText = merged.tags.joinToString(", ") { it.name }
@@ -414,7 +421,7 @@ fun ManualRecipeEditorScreen(
         description.trim(),
         prepMinutesText,
         cookMinutesText,
-        servings.toString(),
+        servingsText,
         difficulty.name,
         tagsText.trim(),
         ingredients.toString(),
@@ -881,8 +888,12 @@ fun ManualRecipeEditorScreen(
                                     }
                                     Text(
                                         text = if (timerSec != null && timerSec > 0) {
-                                            val timerMin = ((timerSec + 59) / 60).coerceAtLeast(1)
-                                            if (timerSec < 60) "$timerSec ${stringResource(R.string.unit_sec_short)}" else stringResource(R.string.meta_minutes, timerMin)
+                                            formatStepTimer(
+                                                seconds = timerSec,
+                                                secUnit = stringResource(R.string.unit_sec_short),
+                                                minUnit = stringResource(R.string.unit_min_short),
+                                                hourUnit = stringResource(R.string.unit_hour_short),
+                                            )
                                         } else {
                                             stringResource(R.string.cook_mode_add_timer_chip)
                                         },
@@ -932,80 +943,6 @@ fun ManualRecipeEditorScreen(
                             ) {
                                 Icon(Icons.Rounded.Close, null, tint = colors.inkMuted, modifier = Modifier.size(sizes.iconSm))
                             }
-                        }
-                    }
-
-                    // Spacious plain-text natural recipe builder input
-                    SimpleInputBox(
-                        value = plainRecipeText,
-                        onValueChange = {
-                            plainRecipeText = it
-                            if (generateError != null) generateError = null
-                        },
-                        placeholder = stringResource(R.string.editor_plain_text_hint),
-                        singleLine = false,
-                        minHeight = sizes.chooserTileMinHeight,
-                        enabled = !isGenerating,
-                    )
-
-                    // Prominent Gemini action: Generate structured recipe from plain text
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(sizes.primaryActionHeight)
-                            .clip(shapes.buttonLarge)
-                            .background(if (isGenerating) colors.surfaceMuted else colors.accent)
-                            .clickable(enabled = !isGenerating) { triggerPlainTextGeneration() }
-                            .padding(horizontal = spacing.md),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (isGenerating) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(sizes.iconSm),
-                                strokeWidth = sizes.borderAccent,
-                                color = colors.accent,
-                            )
-                        } else {
-                            SparkleStrawberryIcon(
-                                tint = colors.onAccent,
-                                size = sizes.iconMd,
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(spacing.xs))
-                        Text(
-                            text = stringResource(
-                                if (isGenerating) R.string.editor_generating_recipe
-                                else R.string.editor_generate_recipe_button,
-                            ),
-                            style = typography.button,
-                            color = if (isGenerating) colors.ink else colors.onAccent,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-
-                    if (!hasApiKey && showMissingKeyPrompt) {
-                        MissingApiKeyCard(
-                            onOpenSettings = onOpenSettings,
-                            onRetry = { triggerPlainTextGeneration() },
-                        )
-                    }
-
-                    val currentError = generateError
-                    if (currentError != null) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(shapes.button)
-                                .background(colors.warningContainer)
-                                .padding(horizontal = spacing.md, vertical = spacing.sm),
-                        ) {
-                            Text(
-                                text = currentError,
-                                style = typography.caption,
-                                color = colors.onWarning,
-                            )
                         }
                     }
 
@@ -1087,6 +1024,80 @@ fun ManualRecipeEditorScreen(
                             }
                         }
                     }
+
+                    // Spacious plain-text natural recipe builder input
+                    SimpleInputBox(
+                        value = plainRecipeText,
+                        onValueChange = {
+                            plainRecipeText = it
+                            if (generateError != null) generateError = null
+                        },
+                        placeholder = stringResource(R.string.editor_plain_text_hint),
+                        singleLine = false,
+                        minHeight = sizes.chooserTileMinHeight,
+                        enabled = !isGenerating,
+                    )
+
+                    // Prominent Gemini action: Generate structured recipe from plain text
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(sizes.primaryActionHeight)
+                            .clip(shapes.buttonLarge)
+                            .background(if (isGenerating) colors.surfaceMuted else colors.accent)
+                            .clickable(enabled = !isGenerating) { triggerPlainTextGeneration() }
+                            .padding(horizontal = spacing.md),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (isGenerating) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(sizes.iconSm),
+                                strokeWidth = sizes.borderAccent,
+                                color = colors.accent,
+                            )
+                        } else {
+                            SparkleStrawberryIcon(
+                                tint = colors.onAccent,
+                                size = sizes.iconMd,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(spacing.xs))
+                        Text(
+                            text = stringResource(
+                                if (isGenerating) R.string.editor_generating_recipe
+                                else R.string.editor_generate_recipe_button,
+                            ),
+                            style = typography.button,
+                            color = if (isGenerating) colors.ink else colors.onAccent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    if (!hasApiKey && showMissingKeyPrompt) {
+                        MissingApiKeyCard(
+                            onOpenSettings = onOpenSettings,
+                            onRetry = { triggerPlainTextGeneration() },
+                        )
+                    }
+
+                    val currentError = generateError
+                    if (currentError != null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(shapes.button)
+                                .background(colors.warningContainer)
+                                .padding(horizontal = spacing.md, vertical = spacing.sm),
+                        ) {
+                            Text(
+                                text = currentError,
+                                style = typography.caption,
+                                color = colors.onWarning,
+                            )
+                        }
+                    }
                 }
 
                 // Dashed horizontal divider with centered "Enter manually" label
@@ -1124,6 +1135,23 @@ fun ManualRecipeEditorScreen(
                             value = cookMinutesText,
                             onValueChange = { cookMinutesText = it.filter(Char::isDigit) },
                             placeholder = "30",
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        FieldHeading(stringResource(R.string.stat_servings))
+                        Spacer(modifier = Modifier.height(spacing.xxs))
+                        SimpleInputBox(
+                            value = servingsText,
+                            onValueChange = { updated ->
+                                val filtered = updated.filter(Char::isDigit)
+                                servingsText = filtered
+                                val parsed = filtered.toIntOrNull()
+                                if (parsed != null && parsed > 0) {
+                                    servings = parsed
+                                    servingsEdited = true
+                                }
+                            },
+                            placeholder = "2",
                         )
                     }
                 }
@@ -1258,84 +1286,119 @@ fun ManualRecipeEditorScreen(
                         if (linkedRecipesExpanded) R.string.editor_linked_recipes_collapse
                         else R.string.editor_linked_recipes_expand,
                     )
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = sizes.minTouchTarget)
-                            .clip(shapes.button)
+                            .clip(shapes.card)
                             .background(colors.surface)
-                            .border(sizes.borderThin, colors.cardBorder, shapes.button)
-                            .semantics { stateDescription = accordionStateLabel }
-                            .clickable { linkedRecipesExpanded = !linkedRecipesExpanded }
-                            .padding(horizontal = spacing.md, vertical = spacing.sm),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                            .border(sizes.borderThin, colors.cardBorder, shapes.card),
                     ) {
                         Row(
-                            modifier = Modifier.weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = sizes.minTouchTarget)
+                                .semantics { stateDescription = accordionStateLabel }
+                                .clickable { linkedRecipesExpanded = !linkedRecipesExpanded }
+                                .padding(horizontal = spacing.md, vertical = spacing.sm),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
                                 text = stringResource(R.string.editor_linked_recipes),
                                 style = typography.sectionHeading,
                                 color = colors.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
                             )
-                            if (linkedRecipeIds.isNotEmpty()) {
-                                Text(
-                                    text = "(${linkedRecipeIds.size})",
-                                    style = typography.caption,
-                                    color = colors.accent,
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (linkedRecipeIds.isNotEmpty()) {
+                                    Text(
+                                        text = "(${linkedRecipeIds.size})",
+                                        style = typography.caption,
+                                        color = colors.accent,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                                Icon(
+                                    imageVector = if (linkedRecipesExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = toggleContentDescription,
+                                    tint = colors.inkMuted,
+                                    modifier = Modifier.size(sizes.iconMd),
                                 )
                             }
                         }
-                        Icon(
-                            imageVector = if (linkedRecipesExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = toggleContentDescription,
-                            tint = colors.inkMuted,
-                            modifier = Modifier.size(sizes.iconMd),
-                        )
-                    }
 
-                    AnimatedVisibility(
-                        visible = linkedRecipesExpanded,
-                        enter = expandVertically(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)) +
-                            fadeIn(tween(ZbirkaMotion.MICRO_TRANSITION_MS)),
-                        exit = shrinkVertically(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)) +
-                            fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS)),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(top = spacing.xs),
-                            verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                        AnimatedVisibility(
+                            visible = linkedRecipesExpanded,
+                            enter = expandVertically(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)) +
+                                fadeIn(tween(ZbirkaMotion.MICRO_TRANSITION_MS)),
+                            exit = shrinkVertically(tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing)) +
+                                fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS)),
                         ) {
-                            existingRecipes.take(8).forEach { candidate ->
-                                val isLinked = candidate.id in linkedRecipeIds
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(shapes.button)
-                                        .background(if (isLinked) colors.accent else colors.surface)
-                                        .clickable {
-                                            linkedRecipeIds = if (isLinked) {
-                                                linkedRecipeIds - candidate.id
-                                            } else {
-                                                linkedRecipeIds + candidate.id
-                                            }
-                                        }
-                                        .padding(horizontal = spacing.md, vertical = spacing.sm),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = candidate.title,
-                                        style = typography.bodyMedium,
-                                        color = if (isLinked) colors.onAccent else colors.ink,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
+                            Column(
+                                modifier = Modifier.padding(bottom = spacing.xs),
+                            ) {
+                                HorizontalDivider(thickness = sizes.borderThin, color = colors.cardBorder)
+                                Box(modifier = Modifier.padding(spacing.sm)) {
+                                    SimpleInputBox(
+                                        value = linkedRecipeSearchQuery,
+                                        onValueChange = { linkedRecipeSearchQuery = it },
+                                        placeholder = stringResource(R.string.search_placeholder),
+                                        singleLine = true,
                                     )
-                                    if (isLinked) {
-                                        Icon(Icons.Rounded.Check, null, tint = colors.onAccent, modifier = Modifier.size(sizes.iconSm))
+                                }
+
+                                val normalizedQuery = remember(linkedRecipeSearchQuery) {
+                                    UkrainianSearchNormalizer.normalize(linkedRecipeSearchQuery)
+                                }
+                                val filteredCandidates = remember(existingRecipes, normalizedQuery) {
+                                    if (normalizedQuery.isBlank()) existingRecipes
+                                    else existingRecipes.filter { recipe ->
+                                        UkrainianSearchNormalizer.normalize(recipe.title).contains(normalizedQuery) ||
+                                            recipe.tags.any { UkrainianSearchNormalizer.normalize(it.name).contains(normalizedQuery) }
+                                    }
+                                }
+
+                                filteredCandidates.forEachIndexed { idx, candidate ->
+                                    if (idx > 0) {
+                                        HorizontalDivider(thickness = sizes.borderThin, color = colors.cardBorder)
+                                    }
+                                    val isLinked = candidate.id in linkedRecipeIds
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                linkedRecipeIds = if (isLinked) {
+                                                    linkedRecipeIds - candidate.id
+                                                } else {
+                                                    linkedRecipeIds + candidate.id
+                                                }
+                                            }
+                                            .padding(horizontal = spacing.md, vertical = spacing.sm),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = candidate.title,
+                                            style = typography.bodyMedium,
+                                            color = if (isLinked) colors.accent else colors.ink,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        if (isLinked) {
+                                            Icon(
+                                                Icons.Rounded.Check,
+                                                null,
+                                                tint = colors.accent,
+                                                modifier = Modifier.size(sizes.iconSm),
+                                            )
+                                        }
                                     }
                                 }
                             }

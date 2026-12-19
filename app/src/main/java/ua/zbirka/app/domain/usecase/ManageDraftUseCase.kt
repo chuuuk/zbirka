@@ -78,6 +78,9 @@ class ManageDraftUseCase(
                 )
             }
 
+        val existingRecipe = recipeRepository.getRecipe(recipeId)
+        val createdEpoch = existingRecipe?.createdAtEpochMs?.takeIf { it > 0L } ?: nowEpochMs
+
         val recipe = Recipe(
             id = recipeId,
             title = draft.title.trim(),
@@ -96,7 +99,7 @@ class ManageDraftUseCase(
             linkedRecipes = draft.linkedRecipeIds.map { linkedId ->
                 RecipeLink(parentRecipeId = recipeId, linkedRecipeId = linkedId)
             },
-            createdAtEpochMs = nowEpochMs,
+            createdAtEpochMs = createdEpoch,
             updatedAtEpochMs = nowEpochMs,
         )
 

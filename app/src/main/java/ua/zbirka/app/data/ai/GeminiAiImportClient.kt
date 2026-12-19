@@ -452,6 +452,7 @@ object GeminiResponseParser {
             aiDishType = dto.dishType,
         )
         val isUkTitle = dto.title.any { it in '\u0400'..'\u04FF' } || dto.description.any { it in '\u0400'..'\u04FF' }
+        val totalTime = (dto.prepTimeMinutes ?: 0) + (dto.cookTimeMinutes ?: 0)
         val tags = DishMetadataPolicy.buildLogicalAutoTags(
             title = dto.title,
             description = dto.description,
@@ -459,6 +460,7 @@ object GeminiResponseParser {
             existingTags = rawTags,
             dishType = resolvedDishType,
             isUkrainian = isUkTitle,
+            totalTimeMinutes = totalTime,
         )
         AppEventLogger.log(
             "AI",

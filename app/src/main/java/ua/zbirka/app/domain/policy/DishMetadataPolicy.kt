@@ -51,7 +51,7 @@ object DishMetadataPolicy : DomainPolicy {
         listOf("різот", "ризот", "плов", "паель", "risotto", "pilaf", "paella") to ("основне" to "main"),
         listOf("салат", "олів", "цезар", "грецьк", "вінегрет", "salad", "olivier", "caesar") to ("салат" to "salad"),
         listOf("торт", "тіраміс", "чизкейк", "чізкейк", "тарт", "мус", "пудинг", "панакот", "браун", "десерт", "кекс", "печив", "мафін", "штрудел", "cake", "tiramisu", "cheesecake", "tart", "brownie", "dessert", "cookie") to ("десерт" to "dessert"),
-        listOf("пиріг", "піц", "фокач", "хліб", "булоч", "круасан", "сирник", "млинц", "оладк", "вафл", "pie", "pizza", "bread", "focaccia", "pancake", "waffle") to ("випічка" to "baking"),
+        listOf("пиріг", "піц", "фокач", "хліб", "булоч", "круасан", "сирник", "вафл", "pie", "pizza", "bread", "focaccia", "pancake", "waffle") to ("випічка" to "baking"),
         listOf("омлет", "шакшук", "яєчн", "вівсянк", "гранол", "сніданок", "omelette", "shakshuka", "oatmeal", "breakfast") to ("сніданок" to "breakfast"),
         listOf("брускет", "канап", "бутерброд", "паштет", "хумус", "тапас", "закуск", "bruschetta", "hummus", "appetizer", "starter") to ("закуска" to "starter"),
         listOf("узвар", "компот", "лимонад", "смузі", "коктейл", "глінтвейн", "латте", "чай", "кава", "lemonade", "smoothie", "cocktail", "drink") to ("напій" to "drink"),
@@ -161,6 +161,7 @@ object DishMetadataPolicy : DomainPolicy {
         existingTags: List<Tag> = emptyList(),
         dishType: String? = null,
         isUkrainian: Boolean = true,
+        totalTimeMinutes: Int = 0,
     ): List<Tag> {
         val haystack = normalizeSpellingForSearch("$title $description $stepsText")
         val titleTokens = UkrainianSearchNormalizer.normalize(title)
@@ -168,14 +169,43 @@ object DishMetadataPolicy : DomainPolicy {
             .filter { it.length >= 4 }
             .toSet()
 
+        val hasBakingInstructions = listOf("випікат", "випікан", "духовк", "bake", "baking", "oven")
+            .any { kw -> haystack.contains(normalizeSpellingForSearch(kw)) }
+
+        val isNonBakedDoughDish = listOf(
+            "вареник", "пельмен", "паст", "макарон", "млинц", "оладк", "галушк", "хінкал", "равіолі", "лапш", "локшин",
+            "varenyky", "pelmeni", "pasta", "crepes", "pancakes", "dumplings", "ravioli", "noodles",
+        ).any { kw -> haystack.contains(normalizeSpellingForSearch(kw)) }
+
+        val longRestingKeywords = listOf(
+            "відпочит", "настоят", "бродінн", "розстоюван", "на ніч", "кілька годин", "кількох годин",
+            "rest", "proof", "overnight", "hours", "hour",
+        )
+        val hasLongResting = longRestingKeywords.any { kw ->
+            haystack.contains(normalizeSpellingForSearch(kw))
+        }
+        val isQuickEligible = totalTimeMinutes in 1..30 && !hasLongResting
+
         val result = mutableListOf<Tag>()
         val seen = LinkedHashSet<String>()
 
         fun addTag(raw: String?, allowTitleOverlap: Boolean = false) {
             if (result.size >= 4) return
-            val clean = SmartUnitSuggestionPolicy.capitalizeFirst(raw.orEmpty())
+            var clean = SmartUnitSuggestionPolicy.capitalizeFirst(raw.orEmpty())
             if (clean.length !in 2..28) return
-            val norm = UkrainianSearchNormalizer.normalize(clean)
+            var norm = UkrainianSearchNormalizer.normalize(clean)
+
+            // 4a: Restrict "На швидку руку" / "Quick"
+            if ((norm == "нашвидкуруку" || norm == "quick") && !isQuickEligible) {
+                return
+            }
+
+            // 4b: Restrict "Випічка" / "Bakery" / "Baking" for non-baked doughs
+            if ((norm == "випічка" || norm == "baking" || norm == "bakery") && isNonBakedDoughDish && !hasBakingInstructions) {
+                clean = if (isUkrainian) "Тісто" else "Dough"
+                norm = UkrainianSearchNormalizer.normalize(clean)
+            }
+
             if (norm.isEmpty() || norm in seen) return
             if (!allowTitleOverlap && titleTokens.any { it == norm }) return
             seen += norm
@@ -195,8 +225,8 @@ object DishMetadataPolicy : DomainPolicy {
         }
 
         // 2. Course / meal category from dishType or title/description
-        val canonicalCourse = mapDishTypeToCanonicalCourse(dishType, isUkrainian)
-            ?: mapDishTypeToCanonicalCourse(resolveDishType(title, description, null, isUkrainian), isUkrainian)
+        val canonicalCourse = mapDishTypeToCanonicalCourse(dishType, isUkrainian, hasBakingInstructions, isNonBakedDoughDish)
+            ?: mapDishTypeToCanonicalCourse(resolveDishType(title, description, null, isUkrainian), isUkrainian, hasBakingInstructions, isNonBakedDoughDish)
         if (canonicalCourse != null) {
             addTag(canonicalCourse, allowTitleOverlap = true)
         }
@@ -233,7 +263,12 @@ object DishMetadataPolicy : DomainPolicy {
             }
         }
 
-        // 5. Fill remaining slots (up to 4) from cleaned AI/user tags without repeating title words
+        // 5. Quick tag if eligible and space available
+        if (isQuickEligible && result.size < 4) {
+            addTag(if (isUkrainian) "На швидку руку" else "Quick", allowTitleOverlap = false)
+        }
+
+        // 6. Fill remaining slots (up to 4) from cleaned AI/user tags without repeating title words
         for (tag in existingTags) {
             addTag(tag.name, allowTitleOverlap = false)
         }
@@ -241,13 +276,26 @@ object DishMetadataPolicy : DomainPolicy {
         return result.take(4)
     }
 
-    private fun mapDishTypeToCanonicalCourse(rawType: String?, isUkrainian: Boolean): String? {
+    private fun mapDishTypeToCanonicalCourse(
+        rawType: String?,
+        isUkrainian: Boolean,
+        hasBakingInstructions: Boolean = true,
+        isNonBakedDoughDish: Boolean = false,
+    ): String? {
         val norm = UkrainianSearchNormalizer.normalize(rawType.orEmpty())
         if (norm.isEmpty()) return null
         return when {
             norm.contains("суп") || norm.contains("перш") || norm.contains("soup") -> if (isUkrainian) "Перша страва" else "Soup"
             norm.contains("десерт") || norm.contains("dessert") -> if (isUkrainian) "Десерт" else "Dessert"
-            norm.contains("випічк") || norm.contains("bak") -> if (isUkrainian) "Випічка" else "Baking"
+            norm.contains("випічк") || norm.contains("bak") -> {
+                if (isNonBakedDoughDish && !hasBakingInstructions) {
+                    if (isUkrainian) "Тісто" else "Dough"
+                } else {
+                    if (isUkrainian) "Випічка" else "Baking"
+                }
+            }
+            norm.contains("тіст") || norm.contains("dough") -> if (isUkrainian) "Тісто" else "Dough"
+            norm.contains("заготовк") || norm.contains("prep") -> if (isUkrainian) "Заготовка" else "Prep"
             norm.contains("напі") || norm.contains("drink") -> if (isUkrainian) "Напій" else "Drink"
             norm.contains("салат") || norm.contains("salad") -> if (isUkrainian) "Салат" else "Salad"
             norm.contains("снідан") || norm.contains("breakfast") -> if (isUkrainian) "Сніданок" else "Breakfast"

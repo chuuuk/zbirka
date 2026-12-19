@@ -512,7 +512,7 @@ fun MenuDishDetailSheet(
 
                 // When ingredients exist, show compact strawberry icon pill in header;
                 // when empty, dish title gets full width and "Підібрати класичний склад" sits below the toggle row.
-                if (hasApiKey && onGenerateDishIngredients != null && liveIngredients.isNotEmpty()) {
+                if (dish.recipeId == null && hasApiKey && onGenerateDishIngredients != null && liveIngredients.isNotEmpty()) {
                     Box(
                         modifier = Modifier
                             .heightIn(min = sizes.minTouchTarget)
@@ -652,7 +652,7 @@ fun MenuDishDetailSheet(
             // Action pills row: optional "Відкрити рецепт ↗" + "+ Страву в покупки" + "+ В рецепти"
             val canOpenLinked = linkedRecipe != null && onOpenLinkedRecipe != null
             val canSendToShopping = onAddDishToGlobalShoppingList != null && liveIngredients.isNotEmpty()
-            val canSaveToRecipes = linkedRecipe == null && onSaveDishToRecipes != null && liveIngredients.isNotEmpty() && titleDraft.ifBlank { dishTitle }.isNotBlank()
+            val canSaveToRecipes = linkedRecipe == null && dish.recipeId == null && onSaveDishToRecipes != null && liveIngredients.isNotEmpty() && titleDraft.ifBlank { dishTitle }.isNotBlank()
             if (canOpenLinked || canSendToShopping || canSaveToRecipes) {
                 val activeDishLabel = SmartUnitSuggestionPolicy.capitalizeFirst(titleDraft.ifBlank { dishTitle })
                 val dishAddedMsg = stringResource(R.string.menu_dish_added_to_shopping_toast, activeDishLabel)

@@ -279,4 +279,50 @@ class Patch127FeaturesTest {
         assertFalse(text.contains("[x]"))
         assertFalse(text.contains("Молоко"))
     }
+
+    @Test
+    fun autoTagsRestrictQuickTagForLongRestingAndPreferDoughForNonBakedDough() {
+        val quickTags = DishMetadataPolicy.buildLogicalAutoTags(
+            title = "Вареники з вишнею",
+            stepsText = "Змішай тісто, зліпи вареники та звари в каструлі.",
+            totalTimeMinutes = 20,
+            isUkrainian = true,
+        )
+        val quickNames = quickTags.map { it.name }
+        assertTrue("Expected Quick tag for <= 30 min without long resting", "На швидку руку" in quickNames)
+        assertFalse("Non-baked dough without oven should not get Випічка", "Випічка" in quickNames)
+
+        val longRestingTags = DishMetadataPolicy.buildLogicalAutoTags(
+            title = "Вареники з вишнею",
+            stepsText = "Заміси тісто та дай відпочити 2 години.",
+            totalTimeMinutes = 20,
+            isUkrainian = true,
+        )
+        val longNames = longRestingTags.map { it.name }
+        assertFalse("Long resting steps should omit На швидку руку", "На швидку руку" in longNames)
+    }
+
+    @Test
+    fun filterAndSortRecipesUseCaseSortsRecentByCreatedAtEpochMs() {
+        val useCase = ua.zbirka.app.domain.usecase.FilterAndSortRecipesUseCase()
+        val older = Recipe(
+            id = RecipeId("1"),
+            title = "Старий рецепт",
+            createdAtEpochMs = 1_000L,
+            updatedAtEpochMs = 5_000L,
+        )
+        val newer = Recipe(
+            id = RecipeId("2"),
+            title = "Новий рецепт",
+            createdAtEpochMs = 2_000L,
+            updatedAtEpochMs = 3_000L,
+        )
+        val sorted = useCase(
+            recipes = listOf(older, newer),
+            filter = ua.zbirka.app.domain.model.RecipeFilter(
+                sortOption = ua.zbirka.app.domain.model.RecipeSortOption.RECENT,
+            ),
+        )
+        assertEquals("Новий рецепт", sorted.first().title)
+    }
 }
