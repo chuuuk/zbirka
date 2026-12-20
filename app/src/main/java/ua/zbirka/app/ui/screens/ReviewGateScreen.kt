@@ -124,7 +124,7 @@ data class ReviewGateState(
  * Mandatory human Review Gate screen matching design_refs/page-save.png.
  * Nothing is written to the library until the user explicitly taps "Save to Zbirka".
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun ReviewGateScreen(
     reviewDraft: ReviewDraft,
@@ -137,6 +137,8 @@ fun ReviewGateScreen(
     onRegenerateWithCaption: ((captionText: String) -> Unit)? = null,
     onSaveDraftOnBack: ((RecipeDraft) -> Unit)? = null,
     onGenerateTags: (suspend (RecipeDraft) -> Result<List<String>>)? = null,
+    onGroupSectionsWithAi: (suspend (RecipeDraft) -> Result<ua.zbirka.app.data.ai.GeminiRecipeSectionPlanDto>)? = null,
+    onGenerateFromPlainText: (suspend (plainText: String) -> Result<RecipeDraft>)? = null,
     onCancel: () -> Unit,
     onConfirmSave: (RecipeDraft) -> Unit,
 ) {
@@ -205,6 +207,15 @@ fun ReviewGateScreen(
     var showCaptionDialog by remember { mutableStateOf(false) }
     var videoCaptionDraft by remember(reviewDraft.draft.id) { mutableStateOf("") }
     var deletedIngredientUndo by remember { mutableStateOf<Pair<Int, Ingredient>?>(null) }
+    var showReviewAiSheet by remember { mutableStateOf(false) }
+    var isReviewAiBusy by remember { mutableStateOf(false) }
+    var reviewAiToast by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(reviewAiToast) {
+        if (reviewAiToast != null) {
+            kotlinx.coroutines.delay(3_200L)
+            reviewAiToast = null
+        }
+    }
 
     var tagsText by remember(reviewDraft.draft.id) {
         mutableStateOf(reviewDraft.draft.tags.joinToString(", ") { it.name })
@@ -381,6 +392,22 @@ fun ReviewGateScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
+                    }
+
+                    Spacer(modifier = Modifier.weight(1f))
+                    Box(
+                        modifier = Modifier
+                            .size(sizes.iconControl)
+                            .clip(shapes.iconControl)
+                            .background(colors.mascotButtonBackground)
+                            .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.iconControl)
+                            .clickable { showReviewAiSheet = true },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        ua.zbirka.app.ui.components.SparkleStrawberryIcon(
+                            tint = colors.accent,
+                            size = sizes.iconLg,
+                        )
                     }
                 }
 
@@ -974,10 +1001,8 @@ fun ReviewGateScreen(
                                     .clickable { editingStepIdx = idx },
                             ) {
                                 if (!step.title.isNullOrBlank()) {
-                                    Text(
-                                        text = step.title.orEmpty(),
-                                        style = typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        color = colors.ink,
+                                    ua.zbirka.app.ui.components.DashedLabelDivider(
+                                        label = step.title.orEmpty(),
                                     )
                                     Spacer(modifier = Modifier.height(spacing.xxs))
                                 }
@@ -1292,6 +1317,172 @@ fun ReviewGateScreen(
             }
 
             // 4-second Undo snackbar when an ingredient is removed
+            if (showReviewAiSheet) {
+                val aiSheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+                val flatToastMsg = stringResource(R.string.editor_ai_sections_flat_toast)
+                val doneToastMsg = stringResource(R.string.editor_ai_done_toast)
+                androidx.compose.material3.ModalBottomSheet(
+                    onDismissRequest = { showReviewAiSheet = false },
+                    sheetState = aiSheetState,
+                    shape = shapes.sheetTop,
+                    containerColor = colors.surface,
+                    scrimColor = colors.scrim,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = spacing.screenHorizontal, vertical = spacing.md),
+                        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.editor_ai_menu_title),
+                            style = typography.sectionHeading,
+                            color = colors.ink,
+                            modifier = Modifier.padding(bottom = spacing.xs),
+                        )
+                        if (onGroupSectionsWithAi != null) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(shapes.button)
+                                    .background(colors.background)
+                                    .border(sizes.borderThin, colors.cardBorder, shapes.button)
+                                    .clickable(enabled = !isReviewAiBusy) {
+                                        showReviewAiSheet = false
+                                        scope.launch {
+                                            isReviewAiBusy = true
+                                            onGroupSectionsWithAi(editedDraft)
+                                                .onSuccess { plan ->
+                                                    if (plan.sections.isEmpty()) {
+                                                        reviewAiToast = flatToastMsg
+                                                    } else {
+                                                        val ingMapping = plan.sections.map { it.title to it.ingredientIds }
+                                                        ingredients = ua.zbirka.app.domain.policy.RecipeComponentAndSectionPolicy.applyIdMappedSections(
+                                                            flatIngredients = ingredients,
+                                                            sectionToIngredientIds = ingMapping,
+                                                        )
+                                                        val stepOrderToSection = mutableMapOf<Int, String>()
+                                                        for (sec in plan.sections) {
+                                                            val firstOrder = sec.stepOrders.minOrNull()
+                                                            if (firstOrder != null && sec.title.isNotBlank()) {
+                                                                stepOrderToSection[firstOrder] = sec.title.trim()
+                                                            }
+                                                        }
+                                                        steps = steps.map { st ->
+                                                            st.copy(title = stepOrderToSection[st.order])
+                                                        }
+                                                        reviewAiToast = doneToastMsg
+                                                    }
+                                                }
+                                                .onFailure { err ->
+                                                    reviewAiToast = err.message
+                                                }
+                                            isReviewAiBusy = false
+                                        }
+                                    }
+                                    .padding(spacing.md),
+                                verticalArrangement = Arrangement.spacedBy(spacing.xxs),
+                            ) {
+                                Text(stringResource(R.string.editor_ai_group_sections), style = typography.cardTitle, color = colors.ink)
+                                Text(stringResource(R.string.editor_ai_group_sections_sub), style = typography.caption, color = colors.inkMuted)
+                            }
+                        }
+                        if (onGenerateTags != null) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(shapes.button)
+                                    .background(colors.background)
+                                    .border(sizes.borderThin, colors.cardBorder, shapes.button)
+                                    .clickable(enabled = !isReviewAiBusy) {
+                                        showReviewAiSheet = false
+                                        scope.launch {
+                                            isReviewAiBusy = true
+                                            onGenerateTags(editedDraft)
+                                                .onSuccess { suggested ->
+                                                    val merged = (tagsText.split(",").map { it.trim() }.filter { it.isNotEmpty() } + suggested)
+                                                        .distinctBy { it.lowercase() }
+                                                    tagsText = merged.joinToString(", ")
+                                                    reviewAiToast = doneToastMsg
+                                                }
+                                                .onFailure { err ->
+                                                    reviewAiToast = err.message
+                                                }
+                                            isReviewAiBusy = false
+                                        }
+                                    }
+                                    .padding(spacing.md),
+                                verticalArrangement = Arrangement.spacedBy(spacing.xxs),
+                            ) {
+                                Text(stringResource(R.string.editor_ai_refine_meta), style = typography.cardTitle, color = colors.ink)
+                                Text(stringResource(R.string.editor_ai_refine_meta_sub), style = typography.caption, color = colors.inkMuted)
+                            }
+                        }
+                        if (onGenerateFromPlainText != null) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(shapes.button)
+                                    .background(colors.background)
+                                    .border(sizes.borderThin, colors.cardBorder, shapes.button)
+                                    .clickable(enabled = !isReviewAiBusy) {
+                                        showReviewAiSheet = false
+                                        val raw = buildString {
+                                            if (title.isNotBlank()) appendLine(title)
+                                            if (description.isNotBlank()) appendLine(description)
+                                            if (ingredients.isNotEmpty()) {
+                                                appendLine(ingredients.joinToString("\n") { it.name })
+                                            }
+                                            if (steps.isNotEmpty()) {
+                                                appendLine(steps.joinToString("\n") { "${it.order}. ${it.instruction}" })
+                                            }
+                                        }.trim()
+                                        if (raw.isNotBlank()) {
+                                            scope.launch {
+                                                isReviewAiBusy = true
+                                                onGenerateFromPlainText(raw)
+                                                    .onSuccess { generated ->
+                                                        if (generated.steps.isNotEmpty()) {
+                                                            steps = generated.steps.mapIndexed { i, s -> s.copy(order = i + 1) }
+                                                        }
+                                                        reviewAiToast = doneToastMsg
+                                                    }
+                                                    .onFailure { err ->
+                                                        reviewAiToast = err.message
+                                                    }
+                                                isReviewAiBusy = false
+                                            }
+                                        }
+                                    }
+                                    .padding(spacing.md),
+                                verticalArrangement = Arrangement.spacedBy(spacing.xxs),
+                            ) {
+                                Text(stringResource(R.string.editor_ai_polish_steps), style = typography.cardTitle, color = colors.ink)
+                                Text(stringResource(R.string.editor_ai_polish_steps_sub), style = typography.caption, color = colors.inkMuted)
+                            }
+                        }
+                    }
+                }
+            }
+
+            val rToast = reviewAiToast
+            androidx.compose.animation.AnimatedVisibility(
+                visible = rToast != null,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = spacing.md, start = spacing.screenHorizontal, end = spacing.screenHorizontal),
+            ) {
+                ua.zbirka.app.ui.components.ZbirkaNotificationBanner(
+                    message = rToast.orEmpty(),
+                    mascotMood = ua.zbirka.app.ui.components.StrawberryMascotMood.CELEBRATE,
+                    useThemeAccentMascot = true,
+                )
+            }
+
             val undoEntry = deletedIngredientUndo
             AnimatedVisibility(
                 visible = undoEntry != null,

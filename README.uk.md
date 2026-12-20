@@ -17,12 +17,16 @@
   <img src="https://img.shields.io/badge/Kotlin-2.0%2B-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
   <img src="https://img.shields.io/badge/ШІ-Google%20Gemini-1C4AFF?style=flat-square&logo=googlegemini&logoColor=white" alt="Gemini AI" />
-  <img src="https://img.shields.io/badge/Реліз-1.2.8-3358FF?style=flat-square" alt="Реліз 1.2.8" />
+  <img src="https://img.shields.io/badge/Реліз-1.5.0-3358FF?style=flat-square" alt="Реліз 1.5.0" />
 </p>
 
 ---
 
 **Збірка** — це затишний простір для домашньої кулінарії, де всі улюблені рецепти, раптові знахідки зі стрічки й ідеї для вечері нарешті живуть в одному місці, а не губляться серед скріншотів і нотаток. Замість рутини з перерахунками порцій та списками покупок застосунок бере дрібні турботи на себе: дбайливо розкладає інгредієнти по поличках, допомагає спланувати меню та підказує, що приготувати сьогодні, залишаючи тобі найприємніше — сам процес і тепло на кухні.
+
+---
+
+> **Останній реліз (`v1.5.0`):** `.zip` бекап/відновлення з фото обкладинок (сумісний зі старими `.json`), автоматична українська локаль замість російської системної, посилений фільтр «Рецепта дня», автоприв’язка рецептів у меню (ШІ + плавні підказки за 300 мс), рецепти зі Збірки всередині інгредієнтів, пунктирні розділи (`DashedLabelDivider`) та drag-and-drop карток кроків.
 
 ---
 

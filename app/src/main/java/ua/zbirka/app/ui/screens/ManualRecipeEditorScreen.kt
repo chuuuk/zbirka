@@ -20,7 +20,17 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.zIndex
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
@@ -50,6 +60,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Undo
@@ -215,7 +228,7 @@ object ManualRecipeAiMerger {
  * cover photo picker hook, parsed ingredients, plain-text Gemini recipe builder,
  * reorderable steps with timers, tags, and linked prep-recipes.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun ManualRecipeEditorScreen(
     initialDraft: RecipeDraft?,
@@ -233,6 +246,8 @@ fun ManualRecipeEditorScreen(
     onOpenSettings: () -> Unit = {},
     onGenerateFromPlainText: (suspend (plainText: String) -> Result<RecipeDraft>)? = null,
     onGenerateTags: (suspend (RecipeDraft) -> Result<List<String>>)? = null,
+    onGroupSectionsWithAi: (suspend (RecipeDraft) -> Result<ua.zbirka.app.data.ai.GeminiRecipeSectionPlanDto>)? = null,
+    onAskInChat: ((RecipeDraft) -> Unit)? = null,
     onOpenAiMenu: () -> Unit = {},
     onBack: () -> Unit,
 ) {
@@ -298,6 +313,21 @@ fun ManualRecipeEditorScreen(
     var linkedRecipeSearchQuery by remember(draftId) { mutableStateOf("") }
     var editingStepIdx by remember(draftId) { mutableStateOf<Int?>(null) }
     var timerDialogStepIdx by remember(draftId) { mutableStateOf<Int?>(null) }
+    var showEditorAiSheet by remember { mutableStateOf(false) }
+    var isEditorAiBusy by remember { mutableStateOf(false) }
+    var editorAiToast by remember { mutableStateOf<String?>(null) }
+    var showAddIngredientSectionDialog by remember { mutableStateOf(false) }
+    var newIngredientSectionName by remember { mutableStateOf("") }
+    var editingStepSectionIdx by remember { mutableStateOf<Int?>(null) }
+    var stepSectionInput by remember { mutableStateOf("") }
+    val scrollState = rememberScrollState()
+    val showTopDivider by remember { androidx.compose.runtime.derivedStateOf { scrollState.value > 0 } }
+    LaunchedEffect(editorAiToast) {
+        if (editorAiToast != null) {
+            kotlinx.coroutines.delay(3_200L)
+            editorAiToast = null
+        }
+    }
 
     var isGenerating by remember { mutableStateOf(false) }
     var isGeneratingTags by remember { mutableStateOf(false) }
@@ -569,7 +599,7 @@ fun ManualRecipeEditorScreen(
                             .clip(shapes.iconControl)
                             .background(colors.mascotButtonBackground)
                             .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.iconControl)
-                            .clickable(onClick = onOpenAiMenu),
+                            .clickable { showEditorAiSheet = true },
                         contentAlignment = Alignment.Center,
                     ) {
                         SparkleStrawberryIcon(
@@ -579,13 +609,19 @@ fun ManualRecipeEditorScreen(
                     }
                 }
 
-                HorizontalDivider(thickness = sizes.borderThin, color = colors.blockBorder)
+                AnimatedVisibility(
+                    visible = showTopDivider,
+                    enter = fadeIn(tween(200)),
+                    exit = fadeOut(tween(200)),
+                ) {
+                    HorizontalDivider(thickness = sizes.borderThin, color = colors.blockBorder)
+                }
 
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(scrollState)
                         .padding(horizontal = spacing.screenHorizontal)
                         .padding(top = spacing.md, bottom = spacing.xl),
                 ) {
@@ -805,6 +841,10 @@ fun ManualRecipeEditorScreen(
                         if (editingIngredientIdx == idx) editingIngredientIdx = null
                     },
                     onOpenAddIngredientSheet = { showNewIngredientSheet = true },
+                    onAddSection = {
+                        newIngredientSectionName = ""
+                        showAddIngredientSectionDialog = true
+                    },
                     onReorderIngredients = { fromIdx, toIdx ->
                         val mutable = ingredients.toMutableList()
                         if (fromIdx in mutable.indices && toIdx in mutable.indices) {
@@ -816,11 +856,45 @@ fun ManualRecipeEditorScreen(
                 )
 
                 Spacer(modifier = Modifier.height(spacing.md))
-                Text(
-                    text = stringResource(R.string.section_steps),
-                    style = typography.sectionHeading,
-                    color = colors.ink,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.section_steps),
+                        style = typography.sectionHeading,
+                        color = colors.ink,
+                    )
+                    if (steps.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .clip(shapes.chip)
+                                .background(colors.surfaceMuted)
+                                .border(sizes.borderThin, colors.cardBorder, shapes.chip)
+                                .clickable {
+                                    stepSectionInput = ""
+                                    editingStepSectionIdx = 0
+                                }
+                                .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = null,
+                                tint = colors.inkMuted,
+                                modifier = Modifier.size(sizes.iconSm),
+                            )
+                            Text(
+                                text = stringResource(R.string.step_add_section),
+                                style = typography.caption,
+                                color = colors.inkMuted,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
                 Spacer(modifier = Modifier.height(spacing.xs))
 
                 Column(
@@ -829,119 +903,177 @@ fun ManualRecipeEditorScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(spacing.xs),
                 ) {
+                    val stepHaptics = LocalHapticFeedback.current
+                    var draggedStepIdx by remember { mutableStateOf<Int?>(null) }
+                    var stepDragOffsetY by remember { mutableFloatStateOf(0f) }
+                    val stepRowHeights = remember { mutableStateMapOf<Int, Float>() }
                     steps.forEachIndexed { idx, step ->
-                        Row(
+                        val isDraggingStep = draggedStepIdx == idx
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(shapes.button)
-                                .background(colors.surface)
-                                .padding(spacing.sm),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(sizes.stepBadge)
-                                    .clip(shapes.badge)
-                                    .background(colors.accent),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(text = (idx + 1).toString(), style = typography.stepBadge, color = colors.onAccent)
-                            }
-                            Spacer(modifier = Modifier.width(spacing.sm))
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable { editingStepIdx = idx },
-                            ) {
-                                if (!step.title.isNullOrBlank()) {
-                                    Text(
-                                        text = step.title.orEmpty(),
-                                        style = typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        color = colors.ink,
-                                    )
-                                    Spacer(modifier = Modifier.height(spacing.xxs))
+                                .zIndex(if (isDraggingStep) 10f else 0f)
+                                .onSizeChanged { stepRowHeights[idx] = it.height.toFloat() }
+                                .graphicsLayer {
+                                    translationY = if (isDraggingStep) stepDragOffsetY else 0f
                                 }
-                                Text(
-                                    text = step.instruction,
-                                    style = typography.body,
-                                    color = colors.ink,
-                                )
-                                Spacer(modifier = Modifier.height(spacing.xxs))
-                                val timerSec = step.timerSeconds
+                                .pointerInput(steps.size, idx) {
+                                    detectDragGesturesAfterLongPress(
+                                        onDragStart = {
+                                            draggedStepIdx = idx
+                                            stepDragOffsetY = 0f
+                                            stepHaptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        },
+                                        onDrag = { change, dragAmount ->
+                                            change.consume()
+                                            val currentIdx = draggedStepIdx ?: return@detectDragGesturesAfterLongPress
+                                            stepDragOffsetY += dragAmount.y
+                                            val h = stepRowHeights[currentIdx]?.coerceAtLeast(48f) ?: 80f
+                                            val threshold = h * 0.55f
+                                            if (stepDragOffsetY > threshold && currentIdx < steps.lastIndex) {
+                                                val list = steps.toMutableList()
+                                                val moved = list.removeAt(currentIdx)
+                                                list.add(currentIdx + 1, moved)
+                                                steps = list.mapIndexed { i, s -> s.copy(order = i + 1) }
+                                                draggedStepIdx = currentIdx + 1
+                                                stepDragOffsetY -= h
+                                                stepHaptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            } else if (stepDragOffsetY < -threshold && currentIdx > 0) {
+                                                val list = steps.toMutableList()
+                                                val moved = list.removeAt(currentIdx)
+                                                list.add(currentIdx - 1, moved)
+                                                steps = list.mapIndexed { i, s -> s.copy(order = i + 1) }
+                                                draggedStepIdx = currentIdx - 1
+                                                stepDragOffsetY += h
+                                                stepHaptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            }
+                                        },
+                                        onDragEnd = {
+                                            draggedStepIdx = null
+                                            stepDragOffsetY = 0f
+                                        },
+                                        onDragCancel = {
+                                            draggedStepIdx = null
+                                            stepDragOffsetY = 0f
+                                        },
+                                    )
+                                },
+                        ) {
+                            if (!step.title.isNullOrBlank()) {
                                 Row(
-                                    modifier = Modifier
-                                        .clip(shapes.chip)
-                                        .background(if (timerSec != null && timerSec > 0) colors.accent.copy(alpha = 0.12f) else colors.surfaceMuted)
-                                        .border(sizes.borderThin, if (timerSec != null && timerSec > 0) colors.accent.copy(alpha = 0.3f) else colors.cardBorder, shapes.chip)
-                                        .clickable { timerDialogStepIdx = idx }
-                                        .padding(horizontal = spacing.sm, vertical = spacing.xxs),
+                                    modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+                                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                                 ) {
-                                    if (timerSec != null && timerSec > 0) {
+                                    ua.zbirka.app.ui.components.DashedLabelDivider(
+                                        label = step.title.orEmpty(),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clickable {
+                                                stepSectionInput = step.title.orEmpty()
+                                                editingStepSectionIdx = idx
+                                            },
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(sizes.stepBadge)
+                                            .clip(CircleShape)
+                                            .clickable {
+                                                steps = steps.mapIndexed { i, s ->
+                                                    if (i == idx) s.copy(title = null) else s
+                                                }
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.Timer,
-                                            contentDescription = null,
-                                            tint = colors.accent,
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = stringResource(R.string.section_remove_cd),
+                                            tint = colors.inkMuted,
                                             modifier = Modifier.size(sizes.iconSm),
                                         )
                                     }
-                                    Text(
-                                        text = if (timerSec != null && timerSec > 0) {
-                                            formatStepTimer(
-                                                seconds = timerSec,
-                                                secUnit = stringResource(R.string.unit_sec_short),
-                                                minUnit = stringResource(R.string.unit_min_short),
-                                                hourUnit = stringResource(R.string.unit_hour_short),
-                                            )
-                                        } else {
-                                            stringResource(R.string.cook_mode_add_timer_chip)
-                                        },
-                                        style = typography.caption,
-                                        color = if (timerSec != null && timerSec > 0) colors.accent else colors.inkMuted,
-                                    )
                                 }
                             }
-                            if (idx > 0) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(sizes.minTouchTarget)
-                                        .clip(CircleShape)
-                                        .clickable {
-                                            val list = steps.toMutableList()
-                                            val moved = list.removeAt(idx)
-                                            list.add(idx - 1, moved)
-                                            steps = list.mapIndexed { i, s -> s.copy(order = i + 1) }
-                                        },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(Icons.Rounded.ArrowUpward, null, tint = colors.inkMuted, modifier = Modifier.size(sizes.iconSm))
-                                }
-                            }
-                            if (idx < steps.lastIndex) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(sizes.minTouchTarget)
-                                        .clip(CircleShape)
-                                        .clickable {
-                                            val list = steps.toMutableList()
-                                            val moved = list.removeAt(idx)
-                                            list.add(idx + 1, moved)
-                                            steps = list.mapIndexed { i, s -> s.copy(order = i + 1) }
-                                        },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(Icons.Rounded.ArrowDownward, null, tint = colors.inkMuted, modifier = Modifier.size(sizes.iconSm))
-                                }
-                            }
-                            Box(
+                            Row(
                                 modifier = Modifier
-                                    .size(sizes.minTouchTarget)
-                                    .clip(CircleShape)
-                                    .clickable { steps = steps.filterIndexed { i, _ -> i != idx }.mapIndexed { i, s -> s.copy(order = i + 1) } },
-                                contentAlignment = Alignment.Center,
+                                    .fillMaxWidth()
+                                    .clip(shapes.button)
+                                    .background(colors.surface)
+                                    .border(
+                                        width = if (isDraggingStep) sizes.borderAccent else sizes.borderThin,
+                                        color = if (isDraggingStep) colors.accent else colors.cardBorder,
+                                        shape = shapes.button,
+                                    )
+                                    .padding(spacing.sm),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(Icons.Rounded.Close, null, tint = colors.inkMuted, modifier = Modifier.size(sizes.iconSm))
+                                Box(
+                                    modifier = Modifier
+                                        .size(sizes.stepBadge)
+                                        .clip(shapes.badge)
+                                        .background(colors.accent),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(text = (idx + 1).toString(), style = typography.stepBadge, color = colors.onAccent)
+                                }
+                                Spacer(modifier = Modifier.width(spacing.sm))
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { editingStepIdx = idx },
+                                ) {
+                                    Text(
+                                        text = step.instruction,
+                                        style = typography.body,
+                                        color = colors.ink,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(modifier = Modifier.height(spacing.xxs))
+                                    val timerSec = step.timerSeconds
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(shapes.chip)
+                                            .background(if (timerSec != null && timerSec > 0) colors.accent.copy(alpha = 0.12f) else colors.surfaceMuted)
+                                            .border(sizes.borderThin, if (timerSec != null && timerSec > 0) colors.accent.copy(alpha = 0.3f) else colors.cardBorder, shapes.chip)
+                                            .clickable { timerDialogStepIdx = idx }
+                                            .padding(horizontal = spacing.sm, vertical = spacing.xxs),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+                                    ) {
+                                        if (timerSec != null && timerSec > 0) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Timer,
+                                                contentDescription = null,
+                                                tint = colors.accent,
+                                                modifier = Modifier.size(sizes.iconSm),
+                                            )
+                                        }
+                                        Text(
+                                            text = if (timerSec != null && timerSec > 0) {
+                                                formatStepTimer(
+                                                    seconds = timerSec,
+                                                    secUnit = stringResource(R.string.unit_sec_short),
+                                                    minUnit = stringResource(R.string.unit_min_short),
+                                                    hourUnit = stringResource(R.string.unit_hour_short),
+                                                )
+                                            } else {
+                                                stringResource(R.string.cook_mode_add_timer_chip)
+                                            },
+                                            style = typography.caption,
+                                            color = if (timerSec != null && timerSec > 0) colors.accent else colors.inkMuted,
+                                        )
+                                    }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(sizes.minTouchTarget)
+                                        .clip(CircleShape)
+                                        .clickable { steps = steps.filterIndexed { i, _ -> i != idx }.mapIndexed { i, s -> s.copy(order = i + 1) } },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(Icons.Rounded.Close, null, tint = colors.inkMuted, modifier = Modifier.size(sizes.iconSm))
+                                }
                             }
                         }
                     }
@@ -1305,7 +1437,7 @@ fun ManualRecipeEditorScreen(
                         ) {
                             Text(
                                 text = stringResource(R.string.editor_linked_recipes),
-                                style = typography.sectionHeading,
+                                style = typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = colors.ink,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -1545,10 +1677,281 @@ fun ManualRecipeEditorScreen(
                 ua.zbirka.app.ui.components.NewIngredientSheet(
                     isUkrainian = isUkLoc,
                     suggestedLibraryNames = libraryNames,
+                    availableRecipes = existingRecipes,
                     onAddIngredient = { newIng ->
                         ingredients = ingredients + newIng
                     },
                     onDismiss = { showNewIngredientSheet = false },
+                )
+            }
+
+            if (showAddIngredientSectionDialog) {
+                AlertDialog(
+                    onDismissRequest = { showAddIngredientSectionDialog = false },
+                    containerColor = colors.surface,
+                    title = {
+                        Text(
+                            text = stringResource(R.string.section_rename_title),
+                            style = typography.sectionHeading,
+                            color = colors.ink,
+                        )
+                    },
+                    text = {
+                        SimpleInputBox(
+                            value = newIngredientSectionName,
+                            onValueChange = { newIngredientSectionName = it },
+                            placeholder = stringResource(R.string.ingredient_section_placeholder),
+                            singleLine = true,
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            enabled = newIngredientSectionName.isNotBlank(),
+                            onClick = {
+                                val divider = ua.zbirka.app.domain.policy.RecipeComponentAndSectionPolicy.createSectionDivider(newIngredientSectionName)
+                                ingredients = listOf(divider) + ingredients
+                                showAddIngredientSectionDialog = false
+                            },
+                        ) {
+                            Text(stringResource(R.string.action_save), style = typography.button, color = colors.accent)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showAddIngredientSectionDialog = false }) {
+                            Text(stringResource(R.string.action_cancel), style = typography.button, color = colors.ink)
+                        }
+                    },
+                )
+            }
+
+            val targetStepSecIdx = editingStepSectionIdx
+            if (targetStepSecIdx != null && targetStepSecIdx in steps.indices) {
+                AlertDialog(
+                    onDismissRequest = { editingStepSectionIdx = null },
+                    containerColor = colors.surface,
+                    title = {
+                        Text(
+                            text = stringResource(R.string.section_rename_title),
+                            style = typography.sectionHeading,
+                            color = colors.ink,
+                        )
+                    },
+                    text = {
+                        SimpleInputBox(
+                            value = stepSectionInput,
+                            onValueChange = { stepSectionInput = it },
+                            placeholder = stringResource(R.string.ingredient_section_placeholder),
+                            singleLine = true,
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                val clean = stepSectionInput.trim().takeIf { it.isNotEmpty() }
+                                steps = steps.mapIndexed { i, s ->
+                                    if (i == targetStepSecIdx) s.copy(title = clean) else s
+                                }
+                                editingStepSectionIdx = null
+                            },
+                        ) {
+                            Text(stringResource(R.string.action_save), style = typography.button, color = colors.accent)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { editingStepSectionIdx = null }) {
+                            Text(stringResource(R.string.action_cancel), style = typography.button, color = colors.ink)
+                        }
+                    },
+                )
+            }
+
+            if (showEditorAiSheet) {
+                val aiSheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+                val flatToastMsg = stringResource(R.string.editor_ai_sections_flat_toast)
+                val doneToastMsg = stringResource(R.string.editor_ai_done_toast)
+                androidx.compose.material3.ModalBottomSheet(
+                    onDismissRequest = { showEditorAiSheet = false },
+                    sheetState = aiSheetState,
+                    shape = shapes.sheetTop,
+                    containerColor = colors.surface,
+                    scrimColor = colors.scrim,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = spacing.screenHorizontal, vertical = spacing.md),
+                        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.editor_ai_menu_title),
+                            style = typography.sectionHeading,
+                            color = colors.ink,
+                            modifier = Modifier.padding(bottom = spacing.xs),
+                        )
+                        if (onGroupSectionsWithAi != null) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(shapes.button)
+                                    .background(colors.background)
+                                    .border(sizes.borderThin, colors.cardBorder, shapes.button)
+                                    .clickable(enabled = !isEditorAiBusy) {
+                                        showEditorAiSheet = false
+                                        scope.launch {
+                                            isEditorAiBusy = true
+                                            val draftSnapshot = buildCurrentDraft()
+                                            onGroupSectionsWithAi(draftSnapshot)
+                                                .onSuccess { plan ->
+                                                    if (plan.sections.isEmpty()) {
+                                                        editorAiToast = flatToastMsg
+                                                    } else {
+                                                        val ingMapping = plan.sections.map { it.title to it.ingredientIds }
+                                                        ingredients = ua.zbirka.app.domain.policy.RecipeComponentAndSectionPolicy.applyIdMappedSections(
+                                                            flatIngredients = ingredients,
+                                                            sectionToIngredientIds = ingMapping,
+                                                        )
+                                                        val stepOrderToSection = mutableMapOf<Int, String>()
+                                                        for (sec in plan.sections) {
+                                                            val firstOrder = sec.stepOrders.minOrNull()
+                                                            if (firstOrder != null && sec.title.isNotBlank()) {
+                                                                stepOrderToSection[firstOrder] = sec.title.trim()
+                                                            }
+                                                        }
+                                                        steps = steps.map { st ->
+                                                            st.copy(title = stepOrderToSection[st.order])
+                                                        }
+                                                        editorAiToast = doneToastMsg
+                                                    }
+                                                }
+                                                .onFailure { err ->
+                                                    editorAiToast = err.message
+                                                }
+                                            isEditorAiBusy = false
+                                        }
+                                    }
+                                    .padding(spacing.md),
+                                verticalArrangement = Arrangement.spacedBy(spacing.xxs),
+                            ) {
+                                Text(stringResource(R.string.editor_ai_group_sections), style = typography.cardTitle, color = colors.ink)
+                                Text(stringResource(R.string.editor_ai_group_sections_sub), style = typography.caption, color = colors.inkMuted)
+                            }
+                        }
+                        if (onGenerateTags != null) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(shapes.button)
+                                    .background(colors.background)
+                                    .border(sizes.borderThin, colors.cardBorder, shapes.button)
+                                    .clickable(enabled = !isEditorAiBusy) {
+                                        showEditorAiSheet = false
+                                        scope.launch {
+                                            isEditorAiBusy = true
+                                            onGenerateTags(buildCurrentDraft())
+                                                .onSuccess { suggested ->
+                                                    val merged = (tagsText.split(",").map { it.trim() }.filter { it.isNotEmpty() } + suggested)
+                                                        .distinctBy { it.lowercase() }
+                                                    tagsText = merged.joinToString(", ")
+                                                    editorAiToast = doneToastMsg
+                                                }
+                                                .onFailure { err ->
+                                                    editorAiToast = err.message
+                                                }
+                                            isEditorAiBusy = false
+                                        }
+                                    }
+                                    .padding(spacing.md),
+                                verticalArrangement = Arrangement.spacedBy(spacing.xxs),
+                            ) {
+                                Text(stringResource(R.string.editor_ai_refine_meta), style = typography.cardTitle, color = colors.ink)
+                                Text(stringResource(R.string.editor_ai_refine_meta_sub), style = typography.caption, color = colors.inkMuted)
+                            }
+                        }
+                        if (onGenerateFromPlainText != null) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(shapes.button)
+                                    .background(colors.background)
+                                    .border(sizes.borderThin, colors.cardBorder, shapes.button)
+                                    .clickable(enabled = !isEditorAiBusy) {
+                                        showEditorAiSheet = false
+                                        val raw = buildString {
+                                            if (title.isNotBlank()) appendLine(title)
+                                            if (description.isNotBlank()) appendLine(description)
+                                            if (ingredients.isNotEmpty()) {
+                                                appendLine(ingredients.joinToString("\n") { it.name })
+                                            }
+                                            if (steps.isNotEmpty()) {
+                                                appendLine(steps.joinToString("\n") { "${it.order}. ${it.instruction}" })
+                                            }
+                                        }.trim()
+                                        if (raw.isNotBlank()) {
+                                            scope.launch {
+                                                isEditorAiBusy = true
+                                                onGenerateFromPlainText(raw)
+                                                    .onSuccess { generated ->
+                                                        if (generated.steps.isNotEmpty()) {
+                                                            steps = generated.steps.mapIndexed { i, s -> s.copy(order = i + 1) }
+                                                        }
+                                                        editorAiToast = doneToastMsg
+                                                    }
+                                                    .onFailure { err ->
+                                                        editorAiToast = err.message
+                                                    }
+                                                isEditorAiBusy = false
+                                            }
+                                        }
+                                    }
+                                    .padding(spacing.md),
+                                verticalArrangement = Arrangement.spacedBy(spacing.xxs),
+                            ) {
+                                Text(stringResource(R.string.editor_ai_polish_steps), style = typography.cardTitle, color = colors.ink)
+                                Text(stringResource(R.string.editor_ai_polish_steps_sub), style = typography.caption, color = colors.inkMuted)
+                            }
+                        }
+                        if (onAskInChat != null) {
+                            Spacer(modifier = Modifier.height(spacing.xs))
+                            HorizontalDivider(thickness = sizes.borderThin, color = colors.blockBorder)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(shapes.button)
+                                    .clickable {
+                                        showEditorAiSheet = false
+                                        onAskInChat(buildCurrentDraft())
+                                    }
+                                    .padding(vertical = spacing.sm, horizontal = spacing.xs),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                            ) {
+                                SparkleStrawberryIcon(tint = colors.accent, size = sizes.iconMd)
+                                Text(
+                                    text = stringResource(R.string.editor_ai_ask_chat),
+                                    style = typography.button,
+                                    color = colors.accent,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            val toastText = editorAiToast
+            AnimatedVisibility(
+                visible = toastText != null,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = spacing.md, start = spacing.screenHorizontal, end = spacing.screenHorizontal),
+            ) {
+                ZbirkaNotificationBanner(
+                    message = toastText.orEmpty(),
+                    mascotMood = StrawberryMascotMood.CELEBRATE,
+                    useThemeAccentMascot = true,
                 )
             }
 

@@ -2,6 +2,7 @@ package ua.zbirka.app.ui.theme
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 
 enum class ZbirkaThemeMode {
     Light,
@@ -342,7 +343,7 @@ fun zbirkaThemeColors(
             snackbarAction = accentColor,
             sparkleIcon = accentColor,
             bannerBackground = accentColor.copy(alpha = if (isDarkBase) 0.18f else 0.10f),
-            mascotButtonBackground = accentColor.copy(alpha = if (isDarkBase) 0.22f else 0.12f),
+            mascotButtonBackground = accentColor.copy(alpha = if (isDarkBase) 0.22f else 0.12f).compositeOver(base.background),
             mascotBadgeBackground = accentColor.copy(alpha = if (isDarkBase) 0.22f else 0.12f),
             mascotBadgeBorder = accentColor.copy(alpha = if (isDarkBase) 0.42f else 0.28f),
         )

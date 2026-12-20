@@ -233,6 +233,7 @@ object DishMetadataPolicy : DomainPolicy {
 
         // 3. Cooking method (when applicable)
         val methodMatchers = listOf(
+            listOf("на пар", "паровар", "steam", "steamer") to (if (isUkrainian) "На пару" else "Steamed"),
             listOf("аерогриль", "аерофритюр", "air fryer", "airfryer") to (if (isUkrainian) "Аерогриль" else "Air fryer"),
             listOf("духовк", "запіка", "випіка", "oven", "bake", "roast") to (if (isUkrainian) "Духовка" else "Oven"),
             listOf("сковорід", "пательн", "обсмаж", "skillet", "pan-fry", "saute") to (if (isUkrainian) "На сковорідці" else "Skillet"),
@@ -254,7 +255,10 @@ object DishMetadataPolicy : DomainPolicy {
                 "табаско", "шрірач", "васабі", "хрін", "гірчиц",
                 "chili", "jalapeno", "cayenne", "hot sauce", "sriracha", "wasabi", "horseradish", "mustard",
             ) to (if (isUkrainian) "Гостре" else "Spicy"),
-            listOf("святков", "різдв", "новий рік", "великд", "holiday", "festive") to (if (isUkrainian) "До святкового столу" else "Holiday"),
+            listOf(
+                "святков стіл", "святков вечер", "святков обід", "різдв", "новий рік", "новорічн", "великд", "великодн",
+                "holiday table", "holiday dinner", "christmas", "new year", "easter", "thanksgiving",
+            ) to (if (isUkrainian) "До святкового столу" else "Holiday"),
         )
         for ((kws, label) in traitMatchers) {
             if (kws.any { haystack.contains(normalizeSpellingForSearch(it)) }) {

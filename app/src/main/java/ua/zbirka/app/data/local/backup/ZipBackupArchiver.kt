@@ -15,13 +15,23 @@ data class ZipBackupContents(
 )
 
 /**
- * Packages and unpacks Zbirka ZIP backups (backup.json + referenced recipe images).
- * Enforces strict path traversal protection when extracting image entries.
+ * Packages and unpacks Zbirka ZIP backups (`backup.json` + `covers/` recipe cover images).
+ * Also extracts legacy `images/` entries for full backward compatibility and enforces strict
+ * path traversal protection when extracting entries.
  */
 object ZipBackupArchiver {
 
     const val BACKUP_JSON_ENTRY = "backup.json"
-    private const val IMAGES_PREFIX = "images/"
+    const val COVERS_PREFIX = "covers/"
+    private const val LEGACY_IMAGES_PREFIX = "images/"
+
+    fun isZipArchive(bytes: ByteArray): Boolean =
+        bytes.size >= 4 &&
+            bytes[0] == 0x50.toByte() &&
+            bytes[1] == 0x4B.toByte() &&
+            ((bytes[2] == 0x03.toByte() && bytes[3] == 0x04.toByte()) ||
+                (bytes[2] == 0x05.toByte() && bytes[3] == 0x06.toByte()) ||
+                (bytes[2] == 0x07.toByte() && bytes[3] == 0x08.toByte()))
 
     fun writeZip(
         backupJson: String,
@@ -33,10 +43,13 @@ object ZipBackupArchiver {
             zip.write(backupJson.toByteArray(Charsets.UTF_8))
             zip.closeEntry()
 
-            for ((relativePath, file) in imageFiles) {
+            for ((rawPath, file) in imageFiles) {
                 if (!file.exists() || !file.isFile) continue
-                val cleanEntry = relativePath.trim().removePrefix("/")
-                if (!cleanEntry.startsWith(IMAGES_PREFIX) || cleanEntry.contains("..")) continue
+                val cleanPath = rawPath.trim().removePrefix("/")
+                if (cleanPath.contains("..")) continue
+                val fileName = cleanPath.substringAfterLast('/')
+                if (fileName.isBlank() || '\\' in fileName) continue
+                val cleanEntry = "$COVERS_PREFIX$fileName"
 
                 zip.putNextEntry(ZipEntry(cleanEntry))
                 FileInputStream(file).use { input -> input.copyTo(zip) }
@@ -61,13 +74,19 @@ object ZipBackupArchiver {
                 if (!entry.isDirectory) {
                     if (entryName == BACKUP_JSON_ENTRY) {
                         jsonPayload = zip.readBytes().toString(Charsets.UTF_8)
-                    } else if (entryName.startsWith(IMAGES_PREFIX) && !entryName.contains("..")) {
-                        val fileName = entryName.removePrefix(IMAGES_PREFIX)
+                    } else if (
+                        (entryName.startsWith(COVERS_PREFIX) || entryName.startsWith(LEGACY_IMAGES_PREFIX)) &&
+                        !entryName.contains("..")
+                    ) {
+                        val fileName = when {
+                            entryName.startsWith(COVERS_PREFIX) -> entryName.removePrefix(COVERS_PREFIX)
+                            else -> entryName.removePrefix(LEGACY_IMAGES_PREFIX)
+                        }
                         if (fileName.isNotBlank() && '/' !in fileName && '\\' !in fileName) {
                             val outFile = File(canonicalImagesRoot, fileName).canonicalFile
                             if (outFile.parentFile == canonicalImagesRoot) {
                                 FileOutputStream(outFile).use { out -> zip.copyTo(out) }
-                                extractedPaths += "$IMAGES_PREFIX$fileName"
+                                extractedPaths += "$LEGACY_IMAGES_PREFIX$fileName"
                             }
                         }
                     }

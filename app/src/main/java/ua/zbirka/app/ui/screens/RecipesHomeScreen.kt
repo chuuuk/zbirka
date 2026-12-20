@@ -16,6 +16,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.MarqueeSpacing
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -212,6 +214,7 @@ fun RecipesHomeScreen(
     onQuickAiMenuClick: () -> Unit = onAiImportClick,
     onSettingsClick: () -> Unit,
     onConnectGeminiClick: () -> Unit = {},
+    onImportGeminiClick: (() -> Unit)? = null,
     onDismissGeminiOnboarding: () -> Unit = {},
     showHeader: Boolean = true,
     renderQuickPreviewOverlay: Boolean = true,
@@ -611,6 +614,7 @@ fun RecipesHomeScreen(
                                     ) {
                                         GeminiApiOnboardingCard(
                                             onConnectClick = onConnectGeminiClick,
+                                            onImportClick = onImportGeminiClick,
                                             onDismissClick = onDismissGeminiOnboarding,
                                         )
                                     }
@@ -683,6 +687,7 @@ fun RecipesHomeScreen(
                                     ) {
                                         GeminiApiOnboardingCard(
                                             onConnectClick = onConnectGeminiClick,
+                                            onImportClick = onImportGeminiClick,
                                             onDismissClick = onDismissGeminiOnboarding,
                                         )
                                     }
@@ -1143,6 +1148,7 @@ private fun DailyRecipeBanner(
     val colors = ZbirkaTheme.colors
     val typography = ZbirkaTheme.typography
     val spacing = ZbirkaTheme.spacing
+    val sizes = ZbirkaTheme.sizes
     val shapes = ZbirkaTheme.shapes
 
     Row(
@@ -1170,8 +1176,16 @@ private fun DailyRecipeBanner(
                 style = typography.cardTitle,
                 color = colors.bannerText,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(end = spacing.xs),
+                overflow = TextOverflow.Clip,
+                modifier = Modifier
+                    .padding(end = spacing.xs)
+                    .basicMarquee(
+                        iterations = Int.MAX_VALUE,
+                        initialDelayMillis = 1500,
+                        repeatDelayMillis = 1500,
+                        velocity = spacing.lg,
+                        spacing = MarqueeSpacing(sizes.chatAvatarSize),
+                    ),
             )
         }
         Spacer(modifier = Modifier.width(spacing.sm))
@@ -1626,7 +1640,7 @@ private fun RecipeGridCard(
             text = recipe.title,
             style = typography.cardTitle,
             color = colors.ink,
-            maxLines = 2,
+            maxLines = 3,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = spacing.xs),
         )
@@ -1689,8 +1703,15 @@ private fun RecipeListRowCard(
                 text = recipe.title,
                 style = typography.cardTitle,
                 color = colors.ink,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+                maxLines = 1,
+                overflow = TextOverflow.Clip,
+                modifier = Modifier.basicMarquee(
+                    iterations = Int.MAX_VALUE,
+                    initialDelayMillis = 1500,
+                    repeatDelayMillis = 1500,
+                    velocity = spacing.lg,
+                    spacing = MarqueeSpacing(sizes.chatAvatarSize),
+                ),
             )
             Spacer(modifier = Modifier.height(spacing.xxs))
             val servingsText = pluralStringResource(R.plurals.servings_count_plural, recipe.servings, recipe.servings)
@@ -1946,6 +1967,7 @@ private fun EmptyStateCard(
 @Composable
 private fun GeminiApiOnboardingCard(
     onConnectClick: () -> Unit,
+    onImportClick: (() -> Unit)? = null,
     onDismissClick: () -> Unit,
 ) {
     val colors = ZbirkaTheme.colors
@@ -1958,8 +1980,8 @@ private fun GeminiApiOnboardingCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shapes.card)
-            .background(colors.bannerBackground.copy(alpha = 0.55f))
-            .border(sizes.borderThin, colors.accent.copy(alpha = 0.22f), shapes.card)
+            .background(colors.surface)
+            .border(sizes.borderThin, colors.cardBorder, shapes.card)
             .padding(spacing.md),
         verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
@@ -2015,12 +2037,33 @@ private fun GeminiApiOnboardingCard(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (onImportClick != null) {
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = sizes.minTouchTarget)
+                        .clip(shapes.chip)
+                        .background(colors.surface)
+                        .border(sizes.borderThin, colors.outlineStrong, shapes.chip)
+                        .clickable(onClick = onImportClick)
+                        .padding(horizontal = spacing.md, vertical = spacing.xs),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.home_gemini_onboarding_import),
+                        style = typography.button,
+                        color = colors.ink,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
             Box(
                 modifier = Modifier
                     .heightIn(min = sizes.minTouchTarget)
-                    .clip(shapes.button)
+                    .clip(shapes.chip)
                     .background(colors.accent)
                     .clickable(onClick = onConnectClick)
                     .padding(horizontal = spacing.md, vertical = spacing.xs),

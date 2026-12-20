@@ -67,7 +67,20 @@ object ShoppingListMerger : DomainPolicy {
         setOf("кукурудза", "кукурудза консервована", "консервована кукурудза", "солодка кукурудза") to "Кукурудза консервована",
         setOf("горошок", "зелений горошок", "горошок зелений", "горошок консервований", "консервований горошок") to "Горошок консервований",
         setOf("олія", "соняшникова олія", "олія соняшникова", "рослинна олія", "олія рослинна") to "Олія соняшникова",
-        setOf("сіль", "сіль кухонна", "кухонна сіль", "морська сіль", "дрібна сіль") to "Сіль",
+        setOf("сіль", "сіль кухонна", "кухонна сіль", "морська сіль", "дрібна сіль", "солі") to "Сіль",
+        setOf("борошно", "борошна", "пшеничне борошно", "борошно пшеничне") to "Борошно",
+        setOf("вода", "води") to "Вода",
+        setOf("оцет", "оцту") to "Оцет",
+        setOf("цукор", "цукру") to "Цукор",
+        setOf("ванільний цукор", "ванільного цукру") to "Ванільний цукор",
+        setOf("молоко", "молока") to "Молоко",
+        setOf("масло", "масла", "вершкового масла", "вершкове масло", "масло вершкове") to "Вершкове масло",
+        setOf("сметана", "сметани") to "Сметана",
+        setOf("кефір", "кефіру") to "Кефір",
+        setOf("часник", "часнику") to "Часник",
+        setOf("вершки", "вершків") to "Вершки",
+        setOf("олії", "соняшникової олії", "рослинної олії") to "Олія соняшникова",
+        setOf("яєць") to "Яйця",
     ).map { (aliases, display) ->
         aliases.map { UkrainianSearchNormalizer.normalize(it) }.toSet() to display
     }
@@ -280,11 +293,20 @@ object ShoppingListMerger : DomainPolicy {
                 }
             }
 
-            // 3. Deduplicate staple micro-measures (e.g., pinch + to_taste for Salt/Pepper)
-            val pinchOrTaste = list.filter { it.family == UnitFamily.Pinch || it.family == UnitFamily.ToTaste }
-            if (pinchOrTaste.size > 1) {
-                val primary = pinchOrTaste.first()
-                pinchOrTaste.drop(1).forEach { extra ->
+            // 3. Explicit numeric amounts override vague/blank entries for the same ingredient
+            val explicitEntries = list.filterNot(::isVagueOrBlankAccumulator)
+            val vagueEntries = list.filter(::isVagueOrBlankAccumulator)
+            if (explicitEntries.isNotEmpty() && vagueEntries.isNotEmpty()) {
+                val target = explicitEntries.first()
+                vagueEntries.forEach { vague ->
+                    target.sourceRecipeIds += vague.sourceRecipeIds
+                    target.notes += vague.notes
+                    list.remove(vague)
+                }
+            } else if (vagueEntries.size > 1) {
+                // 4. Merge duplicate blank + descriptive/vague entries into a single row
+                val primary = vagueEntries.firstOrNull { !it.customUnitLabel.isNullOrBlank() } ?: vagueEntries.first()
+                vagueEntries.filter { it !== primary }.forEach { extra ->
                     primary.sourceRecipeIds += extra.sourceRecipeIds
                     primary.notes += extra.notes
                     list.remove(extra)
@@ -345,10 +367,14 @@ object ShoppingListMerger : DomainPolicy {
             UkrainianSearchNormalizer.normalize("перець чорний мелений"),
             UkrainianSearchNormalizer.normalize("black pepper"),
         )
+        val defaultRetailCustomUnits = setOf("головка", "пляшка", "пучок", "пачка", "уп")
         val consolidated = consolidateCrossUnitBuckets(buckets)
             .map { normalizeStapleMicroMeasures(it) }
             .fold(mutableListOf<Accumulator>()) { accList, item ->
                 val isSingleRowStaple = item.normalizedName in singleRowStapleNorms
+                val isDefaultRetailPack = item.customUnitLabel in defaultRetailCustomUnits && (item.baseAmount == 1.0)
+                val isOil = SmartUnitSuggestionPolicy.isFryingOilOrFat(item.displayName) ||
+                    item.normalizedName.contains("олі") || item.normalizedName.contains("oil")
                 val existingIdx = if (isSingleRowStaple) {
                     accList.indexOfFirst { it.normalizedName == item.normalizedName }
                 } else {
@@ -362,7 +388,12 @@ object ShoppingListMerger : DomainPolicy {
                     val prev = accList[existingIdx]
                     prev.sourceRecipeIds += item.sourceRecipeIds
                     prev.notes += item.notes
-                    if (!isSingleRowStaple && prev.baseAmount != null && item.baseAmount != null) {
+                    val isDefaultOilConflict = isOil &&
+                        item.family == UnitFamily.VolumeMilliliters &&
+                        (prev.baseAmount == ML_PER_LITER || item.baseAmount == ML_PER_LITER)
+                    if (isDefaultOilConflict) {
+                        prev.baseAmount = ML_PER_LITER
+                    } else if (!isSingleRowStaple && !isDefaultRetailPack && prev.baseAmount != null && item.baseAmount != null) {
                         prev.baseAmount = prev.baseAmount!! + item.baseAmount!!
                     }
                 } else {
@@ -397,61 +428,81 @@ object ShoppingListMerger : DomainPolicy {
         }
     }
 
-    private fun normalizeStapleMicroMeasures(acc: Accumulator): Accumulator {
-        val norm = acc.normalizedName
-        val isSalt = norm == UkrainianSearchNormalizer.normalize("сіль") || norm == "salt"
-        val isGroundPepper = norm == UkrainianSearchNormalizer.normalize("перець чорний мелений") ||
-            norm.contains(UkrainianSearchNormalizer.normalize("перец чорн")) ||
-            norm == "black pepper"
+    private val vagueUnitKeywords = setOf(
+        "за смаком", "для смаження", "для фритюру", "за потреби", "за потребою",
+        "дрібка", "дрібки", "дрібок", "щіпка", "щіпки", "жменя", "жмені",
+        "на кінчику ножа", "трохи",
+        "to taste", "for frying", "for deep frying", "as needed",
+        "pinch", "dash", "handful", "a little",
+    )
 
-        // Salt: always consolidate pinches, spoons, to_taste, or "за потребою" into a single store-ready row
-        if (isSalt && (
-                acc.family == UnitFamily.Pinch ||
-                    acc.family == UnitFamily.ToTaste ||
-                    acc.family == UnitFamily.VolumeTeaspoons ||
-                    acc.family == UnitFamily.Unspecified ||
-                    acc.family is UnitFamily.Custom
-                )
-        ) {
-            return acc.copy(
-                family = UnitFamily.Custom("за потребою"),
-                baseAmount = null,
-                baseAmountMax = null,
-                customUnitLabel = "за потребою",
-            )
+    private fun isVagueOrBlankAccumulator(acc: Accumulator): Boolean {
+        if (acc.family == UnitFamily.Pinch || acc.family == UnitFamily.ToTaste || acc.family == UnitFamily.Unspecified) {
+            return true
         }
+        val label = acc.customUnitLabel?.trim()?.lowercase().orEmpty()
+        if (acc.family is UnitFamily.Custom) {
+            if (label.isEmpty() || label in vagueUnitKeywords || vagueUnitKeywords.any { label.contains(it) }) {
+                return true
+            }
+        }
+        return false
+    }
 
-        // Ground black pepper: cap repeated pinches / packs from multiple recipes to a single 1 pack ("1 уп")
-        if (isGroundPepper && (
-                acc.family == UnitFamily.Pinch ||
-                    acc.family == UnitFamily.ToTaste ||
-                    acc.family == UnitFamily.VolumeTeaspoons ||
-                    (acc.family is UnitFamily.Custom && acc.customUnitLabel?.lowercase() in setOf("уп", "pack"))
-                )
-        ) {
-            return acc.copy(
-                family = UnitFamily.Custom("уп"),
+    private fun resolveMinimalRetailPackage(acc: Accumulator): Accumulator {
+        val norm = acc.normalizedName
+        return when {
+            norm.contains("молок") || norm.contains("milk") -> acc.copy(
+                family = UnitFamily.VolumeMilliliters,
+                baseAmount = ML_PER_LITER,
+                baseAmountMax = null,
+                customUnitLabel = null,
+            )
+            norm.contains("картопл") || norm.contains("potato") -> acc.copy(
+                family = UnitFamily.WeightGrams,
+                baseAmount = GRAMS_PER_KG,
+                baseAmountMax = null,
+                customUnitLabel = null,
+            )
+            SmartUnitSuggestionPolicy.isFryingOilOrFat(acc.displayName) ||
+                norm.contains("олі") || norm.contains("oil") -> acc.copy(
+                family = UnitFamily.VolumeMilliliters,
+                baseAmount = ML_PER_LITER,
+                baseAmountMax = null,
+                customUnitLabel = null,
+            )
+            norm.contains("часник") || norm.contains("garlic") -> acc.copy(
+                family = UnitFamily.Custom("головка"),
                 baseAmount = 1.0,
                 baseAmountMax = null,
-                customUnitLabel = "уп",
+                customUnitLabel = "головка",
             )
-        }
-
-        val isMicro = acc.family == UnitFamily.Pinch ||
-            acc.family == UnitFamily.ToTaste ||
-            (acc.family == UnitFamily.VolumeTeaspoons && (acc.baseAmount ?: 0.0) <= 3.0)
-
-        if (!isMicro) return acc
-
-        return when {
-            SmartUnitSuggestionPolicy.isFryingOilOrFat(acc.displayName) -> acc.copy(
-                family = UnitFamily.Custom("для смаження"),
-                baseAmount = null,
+            norm.contains("оцет") || norm.contains("vinegar") -> acc.copy(
+                family = UnitFamily.Custom("пляшка"),
+                baseAmount = 1.0,
                 baseAmountMax = null,
-                customUnitLabel = "для смаження",
+                customUnitLabel = "пляшка",
             )
-            else -> acc
+            norm.contains("зелен") || norm.contains("кріп") || norm.contains("петруш") ||
+                norm.contains("кінз") || norm.contains("базилік") || norm.contains("herb") ||
+                norm.contains("dill") || norm.contains("parsley") || norm.contains("cilantro") -> acc.copy(
+                family = UnitFamily.Custom("пучок"),
+                baseAmount = 1.0,
+                baseAmountMax = null,
+                customUnitLabel = "пучок",
+            )
+            else -> acc.copy(
+                family = UnitFamily.Custom("пачка"),
+                baseAmount = 1.0,
+                baseAmountMax = null,
+                customUnitLabel = "пачка",
+            )
         }
+    }
+
+    private fun normalizeStapleMicroMeasures(acc: Accumulator): Accumulator {
+        if (!isVagueOrBlankAccumulator(acc)) return acc
+        return resolveMinimalRetailPackage(acc)
     }
 
     private fun accumulateIngredient(
@@ -459,6 +510,7 @@ object ShoppingListMerger : DomainPolicy {
         ingredient: Ingredient,
         recipeId: RecipeId,
     ) {
+        if (RecipeComponentAndSectionPolicy.isSectionDivider(ingredient)) return
         val (canonicalNorm, canonicalDisplay) = canonicalizeIngredientName(ingredient.name)
         val normalizedName = canonicalNorm.ifBlank {
             ingredient.normalizedName.ifBlank { IngredientParser.normalizeIngredientName(ingredient.name) }

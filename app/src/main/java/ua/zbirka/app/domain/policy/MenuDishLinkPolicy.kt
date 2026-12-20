@@ -143,6 +143,36 @@ object MenuDishLinkPolicy : DomainPolicy {
         return if (bestScore >= 0.65) bestMatch else null
     }
 
+    /**
+     * Returns up to [limit] matching non-empty library recipes for live manual dish search
+     * (minimum 2 characters after normalization), ranked with exact/prefix matches first.
+     */
+    fun findMatchingRecipesForQuery(
+        query: String,
+        libraryRecipes: List<Recipe>,
+        limit: Int = 4,
+    ): List<Recipe> {
+        val normQuery = UkrainianSearchNormalizer.normalize(query)
+        if (normQuery.length < 2) return emptyList()
+        return libraryRecipes
+            .asSequence()
+            .filterNot { it.isEmptyStub }
+            .mapNotNull { recipe ->
+                val normTitle = UkrainianSearchNormalizer.normalize(recipe.title)
+                val rank = when {
+                    normTitle == normQuery -> 0
+                    normTitle.startsWith(normQuery) -> 1
+                    normTitle.contains(normQuery) -> 2
+                    else -> return@mapNotNull null
+                }
+                rank to recipe
+            }
+            .sortedWith(compareBy({ it.first }, { it.second.title.length }, { it.second.title.lowercase() }))
+            .map { it.second }
+            .take(limit)
+            .toList()
+    }
+
     fun isDrinksCourse(course: MenuCourse): Boolean {
         val norm = UkrainianSearchNormalizer.normalize(course.title)
         return norm.contains("напо") || norm.contains("drink") || norm.contains("beverag")

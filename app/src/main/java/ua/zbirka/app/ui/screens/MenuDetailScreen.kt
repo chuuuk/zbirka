@@ -30,6 +30,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -39,6 +41,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddShoppingCart
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -341,49 +344,53 @@ fun MenuDetailScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (totalIngredientsCount > 0) {
+                            val buttonShape = RoundedCornerShape(16.dp)
+                            val isAlreadyInShopping = addedCountPill != null
                             Row(
                                 modifier = Modifier
                                     .heightIn(min = sizes.iconControl)
-                                    .clip(shapes.chip)
-                                    .background(if (addedCountPill != null) colors.accent else colors.mascotButtonBackground)
+                                    .clip(buttonShape)
+                                    .background(if (isAlreadyInShopping) colors.accent else colors.mascotButtonBackground)
                                     .border(
                                         sizes.borderThin,
-                                        if (addedCountPill != null) colors.accent else colors.mascotBadgeBorder,
-                                        shapes.chip,
+                                        if (isAlreadyInShopping) colors.accent else colors.mascotBadgeBorder,
+                                        buttonShape,
                                     )
                                     .clickable {
-                                        val count = onAddMenuToGlobalShoppingList(menu)
-                                        if (count > 0) {
-                                            addedCountPill = count
-                                            shoppingToastMessage = if (emptyDishNames.isNotEmpty()) {
-                                                partialToastTemplate
-                                            } else {
-                                                menuAddedToast
-                                            }
-                                            shoppingToastCanOpen = true
+                                        if (isAlreadyInShopping) {
+                                            onOpenShoppingList()
                                         } else {
-                                            shoppingToastMessage = menuEmptyToast
-                                            shoppingToastCanOpen = false
+                                            val count = onAddMenuToGlobalShoppingList(menu)
+                                            if (count > 0) {
+                                                addedCountPill = count
+                                                shoppingToastMessage = if (emptyDishNames.isNotEmpty()) {
+                                                    partialToastTemplate
+                                                } else {
+                                                    menuAddedToast
+                                                }
+                                                shoppingToastCanOpen = true
+                                            } else {
+                                                shoppingToastMessage = menuEmptyToast
+                                                shoppingToastCanOpen = false
+                                            }
                                         }
                                     }
                                     .padding(horizontal = spacing.sm, vertical = spacing.xs),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
                             ) {
-                                if (addedCountPill == null) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.AddShoppingCart,
-                                        contentDescription = null,
-                                        tint = colors.accent,
-                                        modifier = Modifier.size(sizes.iconSm),
-                                    )
-                                }
+                                Icon(
+                                    imageVector = if (isAlreadyInShopping) Icons.Rounded.Check else Icons.Rounded.ShoppingCart,
+                                    contentDescription = null,
+                                    tint = if (isAlreadyInShopping) colors.onAccent else colors.accent,
+                                    modifier = Modifier.size(sizes.iconSm),
+                                )
                                 Text(
-                                    text = addedCountPill?.let {
-                                        stringResource(R.string.menu_added_count_pill, it)
-                                    } ?: stringResource(R.string.menu_add_to_shopping_plus),
+                                    text = stringResource(
+                                        if (isAlreadyInShopping) R.string.action_already_in_shopping else R.string.action_add_to_shopping,
+                                    ),
                                     style = typography.chip,
-                                    color = if (addedCountPill != null) colors.onAccent else colors.accent,
+                                    color = if (isAlreadyInShopping) colors.onAccent else colors.accent,
                                     maxLines = 1,
                                     softWrap = false,
                                 )
@@ -493,7 +500,10 @@ fun MenuDetailScreen(
                                 var reminderEnabled by remember(menu.id) {
                                     mutableStateOf(MenuReminderScheduler.isEnabled(reminderContext, menu.id))
                                 }
-                                val reminderScheduledMsg = stringResource(R.string.menu_reminder_scheduled_toast)
+                                val reminderScheduledMsg = stringResource(
+                                    R.string.menu_reminder_scheduled_toast,
+                                    formattedDate ?: menu.eventDateIso.orEmpty(),
+                                )
                                 val reminderCancelledMsg = stringResource(R.string.menu_reminder_cancelled_toast)
                                 val notifPermissionLauncher = rememberLauncherForActivityResult(
                                     ActivityResultContracts.RequestPermission(),

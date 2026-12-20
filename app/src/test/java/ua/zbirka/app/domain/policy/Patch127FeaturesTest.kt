@@ -101,7 +101,8 @@ class Patch127FeaturesTest {
         assertEquals(1.0, pepper.amount!!, 0.001)
         assertEquals("уп", pepper.customUnit)
         val salt = reduced.first { it.name == "Сіль" }
-        assertEquals("за потребою", salt.customUnit)
+        assertEquals(MeasurementUnit.TSP, salt.unit)
+        assertEquals(2.0, salt.amount!!, 0.001)
 
         // v1.3.5 Offline CulinaryUnitConverter density conversions + drift-free toggle
         val honeyTbsp = CulinaryUnitConverter.convertOnUnitChipTap("50 г", "ст. л.", "Мед")

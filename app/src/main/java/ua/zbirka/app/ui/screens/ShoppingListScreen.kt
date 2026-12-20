@@ -409,6 +409,8 @@ fun ShoppingListScreen(
                                         typography.body
                                     },
                                     color = if (item.isChecked) colors.inkMuted else colors.ink,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
 
@@ -418,6 +420,8 @@ fun ShoppingListScreen(
                                         text = qtyText,
                                         style = typography.cardTitle,
                                         color = if (item.isChecked) colors.inkMuted else colors.ink,
+                                        maxLines = 1,
+                                        softWrap = false,
                                     )
                                 }
 

@@ -100,7 +100,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -333,7 +335,10 @@ private fun ZbirkaAppRoot(
         buildLocalizedContext(baseContext, settings.language)
     }
     val activeLanguageTag = remember(settings.language) {
-        settings.language.languageTag ?: Locale.getDefault().language.ifBlank { "uk" }
+        ua.zbirka.app.domain.policy.LocaleFallbackPolicy.resolveEffectiveLanguageTag(
+            appLocale = settings.language,
+            systemLanguageTag = Locale.getDefault().toLanguageTag(),
+        )
     }
 
     val allRecipes by container.recipeRepository
@@ -486,6 +491,66 @@ private fun ZbirkaAppRoot(
     var apkDownloadState by remember { mutableStateOf<ApkDownloadState>(ApkDownloadState.Idle) }
     var activeDownloadJob by remember { mutableStateOf<Job?>(null) }
     var showHomeApiKeyDialog by remember { mutableStateOf(false) }
+    var homeAiImportedToast by remember { mutableStateOf<String?>(null) }
+    val homeImportAiConfigLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val raw = runCatching {
+                baseContext.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+            }.getOrNull().orEmpty()
+            AiModelConfig.parseFullOrLegacyConfigJson(raw).onSuccess { fullBundle ->
+                val activeProv = fullBundle.resolvedActiveProvider()
+                val restoredProfiles = settings.aiProviderProfiles.toMutableMap()
+                fullBundle.providers.forEach { entry ->
+                    val prov = entry.resolvedProvider() ?: return@forEach
+                    val validKey = entry.resolvedValidApiKey()
+                    if (!validKey.isNullOrBlank()) {
+                        container.secretStore.saveApiKey(prov, validKey)
+                    }
+                    val safePrimary = AiModelConfig.sanitizeModelName(entry.primaryModel, prov)
+                    val safeFallbacks = entry.fallbackModels
+                        .map { AiModelConfig.sanitizeModelName(it, prov) }
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                        .ifEmpty { prov.defaultFallbackModels }
+                    restoredProfiles[prov] = ua.zbirka.app.domain.model.AiProviderProfile(
+                        primaryModel = safePrimary,
+                        fallbackModels = safeFallbacks,
+                        customBaseUrl = entry.customBaseUrl.orEmpty().trim(),
+                        isVerified = restoredProfiles[prov]?.isVerified ?: false,
+                    )
+                }
+                val activeProfile = restoredProfiles[activeProv] ?: settings.profileFor(activeProv)
+                AiModelConfig.setFallbackModels(activeProfile.fallbackModels, activeProv)
+                AiModelConfig.clearSessionWorkingModel()
+                scope.launch {
+                    container.settingsRepository.updateSettings { current ->
+                        current.copy(
+                            aiProvider = activeProv,
+                            aiModelName = activeProfile.primaryModel,
+                            aiFallbackModels = activeProfile.fallbackModels,
+                            aiCustomBaseUrl = activeProfile.customBaseUrl,
+                            aiProviderProfiles = restoredProfiles,
+                            alwaysShowReview = fullBundle.alwaysShowReview ?: current.alwaysShowReview,
+                        )
+                    }
+                }
+                apiKeyRevision += 1
+                homeAiImportedToast = localizedContext.getString(R.string.home_gemini_onboarding_imported_toast)
+                AppEventLogger.log("AI_CONFIG", "Imported AI keys from Home onboarding card (active=${activeProv.id})")
+            }.onFailure { err ->
+                homeAiImportedToast = localizedContext.getString(R.string.settings_ai_config_import_failed)
+                AppEventLogger.log("AI_CONFIG", "Home AI config import failed: ${err.message}")
+            }
+        }
+    }
+    LaunchedEffect(homeAiImportedToast) {
+        if (homeAiImportedToast != null) {
+            delay(3_200L)
+            homeAiImportedToast = null
+        }
+    }
 
     fun startInAppUpdate(release: AppReleaseInfo) {
         val apkUrl = release.downloadUrl
@@ -1412,6 +1477,8 @@ private fun ZbirkaAppRoot(
 
     val providedLocals = buildList {
         add(LocalContext provides localizedContext)
+        add(LocalConfiguration provides localizedContext.resources.configuration)
+        add(LocalResources provides localizedContext.resources)
         if (activityResultRegistryOwner != null) {
             add(LocalActivityResultRegistryOwner provides activityResultRegistryOwner)
         }
@@ -1901,6 +1968,9 @@ private fun ZbirkaAppRoot(
                                                 },
                                                 onSettingsClick = { backStack = backStack.push(ZbirkaRoute.Settings) },
                                                 onConnectGeminiClick = { showHomeApiKeyDialog = true },
+                                                onImportGeminiClick = {
+                                                    runCatching { homeImportAiConfigLauncher.launch(arrayOf("application/json", "*/*")) }
+                                                },
                                                 onDismissGeminiOnboarding = {
                                                     scope.launch {
                                                         container.settingsRepository.updateSettings {
@@ -2020,6 +2090,22 @@ private fun ZbirkaAppRoot(
                                         )
                                     }
                                 },
+                                onGroupSectionsWithAi = { draft ->
+                                    runAcrossConfiguredProviders { prov, key, model, fallbacks, baseUrl ->
+                                        container.geminiAiImportClient.groupRecipeIntoSections(
+                                            apiKey = key,
+                                            modelName = model,
+                                            draft = draft,
+                                            targetLanguageTag = activeLanguageTag,
+                                            provider = prov,
+                                            customBaseUrl = baseUrl,
+                                            fallbackModels = fallbacks,
+                                        )
+                                    }
+                                },
+                                onAskInChat = { _ ->
+                                    backStack = backStack.push(ZbirkaRoute.AiCookingChat)
+                                },
                                 onOpenAiMenu = {
                                     aiMenuAnchor = AiMenuAnchor.TOP_END
                                     showAiActionSheet = true
@@ -2061,6 +2147,27 @@ private fun ZbirkaAppRoot(
                                         imageUrl = imageUrl,
                                         mediaStorage = container.mediaStorage,
                                     )
+                                },
+                                onGroupSectionsWithAi = { draft ->
+                                    runAcrossConfiguredProviders { prov, key, model, fallbacks, baseUrl ->
+                                        container.geminiAiImportClient.groupRecipeIntoSections(
+                                            apiKey = key,
+                                            modelName = model,
+                                            draft = draft,
+                                            targetLanguageTag = activeLanguageTag,
+                                            provider = prov,
+                                            customBaseUrl = baseUrl,
+                                            fallbackModels = fallbacks,
+                                        )
+                                    }
+                                },
+                                onGenerateFromPlainText = { plainText ->
+                                    container.aiImportRepository.importRecipe(
+                                        AiImportInput.RawText(
+                                            text = plainText,
+                                            sourceUrl = route.reviewDraft.draft.sourceUrl,
+                                        ),
+                                    ).map { it.draft }
                                 },
                                 onRegenerateWithCaption = if (
                                     route.reviewDraft.draft.sourceType == SourceType.VIDEO ||
@@ -2359,6 +2466,20 @@ private fun ZbirkaAppRoot(
                                     container.backupRepository.restoreBackupJson(rawJson).also { res ->
                                         res.onSuccess {
                                             AppEventLogger.log("BACKUP", "Restored backup (+${it.recipesAdded} recipes, +${it.menusAdded} menus)")
+                                        }
+                                    }
+                                },
+                                onExportBackupZip = { outputStream ->
+                                    container.backupRepository.exportBackupZip(outputStream).also { res ->
+                                        res.onSuccess {
+                                            AppEventLogger.log("BACKUP", "Exported ZIP backup (${it.recipeCount} recipes, ${it.menuCount} menus)")
+                                        }
+                                    }
+                                },
+                                onRestoreBackupZip = { inputStream ->
+                                    container.backupRepository.restoreBackupZip(inputStream).also { res ->
+                                        res.onSuccess {
+                                            AppEventLogger.log("BACKUP", "Restored ZIP backup (+${it.recipesAdded} recipes, +${it.menusAdded} menus)")
                                         }
                                     }
                                 },
@@ -2915,6 +3036,7 @@ private fun ZbirkaAppRoot(
                                                     provider = settings.aiProvider,
                                                     customBaseUrl = settings.aiCustomBaseUrl,
                                                     fallbackModels = activeFallbacks,
+                                                    libraryRecipes = allRecipes.filterNot { it.isEmptyStub }.map { it.id.value to it.title },
                                                 )
                                             } finally {
                                                 photoFile?.delete()
@@ -3137,6 +3259,7 @@ private fun ZbirkaAppRoot(
                                                 provider = prov,
                                                 customBaseUrl = baseUrl,
                                                 fallbackModels = fallbacks,
+                                                libraryRecipes = visibleLibraryRecipes.filterNot { it.isEmptyStub }.map { it.id.value to it.title },
                                             )
                                         }.map { plan ->
                                             val isUk = activeLanguageTag.startsWith("uk")
@@ -3162,13 +3285,18 @@ private fun ZbirkaAppRoot(
                                                         note = ingDto.note?.trim()?.takeIf { it.isNotEmpty() },
                                                     )
                                                 }
-                                                val matched = ua.zbirka.app.domain.policy.MenuDishLinkPolicy.findBestMatchingRecipe(cleanTitle, visibleLibraryRecipes)
+                                                val matchedById = dishDto.matchedRecipeId
+                                                    ?.trim()
+                                                    ?.takeIf { it.isNotEmpty() }
+                                                    ?.let { id -> visibleLibraryRecipes.firstOrNull { !it.isEmptyStub && it.id.value == id } }
+                                                val matched = matchedById
+                                                    ?: ua.zbirka.app.domain.policy.MenuDishLinkPolicy.findBestMatchingRecipe(cleanTitle, visibleLibraryRecipes)
                                                 if (matched != null) {
                                                     ua.zbirka.app.domain.model.MenuDish(
                                                         recipeId = matched.id,
                                                         order = idx + 1,
                                                         servingsOverride = if (dishDto.isPortioned == true) guests else null,
-                                                        ingredients = parsedIngs,
+                                                        ingredients = parsedIngs.ifEmpty { matched.allIngredients },
                                                         isPortionedOverride = dishDto.isPortioned,
                                                     )
                                                 } else {
@@ -3626,15 +3754,21 @@ private fun ZbirkaAppRoot(
                                     val submitted = rawRecipeInput.trim()
                                     showPasteTextAiDialog = false
                                     if (submitted.isNotEmpty()) {
-                                        runAiImport(
-                                            input = AiImportInput.RawText(submitted),
-                                            retryAction = {
-                                                runAiImport(
-                                                    input = AiImportInput.RawText(submitted),
-                                                    retryAction = {},
-                                                )
-                                            },
-                                        )
+                                        val isBareUrl = Regex("^https?://\\S+$", RegexOption.IGNORE_CASE).matches(submitted) &&
+                                            android.webkit.URLUtil.isValidUrl(submitted)
+                                        if (isBareUrl) {
+                                            processLinkOrTextInput(submitted)
+                                        } else {
+                                            runAiImport(
+                                                input = AiImportInput.RawText(submitted),
+                                                retryAction = {
+                                                    runAiImport(
+                                                        input = AiImportInput.RawText(submitted),
+                                                        retryAction = {},
+                                                    )
+                                                },
+                                            )
+                                        }
                                     }
                                 },
                             ) {
@@ -3885,12 +4019,43 @@ private fun ZbirkaAppRoot(
                             )
                         },
                         text = {
-                            Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
-                                Text(
-                                    text = stringResource(R.string.home_gemini_onboarding_body),
-                                    style = typography.caption,
-                                    color = colors.inkMuted,
+                            val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+                            val step1Prefix = stringResource(R.string.home_api_key_step_1_prefix)
+                            val step1Link = stringResource(R.string.home_api_key_step_1_link)
+                            val step1Suffix = stringResource(R.string.home_api_key_step_1_suffix)
+                            val step1Text = androidx.compose.ui.text.buildAnnotatedString {
+                                append(step1Prefix)
+                                pushStyle(
+                                    androidx.compose.ui.text.SpanStyle(
+                                        color = colors.accent,
+                                        textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline,
+                                    ),
                                 )
+                                append(step1Link)
+                                pop()
+                                append(step1Suffix)
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(spacing.xxs)) {
+                                    Text(
+                                        text = step1Text,
+                                        style = typography.caption,
+                                        color = colors.inkMuted,
+                                        modifier = Modifier.clickable {
+                                            runCatching { uriHandler.openUri("https://aistudio.google.com/apikey") }
+                                        },
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.home_api_key_step_2),
+                                        style = typography.caption,
+                                        color = colors.inkMuted,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.home_api_key_step_3),
+                                        style = typography.caption,
+                                        color = colors.inkMuted,
+                                    )
+                                }
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -4259,17 +4424,46 @@ private fun ZbirkaAppRoot(
                 }
 
                 ZbirkaSplashOverlay(visible = splashState.shouldShowSplash)
+
+                val homeToast = homeAiImportedToast
+                AnimatedVisibility(
+                    visible = homeToast != null,
+                    enter = fadeIn(tween(ZbirkaMotion.MICRO_TRANSITION_MS)) +
+                        slideInVertically(
+                            animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
+                            initialOffsetY = { -it },
+                        ),
+                    exit = fadeOut(tween(ZbirkaMotion.MICRO_TRANSITION_MS)) +
+                        slideOutVertically(
+                            animationSpec = tween(ZbirkaMotion.MICRO_TRANSITION_MS, easing = FastOutSlowInEasing),
+                            targetOffsetY = { -it },
+                        ),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(
+                            top = ZbirkaTheme.spacing.md,
+                            start = ZbirkaTheme.spacing.screenHorizontal,
+                            end = ZbirkaTheme.spacing.screenHorizontal,
+                        ),
+                ) {
+                    ZbirkaNotificationBanner(
+                        message = homeToast.orEmpty(),
+                        mascotMood = StrawberryMascotMood.CELEBRATE,
+                        useThemeAccentMascot = true,
+                    )
+                }
             }
         }
     }
 }
 
 private fun buildLocalizedContext(base: Context, locale: AppLocale): Context {
-    val targetLocale = when (locale) {
-        AppLocale.System -> Locale.getDefault()
-        AppLocale.Ukrainian -> Locale.forLanguageTag("uk")
-        AppLocale.English -> Locale.forLanguageTag("en")
-    }
+    val effectiveTag = ua.zbirka.app.domain.policy.LocaleFallbackPolicy.resolveEffectiveLanguageTag(
+        appLocale = locale,
+        systemLanguageTag = Locale.getDefault().toLanguageTag(),
+    )
+    val targetLocale = Locale.forLanguageTag(effectiveTag)
     val config = Configuration(base.resources.configuration).apply {
         setLocale(targetLocale)
     }

@@ -227,6 +227,8 @@ fun SettingsScreen(
     },
     onExportBackup: suspend () -> Result<BackupExportResult> = { Result.failure(IllegalStateException("Unavailable")) },
     onRestoreBackup: suspend (String) -> Result<BackupRestoreSummary> = { Result.failure(IllegalStateException("Unavailable")) },
+    onExportBackupZip: (suspend (java.io.OutputStream) -> Result<BackupExportResult>)? = null,
+    onRestoreBackupZip: (suspend (java.io.InputStream) -> Result<BackupRestoreSummary>)? = null,
     onOpenEngineeringMenu: () -> Unit = {},
     onCheckForUpdates: suspend () -> UpdateCheckResult = { UpdateCheckResult.UpToDate(BuildConfig.VERSION_NAME) },
     onUpdateAvailable: (AppReleaseInfo) -> Unit = {},
@@ -284,7 +286,7 @@ fun SettingsScreen(
     var showAboutInfoDialog by remember { mutableStateOf(false) }
     var showEngineeringMenu by remember { mutableStateOf(false) }
     var backupStatusMessage by remember { mutableStateOf<String?>(null) }
-    var pendingRestoreJson by remember { mutableStateOf<String?>(null) }
+    var pendingRestoreBytes by remember { mutableStateOf<ByteArray?>(null) }
     var isCheckingUpdates by remember { mutableStateOf(false) }
     var updateStatusMessage by remember { mutableStateOf<String?>(null) }
     val tapDetector = remember { EngineeringTapDetector() }
@@ -391,27 +393,46 @@ fun SettingsScreen(
     }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json"),
+        contract = ActivityResultContracts.CreateDocument("application/zip"),
     ) { uri: Uri? ->
         if (uri != null) {
             scope.launch {
-                val res = onExportBackup()
-                res.onSuccess { exported ->
-                    runCatching {
-                        context.contentResolver.openOutputStream(uri)?.use { out ->
-                            out.write(exported.payloadJson.toByteArray(Charsets.UTF_8))
-                        } ?: error("Cannot open destination")
-                    }.onSuccess {
-                        backupStatusMessage = context.getString(
-                            R.string.settings_backup_exported_msg,
-                            exported.recipeCount,
-                            exported.menuCount,
-                        )
+                val zipExporter = onExportBackupZip
+                if (zipExporter != null) {
+                    val outStream = runCatching { context.contentResolver.openOutputStream(uri) }.getOrNull()
+                    if (outStream == null) {
+                        backupStatusMessage = context.getString(R.string.settings_backup_error_msg)
+                    } else {
+                        val res = runCatching { outStream.use { zipExporter(it).getOrThrow() } }
+                        res.onSuccess { exported ->
+                            backupStatusMessage = context.getString(
+                                R.string.settings_backup_exported_msg,
+                                exported.recipeCount,
+                                exported.menuCount,
+                            )
+                        }.onFailure {
+                            backupStatusMessage = context.getString(R.string.settings_backup_error_msg)
+                        }
+                    }
+                } else {
+                    val res = onExportBackup()
+                    res.onSuccess { exported ->
+                        runCatching {
+                            context.contentResolver.openOutputStream(uri)?.use { out ->
+                                out.write(exported.payloadJson.toByteArray(Charsets.UTF_8))
+                            } ?: error("Cannot open destination")
+                        }.onSuccess {
+                            backupStatusMessage = context.getString(
+                                R.string.settings_backup_exported_msg,
+                                exported.recipeCount,
+                                exported.menuCount,
+                            )
+                        }.onFailure {
+                            backupStatusMessage = context.getString(R.string.settings_backup_error_msg)
+                        }
                     }.onFailure {
                         backupStatusMessage = context.getString(R.string.settings_backup_error_msg)
                     }
-                }.onFailure {
-                    backupStatusMessage = context.getString(R.string.settings_backup_error_msg)
                 }
             }
         }
@@ -421,13 +442,13 @@ fun SettingsScreen(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri: Uri? ->
         if (uri != null) {
-            val raw = runCatching {
-                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+            val bytes = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
             }.getOrNull()
-            if (raw.isNullOrBlank()) {
+            if (bytes == null || bytes.isEmpty()) {
                 backupStatusMessage = context.getString(R.string.settings_backup_error_msg)
             } else {
-                pendingRestoreJson = raw
+                pendingRestoreBytes = bytes
             }
         }
     }
@@ -1454,7 +1475,7 @@ fun SettingsScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
-                                        val fileName = "zbirka-backup-${LocalDate.now()}.json"
+                                        val fileName = "zbirka-backup-${LocalDate.now()}.zip"
                                         runCatching { exportBackupLauncher.launch(fileName) }
                                             .onFailure { err ->
                                                 AppEventLogger.logException("BACKUP", "CreateDocument launcher failed", err)
@@ -1497,7 +1518,7 @@ fun SettingsScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
-                                        runCatching { importBackupLauncher.launch(arrayOf("application/json", "text/*", "*/*")) }
+                                        runCatching { importBackupLauncher.launch(arrayOf("application/zip", "application/json", "application/octet-stream", "*/*")) }
                                             .onFailure { err ->
                                                 AppEventLogger.logException("BACKUP", "OpenDocument launcher failed", err)
                                                 backupStatusMessage = context.getString(R.string.settings_backup_error_msg)
@@ -1834,10 +1855,10 @@ fun SettingsScreen(
                 )
             }
 
-            val restorePayload = pendingRestoreJson
-            if (restorePayload != null) {
+            val restoreBytes = pendingRestoreBytes
+            if (restoreBytes != null) {
                 AlertDialog(
-                    onDismissRequest = { pendingRestoreJson = null },
+                    onDismissRequest = { pendingRestoreBytes = null },
                     containerColor = colors.surface,
                     title = {
                         Text(
@@ -1856,9 +1877,15 @@ fun SettingsScreen(
                     confirmButton = {
                         TextButton(
                             onClick = {
-                                pendingRestoreJson = null
+                                pendingRestoreBytes = null
                                 scope.launch {
-                                    onRestoreBackup(restorePayload)
+                                    val isZip = ua.zbirka.app.data.local.backup.ZipBackupArchiver.isZipArchive(restoreBytes)
+                                    val result = if (isZip && onRestoreBackupZip != null) {
+                                        onRestoreBackupZip(java.io.ByteArrayInputStream(restoreBytes))
+                                    } else {
+                                        onRestoreBackup(restoreBytes.toString(Charsets.UTF_8))
+                                    }
+                                    result
                                         .onSuccess { summary ->
                                             backupStatusMessage = context.getString(
                                                 R.string.settings_backup_restored_msg,
@@ -1881,7 +1908,7 @@ fun SettingsScreen(
                         }
                     },
                     dismissButton = {
-                        TextButton(onClick = { pendingRestoreJson = null }) {
+                        TextButton(onClick = { pendingRestoreBytes = null }) {
                             Text(
                                 text = stringResource(R.string.action_cancel),
                                 style = typography.button,

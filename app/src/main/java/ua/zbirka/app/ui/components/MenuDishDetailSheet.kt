@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.ShoppingCart
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -124,6 +125,7 @@ fun MenuDishDetailSheet(
     onUpdateDishMeta: ((isPortionedOverride: Boolean?, servingsOverride: Int?) -> Unit)? = null,
     onOpenLinkedRecipe: ((Recipe) -> Unit)?,
     onAddDishToGlobalShoppingList: ((dishTitle: String, ingredients: List<Ingredient>) -> Unit)? = null,
+    onOpenShoppingList: (() -> Unit)? = null,
     onSaveDishToRecipes: ((dishTitle: String, ingredients: List<Ingredient>, servings: Int) -> Unit)? = null,
     onGenerateDishIngredients: (suspend (dishName: String, guests: Int) -> Result<List<Ingredient>>)?,
 ) {
@@ -348,7 +350,7 @@ fun MenuDishDetailSheet(
         newIngQty = ""
     }
 
-    val guestsText = pluralStringResource(R.plurals.menu_guests_genitive_plural, effectiveGuests, effectiveGuests)
+    val servingsText = pluralStringResource(R.plurals.menu_servings_genitive_plural, effectiveGuests, effectiveGuests)
     val ingredientsCountText = pluralStringResource(
         R.plurals.dish_ingredients_count_plural,
         liveIngredients.size,
@@ -494,7 +496,7 @@ fun MenuDishDetailSheet(
                         text = if (isPortionedDraft) {
                             stringResource(
                                 R.string.menu_dish_subtitle_calc,
-                                guestsText,
+                                servingsText,
                                 ingredientsCountText,
                             )
                         } else {
@@ -686,29 +688,45 @@ fun MenuDishDetailSheet(
                     }
 
                     if (canSendToShopping && onAddDishToGlobalShoppingList != null) {
+                        val isDishAddedToShopping = dishShoppingToast != null
+                        val dishShoppingShape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)
                         Row(
                             modifier = Modifier
-                                .clip(shapes.chip)
-                                .background(colors.background)
-                                .border(sizes.borderThin, colors.cardBorder, shapes.chip)
+                                .clip(dishShoppingShape)
+                                .background(if (isDishAddedToShopping) colors.accent else colors.background)
+                                .border(
+                                    sizes.borderThin,
+                                    if (isDishAddedToShopping) colors.accent else colors.cardBorder,
+                                    dishShoppingShape,
+                                )
                                 .clickable {
-                                    onAddDishToGlobalShoppingList(activeDishLabel, liveIngredients)
-                                    dishShoppingToast = dishAddedMsg
+                                    if (isDishAddedToShopping) {
+                                        onDismiss()
+                                        onOpenShoppingList?.invoke()
+                                    } else {
+                                        val realIngredients = liveIngredients.filterNot {
+                                            ua.zbirka.app.domain.policy.RecipeComponentAndSectionPolicy.isSectionDivider(it)
+                                        }
+                                        onAddDishToGlobalShoppingList(activeDishLabel, realIngredients)
+                                        dishShoppingToast = dishAddedMsg
+                                    }
                                 }
                                 .padding(horizontal = spacing.sm, vertical = spacing.xs),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.ShoppingCart,
+                                imageVector = if (isDishAddedToShopping) Icons.Rounded.Check else Icons.Rounded.ShoppingCart,
                                 contentDescription = null,
-                                tint = colors.accent,
+                                tint = if (isDishAddedToShopping) colors.onAccent else colors.accent,
                                 modifier = Modifier.size(sizes.iconSm),
                             )
                             Text(
-                                text = stringResource(R.string.menu_dish_add_to_shopping_clear),
+                                text = stringResource(
+                                    if (isDishAddedToShopping) R.string.action_already_in_shopping else R.string.action_add_to_shopping,
+                                ),
                                 style = typography.chip,
-                                color = colors.ink,
+                                color = if (isDishAddedToShopping) colors.onAccent else colors.ink,
                                 maxLines = 1,
                                 softWrap = false,
                             )

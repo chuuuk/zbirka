@@ -47,7 +47,9 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import ua.zbirka.app.R
 import ua.zbirka.app.domain.model.Ingredient
+import ua.zbirka.app.domain.model.Recipe
 import ua.zbirka.app.domain.policy.IngredientParser
+import ua.zbirka.app.domain.policy.RecipeComponentAndSectionPolicy
 import ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy
 import ua.zbirka.app.domain.policy.UkrainianSearchNormalizer
 import ua.zbirka.app.domain.policy.UnitTokenNormalizer
@@ -68,6 +70,7 @@ import java.util.UUID
 fun NewIngredientSheet(
     isUkrainian: Boolean,
     suggestedLibraryNames: List<String> = emptyList(),
+    availableRecipes: List<Recipe> = emptyList(),
     onAddIngredient: (Ingredient) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -362,6 +365,63 @@ fun NewIngredientSheet(
                                     softWrap = false,
                                 )
                             }
+                        }
+                    }
+                }
+            }
+
+            // Optional: Link an existing recipe from the Zbirka library as an ingredient/component
+            val matchingRecipes = remember(nameInput, availableRecipes) {
+                val norm = UkrainianSearchNormalizer.normalize(nameInput)
+                if (norm.length < 2 || availableRecipes.isEmpty()) {
+                    emptyList()
+                } else {
+                    availableRecipes
+                        .asSequence()
+                        .filterNot { it.isEmptyStub }
+                        .filter { UkrainianSearchNormalizer.normalize(it.title).contains(norm) }
+                        .take(3)
+                        .toList()
+                }
+            }
+            if (matchingRecipes.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.ingredient_pick_from_zbirka),
+                    style = typography.caption,
+                    color = colors.inkMuted,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                ) {
+                    matchingRecipes.forEach { linkedRecipe ->
+                        Row(
+                            modifier = Modifier
+                                .clip(shapes.chip)
+                                .background(colors.mascotButtonBackground)
+                                .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
+                                .clickable {
+                                    onAddIngredient(RecipeComponentAndSectionPolicy.createLinkedRecipeIngredient(linkedRecipe))
+                                    nameInput = ""
+                                    amountInput = ""
+                                    onDismiss()
+                                }
+                                .padding(horizontal = spacing.sm, vertical = spacing.xxs),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+                        ) {
+                            Text(
+                                text = linkedRecipe.title,
+                                style = typography.chip,
+                                color = colors.ink,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = stringResource(R.string.ingredient_from_zbirka_badge),
+                                style = typography.caption,
+                                color = colors.accent,
+                                maxLines = 1,
+                            )
                         }
                     }
                 }

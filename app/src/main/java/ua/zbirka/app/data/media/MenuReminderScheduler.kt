@@ -15,6 +15,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import ua.zbirka.app.MainActivity
 import ua.zbirka.app.R
+import ua.zbirka.app.data.local.AppEventLogger
 import ua.zbirka.app.domain.model.Menu
 import ua.zbirka.app.domain.model.MenuId
 import ua.zbirka.app.domain.model.Recipe
@@ -83,7 +84,11 @@ object MenuReminderScheduler {
     ) {
         cancelForMenu(context, menu.id)
         val iso = menu.eventDateIso?.trim().orEmpty()
-        val eventDate = runCatching { LocalDate.parse(iso) }.getOrNull() ?: return
+        val eventDate = runCatching { LocalDate.parse(iso) }.getOrNull()
+        if (eventDate == null) {
+            AppEventLogger.log("REMINDER", "Skipped scheduling for '${menu.title}': missing or invalid event date ('$iso')")
+            return
+        }
         val zone = ZoneId.systemDefault()
         val nowMs = System.currentTimeMillis()
         // Assume event prep day target at 12:00 local time on eventDate
@@ -92,7 +97,13 @@ object MenuReminderScheduler {
         val hasMeat = MenuDishLinkPolicy.hasMeatOrFish(menu, recipesById)
         val hasMakeAhead = MenuDishLinkPolicy.hasMakeAheadSaladsOrCakes(menu, recipesById)
 
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+        if (alarmManager == null) {
+            AppEventLogger.log("REMINDER", "Skipped scheduling for '${menu.title}': AlarmManager unavailable")
+            return
+        }
+
+        var scheduledCount = 0
 
         // 1. 24 hours before event: thawing reminder (or general prep reminder if neither meat nor make-ahead)
         val thawTriggerMs = eventNoonMs - 24L * 60L * 60L * 1000L
@@ -111,6 +122,8 @@ object MenuReminderScheduler {
                 title = context.getString(R.string.menu_reminder_notif_title, menu.title),
                 body = body,
             )
+            scheduledCount++
+            AppEventLogger.log("REMINDER", "Scheduled slot 1 reminder for '${menu.title}' at ${java.util.Date(thawTriggerMs)}")
         }
 
         // 2. Evening before (~18 hours before event noon = 18:00 the day before): salads/cakes prep
@@ -125,6 +138,12 @@ object MenuReminderScheduler {
                 title = context.getString(R.string.menu_reminder_notif_title, menu.title),
                 body = context.getString(R.string.menu_reminder_prep_body, menu.title),
             )
+            scheduledCount++
+            AppEventLogger.log("REMINDER", "Scheduled slot 2 reminder for '${menu.title}' at ${java.util.Date(eveningTriggerMs)}")
+        }
+
+        if (scheduledCount == 0) {
+            AppEventLogger.log("REMINDER", "Skipped scheduling for '${menu.title}': all trigger times are in the past")
         }
     }
 
@@ -143,6 +162,7 @@ object MenuReminderScheduler {
                 pi.cancel()
             }
         }
+        AppEventLogger.log("REMINDER", "Canceled reminders for menu '${menuId.value}'")
     }
 
     fun clearAndCancelForMenu(context: Context, menuId: MenuId) {

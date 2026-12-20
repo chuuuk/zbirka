@@ -141,6 +141,18 @@ data class GeminiConflictDto(
 )
 
 @Serializable
+data class GeminiRecipeSectionGroupDto(
+    val title: String = "",
+    val ingredientIds: List<String> = emptyList(),
+    val stepOrders: List<Int> = emptyList(),
+)
+
+@Serializable
+data class GeminiRecipeSectionPlanDto(
+    val sections: List<GeminiRecipeSectionGroupDto> = emptyList(),
+)
+
+@Serializable
 data class GeminiMenuPlanDto(
     val title: String? = null,
     val eventDateIso: String? = null,
@@ -155,6 +167,7 @@ data class GeminiMenuPlanDto(
 @Serializable
 data class GeminiMenuDishDto(
     val title: String = "",
+    val matchedRecipeId: String? = null,
     val portionHint: String? = null,
     val portionMultiplier: Double? = null,
     val isPortioned: Boolean? = null,
@@ -596,6 +609,8 @@ class GeminiAiImportClient : AiImportClient {
             conflicts ([{target: "INGREDIENT"|"STEP"|"GENERAL", targetIndex, message, suggestedValue}]),
             detectedMenu ({title, eventDateIso, guestCount, notes, courses: [{title, dishTitles: string[]}]} | null).
             Flag any ambiguous or mismatched amounts (e.g. spoken vs on-screen text) with confidence "LOW" and a concise conflictNote in $targetLang.
+            Section rule: only create ingredientGroups or step titles when a dish genuinely has distinct standalone components (e.g. Dough/Crust, Filling, Cream, Sauce, Side dish, Assembly). NEVER create action-based subheaders for individual steps. Keep simple linear dishes flat with no section dividers.
+            Ingredient grammar rule: always convert ingredient names to nominative singular case in Ukrainian (e.g. "Борошна" -> "Борошно", "Масла" -> "Масло", "Води" -> "Вода", "Оцту" -> "Оцет", "Солі" -> "Сіль", "Цукру" -> "Цукор", "Ванільного цукру" -> "Ванільний цукор", "Молока" -> "Молоко") and base form in English. Do not alter amounts or units.
         """.trimIndent()
     }
 
@@ -603,10 +618,16 @@ class GeminiAiImportClient : AiImportClient {
         rawListOrOccasion: String,
         libraryRecipeTitles: List<String>,
         targetLanguageTag: String,
+        libraryRecipes: List<Pair<String, String>> = emptyList(),
     ): String {
         val isUk = targetLanguageTag.lowercase().startsWith("uk")
         val targetLang = if (isUk) "Ukrainian (uk)" else "English (en)"
         val defaultCourses = if (isUk) "Закуски, Основні, Десерти, Напої" else "Starters, Mains, Desserts, Drinks"
+        val libraryListing = if (libraryRecipes.isNotEmpty()) {
+            libraryRecipes.take(100).joinToString("; ") { (id, title) -> "$id: $title" }
+        } else {
+            libraryRecipeTitles.take(100).joinToString("; ")
+        }.ifBlank { "(empty library)" }
         return """
             You are an expert culinary planner. Output strictly in natural, idiomatic $targetLang.
             The user is creating an occasion menu. Their input may be:
@@ -619,10 +640,10 @@ class GeminiAiImportClient : AiImportClient {
             - Separate volume/portion qualifiers from dish titles into portionHint and portionMultiplier (e.g. "Олів'є трошки" -> title "Олів'є", portionHint "трошки", portionMultiplier 0.5; "багато" -> portionMultiplier 1.5; "подвійна порція" -> portionMultiplier 2.0). Never create a dish literally named "Олів'є трошки" or invent an unrelated dish.
             - Cleanly expand shorthand and fix common typos (e.g. "Курка запеч" -> "Курка запечена", "Цезарь" -> "Цезар", "Олівє" -> "Олів'є").
             Organize dishes across courses such as: $defaultCourses.
-            When a dish matches one of the user's existing library recipes, prefer the exact library title from this list:
-            ${libraryRecipeTitles.take(100).joinToString("; ").ifBlank { "(empty library)" }}
+            When a dish matches one of the user's existing library recipes below, prefer its exact library title AND return its exact ID in "matchedRecipeId" (otherwise set "matchedRecipeId" to null):
+            $libraryListing
             Return ONLY valid JSON:
-            {"title": string, "eventDateIso": string|null, "guestCount": int, "notes": string, "courses": [{"title": string, "dishTitles": string[], "dishes": [{"title": string, "portionHint": string|null, "portionMultiplier": number|null, "isPortioned": boolean, "ingredients": [{"name": string, "amount": number|null, "unit": string|null}]}]}]}
+            {"title": string, "eventDateIso": string|null, "guestCount": int, "notes": string, "courses": [{"title": string, "dishTitles": string[], "dishes": [{"title": string, "matchedRecipeId": string|null, "portionHint": string|null, "portionMultiplier": number|null, "isPortioned": boolean, "ingredients": [{"name": string, "amount": number|null, "unit": string|null}]}]}]}
             Every course must include at least one dish. Never return empty courses.
             User input:
             $rawListOrOccasion
@@ -831,11 +852,17 @@ class GeminiAiImportClient : AiImportClient {
         provider: AiProvider = AiProvider.GEMINI,
         customBaseUrl: String = "",
         fallbackModels: List<String> = AiModelConfig.getFallbackModels(),
+        libraryRecipes: List<Pair<String, String>> = emptyList(),
     ): Result<GeminiMenuPlanDto> = withContext(Dispatchers.IO) {
         runCatching {
             val safeModel = AiModelConfig.sanitizeModelName(modelName, provider)
             AppEventLogger.log("AI", "Generating menu plan via ${provider.id}/$safeModel ($targetLanguageTag)")
-            val prompt = buildMenuGenerationPrompt(rawListText, libraryRecipeTitles, targetLanguageTag)
+            val prompt = buildMenuGenerationPrompt(
+                rawListOrOccasion = rawListText,
+                libraryRecipeTitles = libraryRecipeTitles,
+                targetLanguageTag = targetLanguageTag,
+                libraryRecipes = libraryRecipes,
+            )
 
             val text = invokeProviderTextOrMultimodal(
                 provider = provider,
@@ -903,6 +930,73 @@ class GeminiAiImportClient : AiImportClient {
                 logCategory = "CHAT",
             )
             CookingChatFormatter.parseAnswer(rawAnswer, isFollowUp = isFollowUp)
+        }
+    }
+
+    /**
+     * Groups a recipe's existing ingredients and steps into distinct standalone dish components
+     * (e.g. Layers / Cream / Assembly or Meat / Sauce / Side dish) via safe ID-mapping.
+     * Never invents or drops items. Returns an empty plan for simple linear dishes.
+     */
+    suspend fun groupRecipeIntoSections(
+        apiKey: String,
+        modelName: String,
+        draft: RecipeDraft,
+        targetLanguageTag: String,
+        provider: AiProvider = AiProvider.GEMINI,
+        customBaseUrl: String = "",
+        fallbackModels: List<String> = AiModelConfig.getFallbackModels(),
+    ): Result<GeminiRecipeSectionPlanDto> = withContext(Dispatchers.IO) {
+        runCatching {
+            val isUk = targetLanguageTag.lowercase().startsWith("uk")
+            val targetLang = if (isUk) "Ukrainian (uk)" else "English (en)"
+            val safeModel = AiModelConfig.sanitizeModelName(modelName, provider)
+            val flatIngs = draft.ingredientGroups.flatMap { it.ingredients }
+                .filterNot { ua.zbirka.app.domain.policy.RecipeComponentAndSectionPolicy.isSectionDivider(it) }
+            if (flatIngs.isEmpty() && draft.steps.isEmpty()) {
+                return@runCatching GeminiRecipeSectionPlanDto()
+            }
+            val ingListText = flatIngs.joinToString("\n") { "${it.id}: ${it.name}" }
+            val stepListText = draft.steps.sortedBy { it.order }.joinToString("\n") { "${it.order}: ${it.instruction.take(140)}" }
+            val examples = if (isUk) {
+                "Baking: Коржі, Крем, Збирання. Savory: М'ясо, Соус, Гарнір."
+            } else {
+                "Baking: Layers, Cream, Assembly. Savory: Meat, Sauce, Side dish."
+            }
+            val prompt = """
+                You are a culinary editor. Output strictly in $targetLang.
+                Group this recipe into distinct, standalone dish components using ONLY existing IDs.
+                Rules:
+                - Sections MUST represent standalone dish components ($examples).
+                - NEVER create micro-action subheaders for single steps (no "Frying chicken", "Glazing", "Baking").
+                - If this is a simple linear dish without distinct multi-part components, return {"sections": []}.
+                - Every ID must come strictly from the lists below. Never invent new items.
+                - Keep ingredient names in nominative singular case in Ukrainian (and base form in English). Do not alter amounts or units.
+                Return ONLY valid JSON:
+                {"sections": [{"title": string, "ingredientIds": string[], "stepOrders": int[]}]}
+                Recipe title: ${draft.title}
+                Description: ${draft.description}
+                Ingredients (id: name):
+                $ingListText
+                Steps (order: instruction):
+                $stepListText
+            """.trimIndent()
+
+            val raw = invokeProviderTextOrMultimodal(
+                provider = provider,
+                customBaseUrl = customBaseUrl,
+                apiKey = apiKey,
+                primaryModel = safeModel,
+                fallbackModels = fallbackModels,
+                systemInstruction = null,
+                userPrompt = prompt,
+                imageFiles = emptyList(),
+                expectJson = true,
+                readTimeoutMs = 30_000,
+                logCategory = "AI",
+            )
+            val cleaned = GeminiResponseParser.stripMarkdownFences(raw)
+            json.decodeFromString<GeminiRecipeSectionPlanDto>(cleaned)
         }
     }
 

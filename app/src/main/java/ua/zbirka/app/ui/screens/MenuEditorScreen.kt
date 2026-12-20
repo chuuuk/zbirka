@@ -2,9 +2,18 @@ package ua.zbirka.app.ui.screens
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -82,6 +91,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.launch
@@ -361,13 +371,17 @@ fun MenuEditorScreen(
                         note = ingDto.note?.trim()?.takeIf { it.isNotEmpty() },
                     )
                 }
-                val matched = MenuDishLinkPolicy.findBestMatchingRecipe(cleanName, realRecipes)
+                val matchedById = dishDto.matchedRecipeId
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { id -> realRecipes.firstOrNull { it.id.value == id } }
+                val matched = matchedById ?: MenuDishLinkPolicy.findBestMatchingRecipe(cleanName, realRecipes)
                 val dish = if (matched != null) {
                     MenuDish(
                         recipeId = matched.id,
                         order = list.size + 1,
                         servingsOverride = if (dishDto.isPortioned == true) guestCount else null,
-                        ingredients = parsedDishIngredients,
+                        ingredients = parsedDishIngredients.ifEmpty { matched.allIngredients },
                         isPortionedOverride = dishDto.isPortioned,
                     )
                 } else {
@@ -761,6 +775,19 @@ fun MenuEditorScreen(
                         val dishNameInput = draftDishNames[course.id].orEmpty()
                         val dishQtyInput = draftDishQtys[course.id].orEmpty()
                         val isDraggingThisCourse = draggingCourseId == course.id
+                        var debouncedDishSuggestions by remember(course.id) { mutableStateOf<List<Recipe>>(emptyList()) }
+                        LaunchedEffect(dishNameInput, realRecipes) {
+                            if (dishNameInput.trim().length < 2) {
+                                debouncedDishSuggestions = emptyList()
+                            } else {
+                                delay(300L)
+                                debouncedDishSuggestions = MenuDishLinkPolicy.findMatchingRecipesForQuery(
+                                    query = dishNameInput,
+                                    libraryRecipes = realRecipes,
+                                    limit = 4,
+                                )
+                            }
+                        }
 
                         Column(
                             modifier = Modifier
@@ -772,6 +799,9 @@ fun MenuEditorScreen(
                                     shape = shapes.card
                                     clip = true
                                 }
+                                .animateContentSize(
+                                    animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+                                )
                                 .clip(shapes.card)
                                 .background(colors.surface)
                                 .border(
@@ -1178,6 +1208,75 @@ fun MenuEditorScreen(
                                         tint = colors.onAccent,
                                         modifier = Modifier.size(sizes.iconMd),
                                     )
+                                }
+                            }
+
+                            AnimatedVisibility(
+                                visible = debouncedDishSuggestions.isNotEmpty(),
+                                enter = expandVertically(tween(durationMillis = 320, easing = FastOutSlowInEasing)) + fadeIn(tween(durationMillis = 260)),
+                                exit = shrinkVertically(tween(durationMillis = 260, easing = FastOutSlowInEasing)) + fadeOut(tween(durationMillis = 200)),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(shapes.iconControl)
+                                        .background(colors.surfaceMuted.copy(alpha = 0.7f))
+                                        .border(sizes.borderThin, colors.blockBorder, shapes.iconControl),
+                                ) {
+                                    debouncedDishSuggestions.forEachIndexed { idx, suggestion ->
+                                        if (idx > 0) {
+                                            HorizontalDivider(thickness = sizes.borderThin, color = colors.blockBorder)
+                                        }
+                                        val ingCountText = pluralStringResource(
+                                            R.plurals.dish_ingredients_count_plural,
+                                            suggestion.allIngredients.size,
+                                            suggestion.allIngredients.size,
+                                        )
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    val parsedIntQty = dishQtyInput.trim().toIntOrNull()
+                                                    val newDish = MenuDish(
+                                                        recipeId = suggestion.id,
+                                                        order = course.dishes.size + 1,
+                                                        servingsOverride = parsedIntQty ?: guestCount,
+                                                        ingredients = suggestion.allIngredients,
+                                                    )
+                                                    courses = courses.map { c ->
+                                                        if (c.id == course.id) {
+                                                            val existingIds = c.dishes.map { it.recipeId }.toSet()
+                                                            if (newDish.recipeId in existingIds) c else c.copy(dishes = c.dishes + newDish)
+                                                        } else {
+                                                            c
+                                                        }
+                                                    }
+                                                    draftDishNames[course.id] = ""
+                                                    draftDishQtys[course.id] = ""
+                                                    debouncedDishSuggestions = emptyList()
+                                                }
+                                                .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Text(
+                                                text = suggestion.title,
+                                                style = typography.caption,
+                                                color = colors.ink,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            Spacer(modifier = Modifier.width(spacing.xs))
+                                            Text(
+                                                text = ingCountText,
+                                                style = typography.caption,
+                                                color = colors.accent,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1603,6 +1702,19 @@ fun DishPickerOverlay(
     var isAiParsingSection by remember { mutableStateOf(false) }
     var aiSectionError by remember { mutableStateOf<String?>(null) }
     var showAllRecipesOverride by remember(preferredTagFilter) { mutableStateOf(false) }
+    var debouncedMatches by remember { mutableStateOf<List<Recipe>>(emptyList()) }
+    LaunchedEffect(customDishInput, availableRecipes) {
+        if (customDishInput.trim().length < 2) {
+            debouncedMatches = emptyList()
+        } else {
+            delay(300L)
+            debouncedMatches = MenuDishLinkPolicy.findMatchingRecipesForQuery(
+                query = customDishInput,
+                libraryRecipes = availableRecipes,
+                limit = 4,
+            )
+        }
+    }
 
     val filteredRecipes = remember(availableRecipes, preferredTagFilter, showAllRecipesOverride) {
         if (preferredTagFilter.isNullOrBlank() || showAllRecipesOverride) {
@@ -1639,6 +1751,7 @@ fun DishPickerOverlay(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .animateContentSize(animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing))
                 .windowInsetsPadding(WindowInsets.ime)
                 .imePadding()
                 .navigationBarsPadding()
@@ -1675,16 +1788,16 @@ fun DishPickerOverlay(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                    verticalAlignment = Alignment.Bottom,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = sizes.searchBarHeight)
-                            .clip(shapes.button)
+                            .height(sizes.iconControl)
+                            .clip(shapes.iconControl)
                             .background(colors.surface)
-                            .border(sizes.borderThin, colors.blockBorder, shapes.button)
-                            .padding(horizontal = spacing.md, vertical = spacing.sm),
+                            .border(sizes.borderThin, colors.blockBorder, shapes.iconControl)
+                            .padding(horizontal = spacing.sm),
                         contentAlignment = Alignment.CenterStart,
                     ) {
                         if (customDishInput.isEmpty()) {
@@ -1692,7 +1805,7 @@ fun DishPickerOverlay(
                                 text = stringResource(R.string.menu_picker_ai_multi_hint),
                                 style = typography.body,
                                 color = colors.inkMuted,
-                                maxLines = 2,
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -1702,8 +1815,7 @@ fun DishPickerOverlay(
                                 customDishInput = it
                                 if (aiSectionError != null) aiSectionError = null
                             },
-                            singleLine = false,
-                            maxLines = 4,
+                            singleLine = true,
                             textStyle = typography.body.copy(color = colors.ink),
                             cursorBrush = SolidColor(colors.accent),
                             modifier = Modifier.fillMaxWidth(),
@@ -1712,8 +1824,8 @@ fun DishPickerOverlay(
                     if (onAiParseDishesForSection != null && onAddParsedDishes != null && customDishInput.trim().length >= 3) {
                         Box(
                             modifier = Modifier
-                                .size(sizes.searchBarHeight)
-                                .clip(shapes.button)
+                                .size(sizes.iconControl)
+                                .clip(shapes.iconControl)
                                 .background(colors.accent)
                                 .clickable(enabled = !isAiParsingSection) {
                                     val raw = customDishInput.trim()
@@ -1749,8 +1861,8 @@ fun DishPickerOverlay(
                     }
                     Box(
                         modifier = Modifier
-                            .size(sizes.searchBarHeight)
-                            .clip(shapes.button)
+                            .size(sizes.iconControl)
+                            .clip(shapes.iconControl)
                             .background(if (customDishInput.isNotBlank()) colors.accent else colors.surfaceMuted)
                             .clickable(enabled = customDishInput.isNotBlank() && !isAiParsingSection) {
                                 val parts = customDishInput
@@ -1773,24 +1885,69 @@ fun DishPickerOverlay(
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(spacing.xs))
-                Text(
-                    text = stringResource(R.string.menu_picker_ai_helper_caption),
-                    style = typography.caption,
-                    color = colors.inkMuted,
-                )
-                if (!aiSectionError.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(spacing.xs))
-                    Text(
-                        text = aiSectionError.orEmpty(),
-                        style = typography.caption,
-                        color = colors.inkMuted,
-                    )
+                AnimatedVisibility(
+                    visible = debouncedMatches.isNotEmpty(),
+                    enter = expandVertically(tween(durationMillis = 320, easing = FastOutSlowInEasing)) + fadeIn(tween(durationMillis = 260)),
+                    exit = shrinkVertically(tween(durationMillis = 260, easing = FastOutSlowInEasing)) + fadeOut(tween(durationMillis = 200)),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = spacing.xs),
+                        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                    ) {
+                        debouncedMatches.forEach { suggestion ->
+                            val ingCountText = pluralStringResource(
+                                R.plurals.dish_ingredients_count_plural,
+                                suggestion.allIngredients.size,
+                                suggestion.allIngredients.size,
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(shapes.iconControl)
+                                    .background(colors.surface)
+                                    .border(sizes.borderThin, colors.cardBorder, shapes.iconControl)
+                                    .clickable {
+                                        if (suggestion.id !in selectedRecipeIds) {
+                                            onToggleRecipe(suggestion.id)
+                                        }
+                                        lastAddedCustomDish = suggestion.title
+                                        customDishInput = ""
+                                        debouncedMatches = emptyList()
+                                    }
+                                    .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = suggestion.title,
+                                    style = typography.caption,
+                                    color = colors.ink,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Spacer(modifier = Modifier.width(spacing.xs))
+                                Text(
+                                    text = ingCountText,
+                                    style = typography.caption,
+                                    color = colors.accent,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
                 }
-                if (!lastAddedCustomDish.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(spacing.xs))
+                AnimatedVisibility(
+                    visible = !lastAddedCustomDish.isNullOrBlank(),
+                    enter = expandVertically(tween(durationMillis = 260, easing = FastOutSlowInEasing)) + fadeIn(tween(durationMillis = 200)),
+                    exit = shrinkVertically(tween(durationMillis = 200, easing = FastOutSlowInEasing)) + fadeOut(tween(durationMillis = 160)),
+                ) {
                     Row(
                         modifier = Modifier
+                            .padding(top = spacing.xs)
                             .clip(shapes.chip)
                             .background(colors.mascotButtonBackground)
                             .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
@@ -1812,6 +1969,21 @@ fun DishPickerOverlay(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                }
+                Spacer(modifier = Modifier.height(spacing.xs))
+                Text(
+                    text = stringResource(R.string.menu_picker_ai_helper_caption),
+                    style = typography.caption,
+                    color = colors.inkMuted,
+                    maxLines = 2,
+                )
+                if (!aiSectionError.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(spacing.xs))
+                    Text(
+                        text = aiSectionError.orEmpty(),
+                        style = typography.caption,
+                        color = colors.inkMuted,
+                    )
                 }
             }
 

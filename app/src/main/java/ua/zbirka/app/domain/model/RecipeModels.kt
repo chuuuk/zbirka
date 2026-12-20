@@ -108,11 +108,11 @@ data class Recipe(
         get() = allIngredients.isEmpty() && steps.isEmpty() && description.isBlank()
 
     /**
-     * True when the recipe has both ingredients and a general description, making it eligible
+     * True when the recipe has both ingredients and steps, making it eligible
      * for "Recipe of the Day" selection and threshold counting.
      */
     val isCompleteForDailyRecipe: Boolean
-        get() = allIngredients.isNotEmpty() && description.isNotBlank()
+        get() = allIngredients.isNotEmpty() && steps.isNotEmpty()
 }
 
 data class RecipeDraft(

@@ -17,12 +17,16 @@
   <img src="https://img.shields.io/badge/Kotlin-2.0%2B-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/UI-Jetpack%20Compose-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
   <img src="https://img.shields.io/badge/AI-Google%20Gemini-1C4AFF?style=flat-square&logo=googlegemini&logoColor=white" alt="Gemini AI" />
-  <img src="https://img.shields.io/badge/Release-1.2.8-3358FF?style=flat-square" alt="Release 1.2.8" />
+  <img src="https://img.shields.io/badge/Release-1.5.0-3358FF?style=flat-square" alt="Release 1.5.0" />
 </p>
 
 ---
 
 **Zbirka** is a cozy space for home cooking, where all your favorite recipes, spontaneous finds from your feed, and dinner ideas finally live in one place instead of getting lost among screenshots and scattered notes. Rather than leaving you with the routine of recalculating portions and juggling shopping lists, the app gently takes care of the small details—neatly organizing ingredients, helping you plan menus, and suggesting what to cook today—leaving you with the best part: the cooking itself and the warmth of your kitchen.
+
+---
+
+> **Latest release (`v1.5.0`):** `.zip` backup/restore with cover photos (backward compatible with legacy `.json`), Russian system locale fallback to Ukrainian, stricter Recipe of the Day filter, AI + debounced manual menu auto-linking, linked recipes inside ingredients, `DashedLabelDivider` sections, and drag-and-drop step cards.
 
 ---
 

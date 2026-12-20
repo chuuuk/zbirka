@@ -416,7 +416,7 @@ class BackupRepositoryImpl(
         plan.summary
     }
 
-    suspend fun exportBackupZip(outputStream: OutputStream): Result<BackupExportResult> = runCatching {
+    override suspend fun exportBackupZip(outputStream: OutputStream): Result<BackupExportResult> = runCatching {
         val jsonResult = exportBackupJson().getOrThrow()
         val recipes = recipeDao.getAllRecipesOnce().map(ZbirkaMappers::toDomain)
         val images = buildMap {
@@ -436,7 +436,7 @@ class BackupRepositoryImpl(
         jsonResult
     }
 
-    suspend fun restoreBackupZip(inputStream: InputStream): Result<BackupRestoreSummary> = runCatching {
+    override suspend fun restoreBackupZip(inputStream: InputStream): Result<BackupRestoreSummary> = runCatching {
         val storage = requireNotNull(mediaStorage) { "LocalMediaStorage is required for ZIP restore." }
         val contents = ZipBackupArchiver.readZip(inputStream, storage.imagesDir).getOrThrow()
         restoreBackupJson(contents.backupJson).getOrThrow()

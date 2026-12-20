@@ -556,16 +556,26 @@ fun RecipeDetailScreen(
                             group.ingredients.forEachIndexed { ingIdx, ingredient ->
                                 val key = "${groupIdx}_${ingIdx}_${ingredient.name}"
                                 val isChecked = key in checkedIngredientKeys
+                                val isSectionRow = ua.zbirka.app.domain.policy.RecipeComponentAndSectionPolicy.isSectionDivider(ingredient)
+                                val linkedIngRecipeId = ua.zbirka.app.domain.policy.RecipeComponentAndSectionPolicy.extractLinkedRecipeId(ingredient)
 
-                                Row(
+                                if (isSectionRow) {
+                                    ua.zbirka.app.ui.components.DashedLabelDivider(
+                                        label = ingredient.name,
+                                    )
+                                } else Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(shapes.iconControl)
                                         .clickable {
-                                            checkedIngredientKeys = if (isChecked) {
-                                                checkedIngredientKeys - key
+                                            if (linkedIngRecipeId != null) {
+                                                onOpenLinkedRecipe(linkedIngRecipeId)
                                             } else {
-                                                checkedIngredientKeys + key
+                                                checkedIngredientKeys = if (isChecked) {
+                                                    checkedIngredientKeys - key
+                                                } else {
+                                                    checkedIngredientKeys + key
+                                                }
                                             }
                                         }
                                         .padding(vertical = spacing.sm),
@@ -597,25 +607,47 @@ fun RecipeDetailScreen(
 
                                     Spacer(modifier = Modifier.width(spacing.sm))
 
-                                    DashedIngredientNameText(
-                                        text = ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy.capitalizeFirst(ingredient.name),
-                                        isChecked = isChecked,
-                                        isHighlighted = onResolveIngredientTooltip != null &&
-                                            ingredient.name.trim().lowercase() in highlightedLower,
-                                        onTooltipClick = { openIngredientTooltip(ingredient.name) },
-                                        modifier = Modifier.weight(1f),
-                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        DashedIngredientNameText(
+                                            text = ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy.capitalizeFirst(ingredient.name),
+                                            isChecked = isChecked,
+                                            isHighlighted = onResolveIngredientTooltip != null &&
+                                                ingredient.name.trim().lowercase() in highlightedLower,
+                                            onTooltipClick = { openIngredientTooltip(ingredient.name) },
+                                        )
+                                        if (linkedIngRecipeId != null) {
+                                            Spacer(modifier = Modifier.height(spacing.xxs))
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(shapes.chip)
+                                                    .background(colors.mascotButtonBackground)
+                                                    .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
+                                                    .padding(horizontal = spacing.xs, vertical = spacing.xxs),
+                                            ) {
+                                                Text(
+                                                    text = stringResource(R.string.ingredient_from_zbirka_badge),
+                                                    style = typography.caption,
+                                                    color = colors.accent,
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        }
+                                    }
 
                                     Spacer(modifier = Modifier.width(spacing.sm))
 
-                                    Text(
-                                        text = formatIngredientQuantity(ingredient),
-                                        style = typography.cardTitle,
-                                        color = if (isChecked) colors.inkMuted else colors.ink,
-                                    )
+                                    if (linkedIngRecipeId == null) {
+                                        Text(
+                                            text = formatIngredientQuantity(ingredient),
+                                            style = typography.cardTitle,
+                                            color = if (isChecked) colors.inkMuted else colors.ink,
+                                        )
+                                    }
                                 }
 
-                                if (ingIdx < group.ingredients.lastIndex) {
+                                val isNextSectionRow = group.ingredients.getOrNull(ingIdx + 1)
+                                    ?.let(ua.zbirka.app.domain.policy.RecipeComponentAndSectionPolicy::isSectionDivider) == true
+                                if (!isSectionRow && ingIdx < group.ingredients.lastIndex && !isNextSectionRow) {
                                     HorizontalDivider(
                                         thickness = sizes.borderThin,
                                         color = colors.outline,
@@ -681,7 +713,7 @@ fun RecipeDetailScreen(
                         Spacer(modifier = Modifier.width(spacing.xs))
                         Text(
                             text = stringResource(
-                                if (addedToShoppingFeedback) R.string.shopping_open_list else R.string.action_add_to_shopping,
+                                if (addedToShoppingFeedback) R.string.action_already_in_shopping else R.string.action_add_to_shopping,
                             ),
                             style = typography.chip,
                             color = if (addedToShoppingFeedback) colors.accent else colors.inkMuted,

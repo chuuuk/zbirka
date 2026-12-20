@@ -29,16 +29,18 @@ class Phase27PolishAndMenuAiTest {
         assertTrue(menuStub.isEmptyStub)
         assertFalse(menuStub.isCompleteForDailyRecipe)
 
-        val ingredientsWithoutDesc = Recipe(
+        val ingredientsWithoutSteps = Recipe(
             id = RecipeId("partial"),
             title = "Омлет",
             ingredientGroups = listOf(IngredientGroup(ingredients = listOf(Ingredient(name = "Яйця")))),
+            description = "Ніжний сніданковий омлет за 10 хвилин.",
+        )
+        assertFalse(ingredientsWithoutSteps.isEmptyStub)
+        assertFalse(ingredientsWithoutSteps.isCompleteForDailyRecipe)
+
+        val complete = ingredientsWithoutSteps.copy(
             steps = listOf(Step(order = 1, instruction = "Збити та підсмажити")),
         )
-        assertFalse(ingredientsWithoutDesc.isEmptyStub)
-        assertFalse(ingredientsWithoutDesc.isCompleteForDailyRecipe)
-
-        val complete = ingredientsWithoutDesc.copy(description = "Ніжний сніданковий омлет за 10 хвилин.")
         assertFalse(complete.isEmptyStub)
         assertTrue(complete.isCompleteForDailyRecipe)
     }

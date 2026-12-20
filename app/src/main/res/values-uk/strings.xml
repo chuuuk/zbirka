@@ -56,7 +56,10 @@
     <string name="quick_preview_more_items">і ще %1$d продукти…</string>
     <string name="action_open_recipe">Відкрити рецепт</string>
     <string name="action_cook">Готувати</string>
-    <string name="action_add_to_shopping">Додати до списку покупок</string>
+    <string name="action_add_to_shopping">У список покупок</string>
+    <string name="action_already_in_shopping">Вже у списку</string>
+    <string name="home_gemini_onboarding_import">Імпортувати</string>
+    <string name="home_gemini_onboarding_imported_toast">Ключі ШІ імпортовано</string>
     <string name="added_to_shopping">Додано до списку покупок</string>
     <string name="section_ingredients">Продукти</string>
     <string name="section_steps">Приготування</string>
@@ -278,8 +281,8 @@
     <string name="settings_about_dialog_body">Збірка — це затишний простір для домашньої кулінарії, де всі улюблені рецепти, раптові знахідки зі стрічки й ідеї для вечері нарешті живуть в одному місці, а не губляться серед скріншотів і нотаток. Замість рутини з перерахунками порцій та списками покупок застосунок бере дрібні турботи на себе: дбайливо розкладає інгредієнти по поличках, допомагає спланувати меню та підказує, що приготувати сьогодні, залишаючи тобі найприємніше — сам процес і тепло на кухні.</string>
     <string name="about_link_linkedin">LinkedIn</string>
     <string name="about_link_github">GitHub</string>
-    <string name="home_gemini_onboarding_title">Підключи Gemini ШІ</string>
-    <string name="home_gemini_onboarding_body">Імпортуй рецепти з фото, відео, посилань і тексту за секунди за допомогою безкоштовного ключа.</string>
+    <string name="home_gemini_onboarding_title">Додай ключі ШІ</string>
+    <string name="home_gemini_onboarding_body">Імпортуй рецепти з фото, відео, посилань і тексту за секунди за допомогою штучного інтелекту, але для цього треба підключити API від ШІ</string>
     <string name="home_gemini_onboarding_action">Підключити</string>
     <string name="cd_dismiss">Закрити</string>
     <string name="empty_search_mascot_title">Здається такий рецепт ми ще не створили</string>
@@ -390,9 +393,9 @@
     <string name="draft_badge_label">Чернетка</string>
     <string name="settings_section_backup">Резервна копія</string>
     <string name="settings_backup_export">Створити копію</string>
-    <string name="settings_backup_export_sub">Експорт рецептів, меню, списків і налаштувань у файл</string>
+    <string name="settings_backup_export_sub">Експорт рецептів, меню, обкладинок і налаштувань у ZIP-архів</string>
     <string name="settings_backup_restore">Відновити з копії</string>
-    <string name="settings_backup_restore_sub">Імпорт та об\'єднання збереженого файлу резервної копії</string>
+    <string name="settings_backup_restore_sub">Імпорт ZIP-архіву або попереднього JSON-файлу копії</string>
     <string name="settings_backup_exported_msg">Копію збережено (%1$d рецептів, %2$d меню)</string>
     <string name="settings_backup_restored_msg">Відновлено: +%1$d рецептів, оновлено %2$d, +%3$d меню</string>
     <string name="settings_backup_error_msg">Невірний або пошкоджений файл резервної копії.</string>
@@ -684,7 +687,7 @@
     <string name="menu_add_to_shopping_list">У список покупок</string>
     <string name="action_open">Відкрити</string>
     <string name="menu_added_to_shopping_toast">Інгредієнти меню додано у список покупок</string>
-    <string name="menu_dish_add_to_shopping">+ У покупки</string>
+    <string name="menu_dish_add_to_shopping">У список покупок</string>
     <string name="menu_dish_added_to_shopping_toast">Інгредієнти «%1$s» додано у список покупок</string>
     <string name="menu_dish_nothing_to_add_toast">Спочатку додай інгредієнти до страв</string>
     <string name="title_only_prompt_1">Хм, поки є тільки назва. Зібрати продукти та кроки за тебе?</string>
@@ -750,7 +753,7 @@
     <string name="menu_dish_type_portioned">Порційна</string>
     <string name="menu_dish_portion_count_label">Кількість порцій / шт</string>
     <string name="menu_dish_free_text_placeholder">Опиши продукти своїми словами, напр.: 500 г свинини, 1 цибулина, майонез, сир та олія для смаження — або натисни полуничку зверху для класичного рецепта</string>
-    <string name="menu_add_to_shopping_plus">+ Додати в покупки</string>
+    <string name="menu_add_to_shopping_plus">У список покупок</string>
     <string name="menu_added_count_pill">✓ Додано (%1$d)</string>
     <string name="menu_duplicate_confirm_title">Дублювати меню «%1$s»?</string>
     <string name="menu_duplicate_confirm_body">Буде створено копію меню (%1$d страв · %2$d гостей).</string>
@@ -773,7 +776,7 @@
         <item quantity="other">%1$d рецептів</item>
     </plurals>
     <string name="menu_dish_classic_recipe_pill">Підібрати класичний склад</string>
-    <string name="menu_dish_add_to_shopping_clear">Додати продукти до кошика</string>
+    <string name="menu_dish_add_to_shopping_clear">У список покупок</string>
     <string name="menu_dish_save_to_recipes">+ В рецепти</string>
     <string name="menu_dish_saved_to_recipes">✓ В рецептах</string>
     <string name="menu_dish_add_ingredients_hint">Додати продукти</string>
@@ -784,7 +787,7 @@
         <item quantity="other">%1$d продуктів</item>
     </plurals>
     <string name="ingredient_deleted_snackbar">Видалено: %1$s</string>
-    <string name="menu_picker_ai_multi_hint">Введи одну або кілька страв (можна голосом або з інгредієнтами)…</string>
+    <string name="menu_picker_ai_multi_hint">Назва страви…</string>
     <string name="media_import_add_more_photos">+ Ще фото</string>
     <string name="media_import_cover_badge">Обкладинка</string>
     <string name="filter_tags_title">Фільтр за тегами</string>
@@ -794,7 +797,7 @@
     <string name="collections_name_hint">Назва підбірки</string>
     <string name="menu_dish_fixed_table_subtitle">Фіксований склад на стіл · %1$s</string>
     <string name="menu_dish_free_text_placeholder_v2">Опиши продукти своїми словами, напр.: 500 г свинини, 1 цибулина, майонез, сир та олія для смаження — або натисни «Підібрати класичний склад» нижче</string>
-    <string name="menu_picker_ai_helper_caption">«+» — додати по назвах (можна через кому), полуничка — розбити й підібрати продукти через ШІ</string>
+    <string name="menu_picker_ai_helper_caption">«+» — додати списком · полуничка — підібрати через ШІ</string>
     <string name="menu_add_section_hint_short">Напр. Салати, Гарніри</string>
     <string name="quick_preview_add_to_collection">В підбірку</string>
     <string name="collection_rename_title">Перейменувати підбірку</string>
@@ -882,6 +885,30 @@
     <string name="ai_not_connected_later">Пізніше</string>
     <string name="ai_key_help_title">Як отримати безкоштовний API-ключ</string>
     <string name="ai_key_help_body">1. Google Gemini: відкрий aistudio.google.com/apikey, увійди в Google-акаунт і натисни «Create API key» (безкоштовний тариф доступний одразу).\n\n2. Groq (дуже швидкий): відкрий console.groq.com/keys і створи ключ безкоштовно.\n\n3. Скопіюй ключ і встав його у Налаштування → ШІ-помічник і моделі. Ключ зберігається зашифровано лише на твоєму пристрої.</string>
+    <string name="ingredient_from_zbirka_badge">Зі Збірки</string>
+    <string name="ingredient_pick_from_zbirka">Обрати рецепт зі Збірки</string>
+    <string name="ingredient_add_section">Розділ</string>
+    <string name="ingredient_section_placeholder">Назва розділу (напр. Коржі, Крем)</string>
+    <string name="step_add_section">Розділ</string>
+    <string name="section_remove_cd">Прибрати розділ</string>
+    <string name="section_rename_title">Назва розділу</string>
+    <string name="editor_ai_menu_title">ШІ-помічник для рецепта</string>
+    <string name="editor_ai_group_sections">Розбити на розділи</string>
+    <string name="editor_ai_group_sections_sub">Згрупувати продукти й кроки за компонентами</string>
+    <string name="editor_ai_refine_meta">Оновити теги й опис</string>
+    <string name="editor_ai_refine_meta_sub">Оновити теги, опис і час приготування</string>
+    <string name="editor_ai_polish_steps">Покращити кроки й таймери</string>
+    <string name="editor_ai_polish_steps_sub">Уточнити формулювання й додати таймери</string>
+    <string name="editor_ai_ask_chat">Запитати в Кулінарному чаті</string>
+    <string name="editor_ai_sections_flat_toast">Цей рецепт краще залишити без розділів</string>
+    <string name="editor_ai_done_toast">Оновлено за допомогою ШІ</string>
+    <string name="home_api_key_step_1_prefix">1. Відкрий </string>
+    <string name="home_api_key_step_1_link">Google AI Studio</string>
+    <string name="home_api_key_step_1_suffix"> (увійди через Google-акаунт).</string>
+    <string name="home_api_key_step_2">2. Натисни «Create API key» і скопіюй ключ.</string>
+    <string name="home_api_key_step_3">3. Встав його нижче — ключ зберігається лише на цьому телефоні (є безкоштовний тариф).</string>
+    <string name="changelog_1_5_0_title">1.5.0 — ZIP-копії, автолінки в меню, розділи та полірування</string>
+    <string name="changelog_1_5_0_body">• Оновлено резервне копіювання до .zip-архівів із фото обкладинок та повною сумісністю зі старими .json-файлами.\n• Для російської системної локалі при режимі «Системна» тепер автоматично обирається українська (uk).\n• Посилено фільтр «Рецепта дня»: показуються лише повні самостійні страви з інгредієнтами та кроками (без тіста, соусів і заготовок).\n• Додано автоприв\'язку існуючих рецептів у меню (matchedRecipeId від ШІ та плавні підказки за 300 мс під час введення).\n• Додано можливість обирати рецепти зі Збірки прямо в інгредієнтах із клікабельним бейджем.\n• Додано пунктирні розділи (DashedLabelDivider) та чисті картки кроків із перетягуванням без кнопок ↑/↓.</string>
     <string name="changelog_1_4_1_title">1.4.1 — Власний колір теми (HSV), жестовий редактор продуктів, покращений ШІ-помічник і локальний режим без ключа</string>
     <string name="changelog_1_4_1_body">• Головна: заповнена 6-зубцева іконка Налаштувань, пошукова панель із заокругленням 16dp, чистий свайп у межах 16dp-відступів та кнопки «У розділ» і «Улюблене» на обкладинці швидкого перегляду.\n• Налаштування: власний акцентний колір («Власний») із HSV-палітрою, живим прев’ю полунички та вибором бази (Світла / Темна / OLED), а також короткий підпис «System» в англійській локалі.\n• Кулінарний чат і імпорт: чисті підказки за часом доби й сезоном, чітка кнопка «У Збірку», динамічні quick_replies, єдина іконка WarningAmber у банерах і бейджах «Перевір», оцінка порцій ШІ з бейджем «Перевір» та виправлення перекладів («Яловичий фарш», відмінювання «зубчики»).\n• Нативний жестовий редактор продуктів без ⋮: тап по назві → повне inline-перейменування з ✓, тап по кількості → пробіл + однорядкові одиниці + автоскрол, long-press drag-and-drop і свайп-видалення з «Скасувати».\n• Безшовне редагування назви страви в меню без стрибка шрифту, кешовані ШІ-поради для меню, шторка Помічника в режимі готування з кроковими підказками та повноцінна робота без API-ключа.</string>
     <string name="changelog_1_4_0_title">1.4.0 — Оновлений Кулінарний чат зі структурованими картками й історією, «Розділи» на головній, inline-перейменування та захист імпорту</string>
@@ -902,6 +929,12 @@
     <string name="changelog_1_3_2_body">• Додано діалог «Зберегти зміни?» із 3 діями («Зберегти» / «Зберегти чернетку» / «Скасувати зміни») та сувору дедуплікацію чернеток без дублів на головному екрані.\n• Додано розділ «Бібліотека та копії» у Налаштуваннях: бекап/відновлення, вибіркове видалення рецептів і меню, очищення порожніх записів і подвійно захищене скидання бібліотеки.\n• Плавний перехід тем, ковзний індикатор перемикача «Мова» та тактильне натискання кнопок.\n• Автоматичний живий пошук фото обкладинки (450 мс) зі спрощенням запиту й чипами-підказками, а також підтвердження і плавна анімація видалення обкладинки.\n• Повністю прибрано іконки ⋮⋮ по всьому застосунку, розділено редагування назви й кількості інгредієнта (без злипання при видаленні пробілу), додано чип і ШІ-правило «для смаження» для олії та масла.\n• Виправлено підйом усіх полів введення над клавіатурою (adjustResize + imePadding + BringIntoView) та компактне відображення порожніх категорій і розумний розподіл ШІ-страв у Меню.</string>
     <string name="changelog_1_3_1_title">1.3.1 — Справжні чернетки меню, полуничка для порожніх заголовків, пошук фото обкладинки та повний JSON ШІ</string>
     <string name="changelog_1_3_1_body">• Справжні чернетки меню: незавершені меню зберігаються в окремому сховищі (без порожніх «0 страв» у списку), відображаються пунктирною карткою «Чернетка» на вкладці «Меню», а «Створити меню» активується одразу після назви й відкриває створене меню.\n• Захист від порожніх записів із лише назвою + лагідний ШІ-шитик із полуничкою при виході («Згенерувати за назвою» / «Вийти без збереження»).\n• Єдиний UX створення та перегляду меню: прибрано ⋮⋮ на картках страв, додано long-press drag-and-drop і відкриття MenuDishDetailSheet по тапу.\n• Виправлено заголовок обкладинки («Змінити обкладинку» на окремому рядку) та додано вбудований пошук фото страви («Знайти фото») із кешуванням офлайн.\n• Додано явну кнопку підтвердження ✓, ImeAction.Done і закриття по тапу назовні для редагування інгредієнтів.\n• Оновлено експорт та імпорт JSON у Налаштуваннях ШІ (schemaVersion = 2) для збереження й відновлення всіх підключених провайдерів разом.</string>
+    <plurals name="menu_servings_genitive_plural">
+        <item quantity="one">%1$d порцію</item>
+        <item quantity="few">%1$d порції</item>
+        <item quantity="many">%1$d порцій</item>
+        <item quantity="other">%1$d порцій</item>
+    </plurals>
     <plurals name="menu_guests_genitive_plural">
         <item quantity="one">%1$d гостя</item>
         <item quantity="few">%1$d гостей</item>

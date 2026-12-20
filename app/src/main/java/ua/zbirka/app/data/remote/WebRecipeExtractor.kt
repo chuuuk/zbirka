@@ -469,13 +469,32 @@ object JsonLdRecipeParser {
         else -> emptyList()
     }
 
-    private fun decodeHtmlEntities(input: String): String = input
-        .replace("&amp;", "&")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&nbsp;", " ")
-        .replace("&ndash;", "–")
-        .replace("&mdash;", "—")
+    private val decimalEntityRegex = Regex("&#(\\d+);")
+    private val hexEntityRegex = Regex("&#x([0-9a-fA-F]+);")
+
+    private fun decodeHtmlEntities(input: String): String {
+        val named = input
+            .replace("&amp;", "&")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&apos;", "'")
+            .replace("&nbsp;", " ")
+            .replace("&ndash;", "–")
+            .replace("&mdash;", "—")
+            .replace("&hellip;", "…")
+            .replace("&lsquo;", "‘")
+            .replace("&rsquo;", "’")
+            .replace("&ldquo;", "“")
+            .replace("&rdquo;", "”")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+        val afterDecimal = decimalEntityRegex.replace(named) { m ->
+            m.groupValues[1].toIntOrNull()?.takeIf { it in 1..0x10FFFF }?.toChar()?.toString() ?: m.value
+        }
+        return hexEntityRegex.replace(afterDecimal) { m ->
+            m.groupValues[1].toIntOrNull(16)?.takeIf { it in 1..0x10FFFF }?.toChar()?.toString() ?: m.value
+        }
+    }
 }
 
 /**

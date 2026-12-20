@@ -1,3 +1,15 @@
+# Zbirka (`ua.zbirka.app`) — Release `1.5.0` (`versionCode = 37`)
+
+## What's New in `1.5.0`
+- **ZIP Backup & Restore with Cover Photos:** Export and import `.zip` archives containing `backup.json` and `covers/`, while keeping full backward compatibility with legacy `.json` backups and `images/` archive entries.
+- **Locale Fallback Policy:** When System default language is selected and the device locale is Russian (`ru` / `ru-*`), Zbirka forces Ukrainian (`uk`).
+- **Stricter Recipe of the Day Filter:** Requires complete standalone dishes with both ingredients and steps, strictly excluding doughs, sauces, marinades, bases, and preps.
+- **Smart Menu Auto-Linking:** Passes library `id: title` entries to the AI Menu Builder (`matchedRecipeId`) and adds smooth 300ms debounced manual recipe suggestions in the Menu Editor and Add Dish sheet.
+- **Linked Recipes Inside Ingredients:** Pick existing Zbirka recipes directly inside `NewIngredientSheet` with a tappable badge in `UnifiedIngredientsCard` and `RecipeDetailScreen`.
+- **Sections & Drag-and-Drop Steps:** Added `DashedLabelDivider` support for ingredient and step sections and replaced step `↑`/`↓` buttons with clean 2-line cards and long-press drag-and-drop reordering.
+
+---
+
 # Zbirka (`ua.zbirka.app`) — Release `1.0.0`
 
 ## Product & Feature Overview

@@ -39,6 +39,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -85,9 +86,11 @@ import ua.zbirka.app.R
 import ua.zbirka.app.domain.model.ImportConflict
 import ua.zbirka.app.domain.model.Ingredient
 import ua.zbirka.app.domain.model.MeasurementUnit
+import ua.zbirka.app.domain.model.RecipeId
 import ua.zbirka.app.domain.policy.CulinaryUnitConverter
 import ua.zbirka.app.domain.policy.IngredientParser
 import ua.zbirka.app.domain.policy.PortionScaler
+import ua.zbirka.app.domain.policy.RecipeComponentAndSectionPolicy
 import ua.zbirka.app.domain.policy.SmartUnitSuggestionPolicy
 import ua.zbirka.app.domain.policy.UnitTokenNormalizer
 import ua.zbirka.app.ui.theme.ZbirkaTheme
@@ -116,9 +119,11 @@ fun UnifiedIngredientsCard(
     onUpdateIngredient: (index: Int, updated: Ingredient) -> Unit,
     onDeleteIngredient: (index: Int, removed: Ingredient) -> Unit,
     onOpenAddIngredientSheet: () -> Unit,
+    onAddSection: (() -> Unit)? = null,
     onReorderIngredients: ((fromIndex: Int, toIndex: Int) -> Unit)? = null,
     conflictsByIngredientId: Map<String, List<ImportConflict>> = emptyMap(),
     onMarkConflictResolved: (conflictId: String) -> Unit = {},
+    onOpenLinkedRecipe: ((RecipeId) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = ZbirkaTheme.colors
@@ -290,7 +295,7 @@ fun UnifiedIngredientsCard(
                         Box(
                             modifier = Modifier
                                 .matchParentSize()
-                                .background(colors.background)
+                                .background(colors.surface)
                                 .padding(horizontal = spacing.sm, vertical = spacing.xs),
                             contentAlignment = Alignment.CenterEnd,
                         ) {
@@ -298,7 +303,7 @@ fun UnifiedIngredientsCard(
                                 modifier = Modifier
                                     .size(sizes.minTouchTarget)
                                     .clip(shapes.iconControl)
-                                    .background(colors.favorite)
+                                    .background(colors.accent)
                                     .clickable {
                                         rawSwipeX = 0f
                                         if (activeEditIndex == idx) onActiveEditIndexChange(null)
@@ -491,13 +496,49 @@ fun UnifiedIngredientsCard(
                                     }
                                 }
                             } else {
-                                // Left: Tappable ingredient name -> opens full-width inline rename
-                                Column(
+                                // Left: Tappable ingredient name -> opens full-width inline rename (or linked recipe / section divider)
+                                val linkedRecipeId = RecipeComponentAndSectionPolicy.extractLinkedRecipeId(ing)
+                                val isSectionDividerRow = RecipeComponentAndSectionPolicy.isSectionDivider(ing)
+                                if (isSectionDividerRow) {
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                                    ) {
+                                        DashedLabelDivider(
+                                            label = ing.name,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable {
+                                                    onActiveEditIndexChange(null)
+                                                    renamingIndex = idx
+                                                },
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(sizes.stepBadge)
+                                                .clip(CircleShape)
+                                                .clickable {
+                                                    onDeleteIngredient(idx, ing)
+                                                },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = stringResource(R.string.section_remove_cd),
+                                                tint = colors.inkMuted,
+                                                modifier = Modifier.size(sizes.iconSm),
+                                            )
+                                        }
+                                    }
+                                } else Column(
                                     modifier = Modifier
                                         .weight(1f)
                                         .clickable {
                                             if (rawSwipeX < -2f) {
                                                 rawSwipeX = 0f
+                                            } else if (linkedRecipeId != null && onOpenLinkedRecipe != null) {
+                                                onOpenLinkedRecipe(linkedRecipeId)
                                             } else if (isEditing) {
                                                 commitInlineQty(inlineNumValue.text, inlineUnitText)
                                                 onActiveEditIndexChange(null)
@@ -517,6 +558,23 @@ fun UnifiedIngredientsCard(
                                         maxLines = 3,
                                         overflow = TextOverflow.Ellipsis,
                                     )
+                                    if (linkedRecipeId != null) {
+                                        Spacer(modifier = Modifier.height(spacing.xxs))
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(shapes.chip)
+                                                .background(colors.mascotButtonBackground)
+                                                .border(sizes.borderThin, colors.mascotBadgeBorder, shapes.chip)
+                                                .padding(horizontal = spacing.xs, vertical = spacing.xxs),
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.ingredient_from_zbirka_badge),
+                                                style = typography.caption,
+                                                color = colors.accent,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
                                     if (ingConflicts.isNotEmpty()) {
                                         Spacer(modifier = Modifier.height(spacing.xxs))
                                         Row(
@@ -543,8 +601,10 @@ fun UnifiedIngredientsCard(
                                     }
                                 }
 
-                                // Right: Tappable quantity pill (read) OR active numeric + 4dp gap + unit pill
-                                if (isEditing) {
+                                // Right: Tappable quantity pill (read) OR active numeric + 4dp gap + unit pill (hidden on section headers)
+                                if (isSectionDividerRow) {
+                                    // Section divider rows display only the dashed header and remove icon.
+                                } else if (isEditing) {
                                     Row(
                                         modifier = Modifier
                                             .widthIn(min = sizes.qtyPillMinWidth, max = sizes.qtyPillActiveMaxWidth)
@@ -748,40 +808,84 @@ fun UnifiedIngredientsCard(
                     }
                 }
 
-                HorizontalDivider(
-                    thickness = sizes.borderThin,
-                    color = colors.cardBorder,
-                )
+                val isCurrentSection = RecipeComponentAndSectionPolicy.isSectionDivider(ing)
+                val isNextSection = ingredients.getOrNull(idx + 1)?.let(RecipeComponentAndSectionPolicy::isSectionDivider) == true
+                if (!isCurrentSection && !isNextSection) {
+                    HorizontalDivider(
+                        thickness = sizes.borderThin,
+                        color = colors.cardBorder,
+                    )
+                }
             }
         }
 
-        // Unified bottom "+ Додати продукт" button triggering NewIngredientSheet
+        // Unified bottom "+ Add ingredient" & optional "+ Section" bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = sizes.primaryActionHeight)
-                .clickable {
-                    renamingIndex = null
-                    onActiveEditIndexChange(null)
-                    focusManager.clearFocus()
-                    keyboardController?.hide()
-                    onOpenAddIngredientSheet()
-                }
-                .padding(horizontal = spacing.md, vertical = spacing.sm),
+                .padding(horizontal = spacing.md, vertical = spacing.xs),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Add,
-                contentDescription = null,
-                tint = colors.accent,
-                modifier = Modifier.size(sizes.iconMd),
-            )
-            Text(
-                text = stringResource(R.string.editor_add_ingredient),
-                style = typography.button,
-                color = colors.accent,
-            )
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(shapes.chip)
+                    .clickable {
+                        renamingIndex = null
+                        onActiveEditIndexChange(null)
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
+                        onOpenAddIngredientSheet()
+                    }
+                    .padding(vertical = spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = null,
+                    tint = colors.accent,
+                    modifier = Modifier.size(sizes.iconMd),
+                )
+                Text(
+                    text = stringResource(R.string.editor_add_ingredient),
+                    style = typography.button,
+                    color = colors.accent,
+                )
+            }
+            if (onAddSection != null) {
+                Row(
+                    modifier = Modifier
+                        .clip(shapes.chip)
+                        .background(colors.surfaceMuted)
+                        .border(sizes.borderThin, colors.cardBorder, shapes.chip)
+                        .clickable {
+                            renamingIndex = null
+                            onActiveEditIndexChange(null)
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                            onAddSection()
+                        }
+                        .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xxs),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        tint = colors.inkMuted,
+                        modifier = Modifier.size(sizes.iconSm),
+                    )
+                    Text(
+                        text = stringResource(R.string.ingredient_add_section),
+                        style = typography.caption,
+                        color = colors.inkMuted,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
     }
 }

@@ -93,6 +93,10 @@ data class BackupRestoreSummary(
 interface BackupRepository : DomainRepository {
     suspend fun exportBackupJson(): Result<BackupExportResult>
     suspend fun restoreBackupJson(rawJson: String): Result<BackupRestoreSummary>
+    suspend fun exportBackupZip(outputStream: java.io.OutputStream): Result<BackupExportResult> =
+        Result.failure(UnsupportedOperationException("ZIP backup not supported by this repository."))
+    suspend fun restoreBackupZip(inputStream: java.io.InputStream): Result<BackupRestoreSummary> =
+        Result.failure(UnsupportedOperationException("ZIP restore not supported by this repository."))
 }
 
 sealed interface AiImportInput {
